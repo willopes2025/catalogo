@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nest
 import { readFile } from 'node:fs/promises';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
-import { configuracoes, crmCanais, crmContatos, crmConversas, crmMensagens, empresas, iaAgentes, maletas, pessoas, titulos } from '../db/schema';
+import { configuracoes, crmCanais, crmContatos, crmConversas, crmLeads, crmMensagens, empresas, formularioRascunhos, formularios, iaAgentes, maletas, pessoas, titulos } from '../db/schema';
 import { ArquivosService } from '../arquivos/arquivos.service';
 import { IaService, TAGS_VOZ, semTagsDeVoz, type Bloco, type MensagemIa } from '../ia/ia.service';
 import { CrmService } from './crm.service';
@@ -185,6 +185,28 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     for (const { id } of r.rows) if (!this.esperando.has(id) && !this.respondendo.has(id)) this.agendar(id);
   }
 
+  /**
+   * O que a IA sabe dos formulários desta pessoa: enviou, abriu e não enviou (e o que falta), ou tentou e deu erro.
+   * Assim, quando ela diz "pronto", a IA confere em vez de agradecer às cegas.
+   */
+  private async situacaoFormularios(contatoId: string) {
+    if (!contatoId || contatoId.startsWith('00000000')) return '';
+    const r = await this.db
+      .select({ titulo: formularios.titulo, campos: formularios.campos, valores: formularioRascunhos.valores, enviadoEm: formularioRascunhos.enviadoEm, tentativaErro: formularioRascunhos.tentativaErro })
+      .from(formularioRascunhos)
+      .innerJoin(formularios, eq(formularios.id, formularioRascunhos.formularioId))
+      .innerJoin(crmLeads, eq(crmLeads.id, formularioRascunhos.leadId))
+      .where(and(eq(crmLeads.contatoId, contatoId), eq(crmLeads.status, 'aberto')))
+      .limit(5);
+    if (!r.length) return '';
+    const linhas = r.map((x) => {
+      if (x.enviadoEm) return `- "${x.titulo}": ENVIADO (${x.enviadoEm.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}).`;
+      const faltam = x.campos.filter((c) => c.obrigatorio && (x.valores[c.id] === undefined || x.valores[c.id] === '' || x.valores[c.id] === null)).map((c) => c.rotulo);
+      return `- "${x.titulo}": abriu mas AINDA NÃO ENVIOU${x.tentativaErro ? ` (tentou enviar e deu erro: ${x.tentativaErro})` : ''}${faltam.length ? `; faltam: ${faltam.join(', ')}` : ''}.`;
+    });
+    return `FORMULÁRIOS DESTA PESSOA (o sistema acompanha):\n${linhas.join('\n')}\nSe ela disser que já preencheu e aqui não estiver ENVIADO, explique com gentileza que ainda não chegou e ajude (precisa apertar "Enviar" no final, marcar a autorização e preencher o que falta). Nunca diga que recebeu se não estiver ENVIADO.`;
+  }
+
   /** A IA atende esta conversa agora? */
   private atende(cv: typeof crmConversas.$inferSelect, cfg: ConfigAgente) {
     if (cv.iaAtiva === true) return true; // ligada à mão ("Acionar IA")
@@ -217,6 +239,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       await this.quemE(contato),
       cfg.memoriaClientes && contato.memoriaIa ? `O QUE VOCÊ LEMBRA DESTA PESSOA (de conversas anteriores; use com naturalidade, sem dizer que tem uma ficha): ${contato.memoriaIa}` : '',
       horario,
+      await this.situacaoFormularios(contato.id),
       await this.aprendizado.licoesPara(agente?.funcao ?? null),
       agente ? `SUA ESPECIALIDADE NESTA CONVERSA: ${agente.nome} (${agente.quando}).${agente.instrucoes.trim() ? `\nCOMO ATENDER ESTE ASSUNTO:\n${agente.instrucoes.trim()}` : ''}${agente.conhecimento.trim() ? `\nO QUE VOCÊ SABE SOBRE ESTE ASSUNTO (use só isto como fato):\n${agente.conhecimento.trim()}` : ''}` : '',
       cfg.instrucoes.trim() ? `COMO ATENDER (definido pela empresa):\n${cfg.instrucoes.trim()}` : 'COMO ATENDER: seja cordial e objetiva, como uma atendente brasileira experiente. Descubra o que a pessoa precisa e ajude.',

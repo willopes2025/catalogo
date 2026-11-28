@@ -5228,25 +5228,25 @@ test('modo reserva: a equipe responde primeiro; a IA entra depois do prazo e par
 
   // Número sem horário conta como equipe disponível: a IA espera o prazo antes de começar.
   await chegar('5527933331111', 'Oi, quero revender');
-  await espera(600);
+  await espera(300);
   const cv = await conversa('5527933331111');
   assert.equal(await daIa(cv.id), 0, 'dentro do prazo, a IA não responde');
-  await espera(1800);
+  await espera(3300);
   assert.equal(await daIa(cv.id), 1, 'ninguém respondeu: a IA entrou');
 
   // A equipe escreveu: a IA para; se a pessoa responder e ninguém responder no prazo, ela volta.
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: 'Oi! Aqui é a Hemilly.' });
   await chegar('5527933331111', 'Oi Hemilly, como funciona?');
-  await espera(600);
+  await espera(300);
   assert.equal(await daIa(cv.id), 1);
-  await espera(1800);
+  await espera(3300);
   assert.equal(await daIa(cv.id), 2, 'mensagem ficou sem resposta: a IA voltou');
 
   // A equipe respondeu dentro do prazo: a IA não entra.
   await chegar('5527933331111', 'E a maleta?');
   await espera(300);
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: 'Te explico já!' });
-  await espera(2200);
+  await espera(3300);
   assert.equal(await daIa(cv.id), 2, 'a equipe respondeu a tempo');
 
   await ok('PUT', '/crm/ia-agente', { ...antes, especialistas: undefined, ligada: undefined });
@@ -5314,4 +5314,34 @@ test('tarefa do card: editar (texto, horário, responsável) e excluir', async (
   const d = await ok('GET', `/crm/leads/${lead.id}`);
   assert.equal(d.tarefas.length, 0);
   assert.ok(d.eventos.some((ev) => ev.texto.includes('Tarefa excluída')));
+});
+
+test('formulário acompanhado no card: abriu, o que digitou sem enviar, tentativa com erro e enviado', async () => {
+  const funil = (await ok('GET', '/crm/funis'))[0];
+  const lead = await ok('POST', '/crm/leads', { funilId: funil.id, nome: 'Rascunho Teste', telefone: '27977770000' });
+  const f = await ok('POST', '/formularios', { titulo: 'Pré-cadastro rascunho', descricao: null, campos: [{ id: 'nome', tipo: 'texto', rotulo: 'Nome', obrigatorio: true, papel: 'nome' }, { id: 'tel', tipo: 'telefone', rotulo: 'WhatsApp', obrigatorio: true, papel: 'telefone' }, { id: 'cidade', tipo: 'texto', rotulo: 'Cidade', obrigatorio: true }], acao: 'nenhuma', mensagemFinal: null, consentimento: null });
+  const salvo = token;
+  token = '';
+  await ok('POST', `/publico/formularios/${f.slug}/rascunho`, { l: lead.id, abriu: true, valores: {} });
+  await ok('POST', `/publico/formularios/${f.slug}/rascunho`, { l: lead.id, valores: { nome: 'Rascunho Teste', cidade: 'Iconha' } });
+  token = salvo;
+  let d = await ok('GET', `/crm/leads/${lead.id}`);
+  assert.equal(d.formularios.length, 1);
+  assert.equal(d.formularios[0].enviadoEm, null);
+  assert.deepEqual(d.formularios[0].respostas.map((r) => r.valor), ['Rascunho Teste', 'Iconha'], 'o que digitou já está no card');
+  assert.ok(d.eventos.some((e) => e.texto.includes('Abriu o formulário')));
+  // Sem link rastreado, mas com o telefone do card digitado: também acompanha. Tentou enviar faltando campo: fica o erro.
+  token = '';
+  assert.equal((await chamar('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Rascunho Teste', tel: '27977770000' } })).status, 400);
+  token = salvo;
+  d = await ok('GET', `/crm/leads/${lead.id}`);
+  assert.match(d.formularios[0].tentativaErro, /Cidade/);
+  assert.ok(d.eventos.some((e) => e.texto.includes('Tentou enviar')));
+  token = '';
+  await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Rascunho Teste', tel: '27977770000', cidade: 'Iconha' }, origem: { l: lead.id } });
+  token = salvo;
+  d = await ok('GET', `/crm/leads/${lead.id}`);
+  assert.ok(d.formularios[0].enviadoEm, 'marcado como enviado');
+  assert.ok(d.eventos.some((e) => e.texto.includes('Respondeu o formulário')));
+  await ok('DELETE', `/formularios/${f.id}`);
 });

@@ -1,7 +1,7 @@
 import { normalizarTelefone } from '../crm/telefone';
 import { BadRequestException, Body, Controller, Delete, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, inArray, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PAPEIS, TIPOS_CAMPO, calcularNps, gerarSlug, validarRespostas, type CampoFormulario } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
@@ -9,11 +9,12 @@ import { Permissao, Publico, Usuario, type UsuarioLogado } from '../comum/auth';
 import { opcional, validar } from '../comum/validacao';
 import { Limitador } from '../comum/limitador';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { candidaturaNotas, candidaturas, crmLeads, formularioRespostas, formularios, pessoas } from '../db/schema';
+import { candidaturaNotas, candidaturas, crmLeads, formularioRascunhos, formularioRespostas, formularios, pessoas } from '../db/schema';
 import { MODELOS_FORMULARIO } from './modelos';
 import { CrmService } from '../crm/crm.service';
 
 const envios = new Limitador(20, 60 * 60_000, 'Muitas respostas enviadas deste aparelho.');
+const rascunhos = new Limitador(400, 60 * 60_000, 'Muitas atualizações deste aparelho.');
 
 const campoSchema = z
   .object({
@@ -169,6 +170,65 @@ export class FormulariosController {
     return publico;
   }
 
+  /** Card ligado a esta visita do formulário: pelo link rastreado (?l=card) ou pelo telefone já digitado. */
+  private async cardsDaVisita(f: typeof formularios.$inferSelect, l: unknown, valores: Record<string, unknown>) {
+    const ids = new Set<string>();
+    if (typeof l === 'string' && /^[0-9a-f-]{36}$/i.test(l)) {
+      const [x] = await this.db.select({ id: crmLeads.id }).from(crmLeads).where(and(eq(crmLeads.id, l), eq(crmLeads.status, 'aberto')));
+      if (x) ids.add(x.id);
+    }
+    const campoTel = f.campos.find((c) => c.papel === 'telefone');
+    const tel = campoTel ? String(valores[campoTel.id] ?? '').replace(/\D/g, '') : '';
+    if (tel.length >= 10) {
+      const ct = await this.crm.contatoPorTelefone(normalizarTelefone(tel) ?? tel).catch(() => null);
+      if (ct) for (const x of await this.crm.leadsAbertosDoContato(ct.id)) ids.add(x.id);
+    }
+    return [...ids];
+  }
+
+  /** Guarda no card o que a pessoa já digitou (ou que abriu / tentou enviar), antes de ela enviar. */
+  private async guardarRascunho(f: typeof formularios.$inferSelect, l: unknown, valores: Record<string, unknown>, o: { abriu?: boolean; erro?: string | null }) {
+    const limpos = Object.fromEntries(
+      f.campos
+        .map((c) => [c.id, valores[c.id]] as const)
+        .filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+        .map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => String(x).slice(0, 200)).slice(0, 20) : typeof v === 'number' ? v : String(v).slice(0, 1000)]),
+    );
+    for (const leadId of await this.cardsDaVisita(f, l, valores)) {
+      const [atual] = await this.db.select().from(formularioRascunhos).where(and(eq(formularioRascunhos.formularioId, f.id), eq(formularioRascunhos.leadId, leadId)));
+      if (!atual) {
+        await this.db.insert(formularioRascunhos).values({ formularioId: f.id, leadId, valores: limpos, tentativaErro: o.erro ?? null, tentativaEm: o.erro ? new Date() : null }).onConflictDoNothing();
+        await this.crm.evento(leadId, 'sistema', `👀 Abriu o formulário "${f.titulo}".`);
+        if (o.erro) await this.crm.evento(leadId, 'sistema', `⚠️ Tentou enviar o formulário "${f.titulo}" e não conseguiu: ${o.erro}`);
+        continue;
+      }
+      // Reabriu depois de enviar: começa um rascunho novo.
+      const reaberto = o.abriu && atual.enviadoEm;
+      await this.db
+        .update(formularioRascunhos)
+        .set({
+          ...(Object.keys(limpos).length || reaberto ? { valores: reaberto ? {} : { ...atual.valores, ...limpos } } : {}),
+          ...(o.abriu ? { vezesAberto: atual.vezesAberto + 1, ...(reaberto ? { enviadoEm: null, abertoEm: new Date(), tentativaErro: null } : {}) } : {}),
+          ...(o.erro ? { tentativaErro: o.erro, tentativaEm: new Date() } : {}),
+          atualizadoEm: new Date(),
+        })
+        .where(eq(formularioRascunhos.id, atual.id));
+      if (o.erro && atual.tentativaErro !== o.erro) await this.crm.evento(leadId, 'sistema', `⚠️ Tentou enviar o formulário "${f.titulo}" e não conseguiu: ${o.erro}`);
+    }
+  }
+
+  /** Página do formulário avisando que abriu e mandando o que já foi digitado (de tempos em tempos). */
+  @Publico()
+  @Post('publico/formularios/:slug/rascunho')
+  async rascunho(@Param('slug') slug: string, @Body() body: unknown, @Req() req: Request) {
+    rascunhos.usar(req.ip ?? '?');
+    const corpo = (body ?? {}) as { l?: string; valores?: Record<string, unknown>; abriu?: boolean };
+    const [f] = await this.db.select().from(formularios).where(and(eq(formularios.slug, slug), eq(formularios.ativo, true)));
+    if (!f) throw new NotFoundException('Formulário não encontrado ou encerrado.');
+    await this.guardarRascunho(f, corpo.l, typeof corpo.valores === 'object' && corpo.valores ? corpo.valores : {}, { abriu: !!corpo.abriu }).catch(() => undefined);
+    return { ok: true };
+  }
+
   @Publico()
   @Post('publico/formularios/:slug')
   async responder(@Param('slug') slug: string, @Body() body: unknown, @Req() req: Request) {
@@ -177,9 +237,17 @@ export class FormulariosController {
     if (corpo.site) return { ok: true }; // robô preencheu o campo invisível
     const [f] = await this.db.select().from(formularios).where(and(eq(formularios.slug, slug), eq(formularios.ativo, true)));
     if (!f) throw new NotFoundException('Formulário não encontrado ou encerrado.');
-    if (f.consentimento && corpo.consentimento !== true) throw new BadRequestException({ mensagem: 'É preciso marcar a autorização para enviar.', campos: { consentimento: 'Obrigatório' } });
+    const lVisita = corpo.origem?.l;
+    if (f.consentimento && corpo.consentimento !== true) {
+      await this.guardarRascunho(f, lVisita, corpo.respostas ?? {}, { erro: 'não marcou a autorização (LGPD)' }).catch(() => undefined);
+      throw new BadRequestException({ mensagem: 'É preciso marcar a autorização para enviar.', campos: { consentimento: 'Obrigatório' } });
+    }
     const r = validarRespostas(f.campos, corpo.respostas ?? {});
-    if (!r.ok) throw new BadRequestException({ mensagem: 'Confira as respostas destacadas.', campos: r.erros });
+    if (!r.ok) {
+      const problemas = Object.entries(r.erros).map(([k, v]) => `${f.campos.find((c) => c.id === k)?.rotulo ?? k}: ${v}`).join('; ');
+      await this.guardarRascunho(f, lVisita, corpo.respostas ?? {}, { erro: problemas.slice(0, 300) }).catch(() => undefined);
+      throw new BadRequestException({ mensagem: 'Confira as respostas destacadas.', campos: r.erros });
+    }
     const origem = Object.fromEntries(Object.entries(corpo.origem ?? {}).filter(([k, v]) => /^(utm_[a-z]+|ref|pagina|l)$/.test(k) && typeof v === 'string').map(([k, v]) => [k, String(v).slice(0, 200)]));
     const porPapel = (p: string) => {
       const c = f.campos.find((x) => x.papel === p);
@@ -243,6 +311,7 @@ export class FormulariosController {
         .filter(([, v]) => v !== null && v !== undefined && v !== '')
         .map(([rot, v]) => `• ${rot}: ${Array.isArray(v) ? v.join(', ') : String(v)}`.slice(0, 400))
         .join('\n');
+      if (alvos.size) await this.db.update(formularioRascunhos).set({ enviadoEm: new Date(), valores: r.valores, tentativaErro: null }).where(and(eq(formularioRascunhos.formularioId, f.id), inArray(formularioRascunhos.leadId, [...alvos.keys()])));
       for (const l of alvos.values()) {
         await this.crm.evento(l.id, 'sistema', `📝 Respondeu o formulário "${f.titulo}"${rastreado === l.id ? ' (pelo link da conversa)' : ''}:\n${respostas}`);
         // A candidatura que o formulário abriu fica ligada a este card (não nasce outro card duplicado).

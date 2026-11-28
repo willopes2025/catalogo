@@ -1,3 +1,4 @@
+import { formularioRascunhos, formularios } from '../db/schema';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { existsSync } from 'node:fs';
 import type { Request, Response } from 'express';
@@ -300,7 +301,19 @@ export class AtendimentoController {
     const pessoaId = l.pessoaId ?? contato.pessoaId;
     const [pessoa] = pessoaId ? await this.db.select({ id: pessoas.id, nome: pessoas.nome, tipo: pessoas.tipo, status: pessoas.status, cidade: pessoas.cidade }).from(pessoas).where(eq(pessoas.id, pessoaId)) : [];
     const [consultora] = l.consultoraId ? await this.db.select({ id: pessoas.id, nome: pessoas.nome, cidade: pessoas.cidade, uf: pessoas.uf, telefone: pessoas.telefone1 }).from(pessoas).where(eq(pessoas.id, l.consultoraId)) : [];
-    return { ...l, contato, eventos, tarefas, conversas, outrosCards: outros, candidatura: candidatura ?? null, pessoa: pessoa ?? null, consultora: consultora ?? null };
+    // Formulários: o que a pessoa já digitou (mesmo sem enviar), se abriu, se tentou enviar e deu erro, e o enviado.
+    const rasc = await this.db
+      .select({ id: formularioRascunhos.id, titulo: formularios.titulo, slug: formularios.slug, campos: formularios.campos, valores: formularioRascunhos.valores, abertoEm: formularioRascunhos.abertoEm, vezesAberto: formularioRascunhos.vezesAberto, tentativaErro: formularioRascunhos.tentativaErro, tentativaEm: formularioRascunhos.tentativaEm, enviadoEm: formularioRascunhos.enviadoEm, atualizadoEm: formularioRascunhos.atualizadoEm })
+      .from(formularioRascunhos)
+      .innerJoin(formularios, eq(formularios.id, formularioRascunhos.formularioId))
+      .where(eq(formularioRascunhos.leadId, id))
+      .orderBy(desc(formularioRascunhos.atualizadoEm));
+    const formulariosDoCard = rasc.map(({ campos, valores, ...x }) => ({
+      ...x,
+      respostas: campos.map((c) => ({ rotulo: c.rotulo, valor: valores[c.id] })).filter((r) => r.valor !== undefined && r.valor !== null && r.valor !== '').map((r) => ({ rotulo: r.rotulo, valor: Array.isArray(r.valor) ? r.valor.join(', ') : String(r.valor) })),
+      totalCampos: campos.length,
+    }));
+    return { ...l, contato, eventos, tarefas, conversas, outrosCards: outros, candidatura: candidatura ?? null, pessoa: pessoa ?? null, consultora: consultora ?? null, formularios: formulariosDoCard };
   }
 
   @Patch('crm/leads/:id')

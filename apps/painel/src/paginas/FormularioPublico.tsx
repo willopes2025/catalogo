@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { api, ErroApi } from '../api';
@@ -18,6 +18,21 @@ export function FormularioPublico() {
   const [aceite, setAceite] = useState(false);
   const [site, setSite] = useState('');
   const m = useMutation({ mutationFn: () => api<{ mensagem: string }>(`/publico/formularios/${slug}`, { corpo: { respostas: r, consentimento: aceite, origem, site } }) });
+  // Rascunho no card do CRM: avisa que abriu (link rastreado) e guarda o que já foi digitado, de tempos em tempos.
+  const campoTel = q.data?.campos?.find((c: any) => c.papel === 'telefone');
+  const telDigitado = campoTel ? String(r[campoTel.id] ?? '').replace(/\D/g, '').length >= 10 : false;
+  const acompanha = !!origem.l || telDigitado;
+  const abriu = useRef(false);
+  useEffect(() => {
+    if (!q.data || abriu.current || !origem.l) return;
+    abriu.current = true;
+    void api(`/publico/formularios/${slug}/rascunho`, { corpo: { l: origem.l, abriu: true, valores: {} } }).catch(() => undefined);
+  }, [q.data, origem.l, slug]);
+  useEffect(() => {
+    if (!q.data || !acompanha || m.isSuccess || !Object.keys(r).length) return;
+    const t = setTimeout(() => void api(`/publico/formularios/${slug}/rascunho`, { corpo: { l: origem.l, valores: r } }).catch(() => undefined), 1500);
+    return () => clearTimeout(t);
+  }, [r, acompanha, q.data, slug, origem.l, m.isSuccess]);
   const erros = m.error instanceof ErroApi ? m.error.dados.campos ?? {} : {};
   const casca = (filho: React.ReactNode) => <div className="p-app"><div className="p-entrar"><img src="/logo-marrom.png" alt="Aritana Semijoias" />{filho}</div></div>;
   if (q.isLoading) return casca(<p className="p-suave p-centro">Carregando…</p>);
@@ -76,6 +91,7 @@ export function FormularioPublico() {
           {f.consentimento && <label className="p-check"><input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} /> {f.consentimento}</label>}
           {erro('consentimento')}
           <button className="p-botao" disabled={m.isPending}>{m.isPending ? 'Enviando…' : 'Enviar'}</button>
+          {acompanha && <span className="p-suave" style={{ fontSize: 12, textAlign: 'center' }}>O que você preencher já fica salvo para a equipe da Aritana te ajudar, mesmo antes de enviar. Para concluir, aperte Enviar.</span>}
           {m.error && !Object.keys(erros).length && <div className="p-aviso erro">{(m.error as Error).message}</div>}
           {m.error && Object.keys(erros).length > 0 && <div className="p-aviso erro">Confira as respostas destacadas.</div>}
         </div>

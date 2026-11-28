@@ -897,6 +897,27 @@ export const formularioRespostas = pgTable(
   (t) => ({ porFormulario: index('formulario_respostas_form_idx').on(t.formularioId, t.criadoEm) }),
 );
 
+/**
+ * O que a pessoa já digitou num formulário antes de enviar (e se abriu, se tentou enviar e deu erro), ligado ao card
+ * do CRM pelo link rastreado (?l=card) ou pelo telefone digitado. Some da vista quando ela envia.
+ */
+export const formularioRascunhos = pgTable(
+  'formulario_rascunhos',
+  {
+    id: id(),
+    formularioId: uuid('formulario_id').notNull().references(() => formularios.id, { onDelete: 'cascade' }),
+    leadId: uuid('lead_id').notNull().references(() => crmLeads.id, { onDelete: 'cascade' }),
+    valores: jsonb('valores').$type<Record<string, unknown>>().notNull().default({}),
+    abertoEm: timestamp('aberto_em', { withTimezone: true }).notNull().defaultNow(),
+    vezesAberto: integer('vezes_aberto').notNull().default(1),
+    tentativaErro: text('tentativa_erro'),
+    tentativaEm: timestamp('tentativa_em', { withTimezone: true }),
+    enviadoEm: timestamp('enviado_em', { withTimezone: true }),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => ({ unico: uniqueIndex('formulario_rascunhos_unico').on(t.formularioId, t.leadId) }),
+);
+
 /** Campanha de anúncio ou ação de divulgação: o investimento e o código usado nos links (utm_campaign). */
 export const campanhas = pgTable(
   'campanhas',

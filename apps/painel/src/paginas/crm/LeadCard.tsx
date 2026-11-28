@@ -198,6 +198,26 @@ export function LeadCard() {
 
           <BlocoAgenda filtro={{ leadId: l.id }} inicial={{ leadId: l.id, pessoaNome: l.contato?.nome ?? l.titulo, tipo: funis.data?.find((f) => f.id === l.funilId)?.tipo === 'recrutamento' ? 'entrevista' : 'reuniao' }} />
 
+          {l.formularios?.length > 0 && (
+            <div className="bloco">
+              <h3>Formulários</h3>
+              {l.formularios.map((fm: any) => {
+                const quando = (d: string) => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                return (
+                  <div key={fm.id} style={{ marginBottom: 10 }}>
+                    <div className="flex entre" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <b>{fm.titulo}</b>
+                      <span className={`etiqueta ${fm.enviadoEm ? 'ok' : fm.tentativaErro ? 'erro' : 'alerta'}`}>{fm.enviadoEm ? `Enviado ${quando(fm.enviadoEm)}` : fm.tentativaErro ? 'Tentou enviar e deu erro' : fm.respostas.length ? 'Preenchendo (não enviou)' : 'Abriu, não preencheu'}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12 }}>Abriu {quando(fm.abertoEm)}{fm.vezesAberto > 1 ? ` (${fm.vezesAberto} vezes)` : ''}{!fm.enviadoEm && fm.respostas.length ? ` · última digitação ${quando(fm.atualizadoEm)} · ${fm.respostas.length} de ${fm.totalCampos} campos` : ''}</div>
+                    {fm.tentativaErro && !fm.enviadoEm && <div className="aviso erro" style={{ margin: '4px 0' }}>{fm.tentativaErro}</div>}
+                    {fm.respostas.map((r: any) => <div key={r.rotulo} className="par"><span>{r.rotulo}</span><span style={{ whiteSpace: 'pre-wrap' }}>{r.valor}</span></div>)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {l.candidatura && (
             <div className="bloco">
               <h3>Candidatura nº {l.candidatura.numero}</h3>
