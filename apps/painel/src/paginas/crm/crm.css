@@ -202,4 +202,4 @@ label.nota-chat { flex-direction: row; gap: 8px; }
 .composer .acoes .botao.pequeno { padding: 4px 8px; }
 /* Em telas mais estreitas, os botões do chat ficam só com o ícone (o nome aparece ao passar o mouse) */
 @media (max-width: 1500px) { .composer .rotulo-acao { display: none; } }
-@media (max-width: 1400px) { .crm-compacto .inbox { grid-template-columns: 290px 1fr 270px; } }
+@media (max-width: 1400px) { .crm-compacto .inbox:not(.sem-card) { grid-template-columns: 290px 1fr 270px; } .crm-compacto .inbox.sem-card { grid-template-columns: 290px 1fr 34px; } }
