@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { usarTemas } from './crm/TarefaEditar';
 import { api, pode } from '../api';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import './agenda.css';
@@ -10,7 +11,8 @@ export interface Compromisso {
   responsavelId: string | null; responsavel: string | null; pessoaId: string | null; leadId: string | null; maletaId: string | null; quem: string | null;
   convidadoTelefone: string | null; observacao: string | null; status: 'marcado' | 'confirmado' | 'realizado' | 'faltou' | 'cancelado'; avisar: boolean; confirmadoEm: string | null;
 }
-interface Tipos { tipos: Record<string, { nome: string; duracao: number; online: boolean }>; google: { configurado: boolean; conectado: boolean; conta: string | null; retorno: string } }
+interface Tarefa { id: string; titulo: string; tema: string | null; venceEm: string; feitaEm: string | null; responsavelId: string | null; responsavel: string | null; leadId: string; card: string }
+interface Tipos { equipe?: boolean; tipos: Record<string, { nome: string; duracao: number; online: boolean }>; google: { configurado: boolean; conectado: boolean; conta: string | null; retorno: string } }
 
 const FUSO = 'America/Sao_Paulo';
 const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO });
@@ -30,6 +32,22 @@ const somarDias = (d: Date, n: number) => new Date(d.getTime() + n * DIA_MS);
 /** Início (meia-noite de Brasília) de um dia base, em ISO. */
 const inicioIso = (d: Date) => new Date(`${d.toISOString().slice(0, 10)}T00:00:00-03:00`).toISOString();
 const MODO_SALVO = 'aritana.agenda.modo';
+
+/** Tarefa do CRM na agenda: caixinha para concluir e clique para abrir o card. */
+function ItemTarefa({ t, mostrarResp, compacto, concluir, abrir }: { t: Tarefa; mostrarResp: boolean; compacto?: boolean; concluir: (feita: boolean) => void; abrir: () => void }) {
+  const vencida = !t.feitaEm && new Date(t.venceEm) < new Date();
+  return (
+    <div className={`ag-item ag-tarefa ${t.feitaEm ? 's-realizado' : ''} ${compacto ? 'compacto' : ''}`} style={{ borderLeftColor: vencida ? 'var(--erro)' : '#b0813f', borderLeftStyle: 'dashed' }} title={`Tarefa · ${hora(t.venceEm)} · ${t.tema ? `${t.tema} · ` : ''}${t.titulo} · ${t.card}`}>
+      <span className="ag-hora">
+        <input type="checkbox" checked={!!t.feitaEm} onChange={(e) => concluir(e.target.checked)} onClick={(e) => e.stopPropagation()} aria-label={`Concluir a tarefa ${t.titulo}`} style={{ width: 'auto', margin: '0 4px 0 0', verticalAlign: 'middle' }} />
+        {hora(t.venceEm)}{t.tema ? ` · ${t.tema}` : ' · tarefa'}
+      </span>
+      <button type="button" className="ag-titulo" onClick={abrir} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: 'inherit', textDecoration: t.feitaEm ? 'line-through' : undefined }}>{compacto ? t.card : t.titulo}</button>
+      {!compacto && <span className="ag-com">card <b>{t.card}</b></span>}
+      {!compacto && mostrarResp && <span className="ag-quem">{t.responsavel ?? 'sem responsável'}</span>}
+    </div>
+  );
+}
 
 /** Item da agenda: hora, título e com quem (pessoa, card ou convidado). */
 function ItemAgenda({ c, mostrarResp, compacto, abrir }: { c: Compromisso; mostrarResp: boolean; compacto?: boolean; abrir: () => void }) {
@@ -62,6 +80,11 @@ export function Agenda() {
   // Dia de referência (meio-dia UTC do dia de Brasília). Semana: 7 dias a partir dele (domingo à noite já vê a semana que vem).
   const [base, setBase] = useState(() => diaBase(new Date()));
   const [resp, setResp] = useState('');
+  const [mostrar, setMostrar] = useState<'tudo' | 'compromissos' | 'tarefas'>('tudo');
+  const [tema, setTema] = useState('');
+  const navegar = useNavigate();
+  const qc = useQueryClient();
+  const temas = usarTemas();
   const [aberto, setAberto] = useState<Compromisso | null>(null);
   const [novo, setNovo] = useState<Partial<DadosForm> | null>(null);
   const tipos = usarTipos();
@@ -86,15 +109,37 @@ export function Agenda() {
     refetchInterval: 60_000,
   });
   const atendentes = useQuery({ queryKey: ['crm', 'atendentes'], queryFn: () => api<{ id: string; nome: string }[]>('/crm/atendentes'), staleTime: 60_000 });
+  const equipe = !!tipos.data?.equipe;
+  const qt = useQuery({
+    queryKey: ['agenda', 'tarefas', de, ate, resp, tema],
+    queryFn: () => api<Tarefa[]>(`/agenda/tarefas?de=${de}&ate=${ate}${resp ? `&responsavelId=${resp}` : ''}${tema ? `&tema=${encodeURIComponent(tema)}` : ''}`),
+    refetchInterval: 60_000,
+    enabled: mostrar !== 'compromissos',
+  });
+  const concluir = useMutation({ mutationFn: (v: { id: string; feita: boolean }) => api(`/crm/tarefas/${v.id}`, { metodo: 'PATCH', corpo: { feita: v.feita } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['agenda', 'tarefas'] }) });
+  const tarefasPorDia = useMemo(() => {
+    const m = new Map<string, Tarefa[]>();
+    if (mostrar === 'compromissos') return m;
+    for (const t of qt.data ?? []) {
+      const k = diaChave(new Date(t.venceEm));
+      m.set(k, [...(m.get(k) ?? []), t]);
+    }
+    return m;
+  }, [qt.data, mostrar]);
+  const ItensTarefa = ({ k, compacto, limite }: { k: string; compacto?: boolean; limite?: number }) => (
+    <>{(tarefasPorDia.get(k) ?? []).slice(0, limite).map((t) => <ItemTarefa key={t.id} t={t} compacto={compacto} mostrarResp={equipe && !resp} concluir={(feita) => concluir.mutate({ id: t.id, feita })} abrir={() => navegar(`/crm/lead/${t.leadId}`)} />)}</>
+  );
   const retornoGoogle = params.get('google');
   const porDia = useMemo(() => {
     const m = new Map<string, Compromisso[]>();
+    if (mostrar === 'tarefas') return m;
     for (const c of q.data ?? []) {
+      if (tema && (tipos.data?.tipos[c.tipo]?.nome ?? '').toLowerCase() !== tema.toLowerCase()) continue;
       const k = diaChave(new Date(c.inicio));
       m.set(k, [...(m.get(k) ?? []), c]);
     }
     return m;
-  }, [q.data]);
+  }, [q.data, mostrar, tema, tipos.data]);
   const hoje = diaChave(new Date());
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('pt-BR', { ...o, timeZone: 'UTC' });
   const rotulo =
@@ -112,7 +157,7 @@ export function Agenda() {
 
   return (
     <>
-      <Topo eb="Agenda" titulo="Compromissos" sub="Entrevistas, acertos por vídeo, retiradas de maleta e reuniões, com lembrete pelo WhatsApp." acoes={podeCriar && <button className="botao" onClick={() => setNovo({})}>+ Novo compromisso</button>} />
+      <Topo eb="Agenda" titulo="Compromissos e tarefas" sub="Entrevistas, acertos, reuniões e as tarefas do CRM, com lembrete pelo WhatsApp." acoes={podeCriar && <button className="botao" onClick={() => setNovo({})}>+ Novo compromisso</button>} />
       {retornoGoogle && (
         <div className={`aviso ${retornoGoogle === 'ok' ? 'ok' : 'erro'}`} style={{ marginBottom: 12 }}>
           {retornoGoogle === 'ok' ? 'Conta Google conectada: os compromissos online já saem com link do Meet.' : retornoGoogle === 'negado' ? 'A autorização foi negada no Google. Tente de novo e clique em "Permitir".' : 'Não deu para conectar o Google. Confira o Client ID, o Client secret e o endereço de retorno, e tente de novo.'}
@@ -132,13 +177,20 @@ export function Agenda() {
         <button className="botao claro pequeno" onClick={() => setBase(diaBase(new Date()))}>Hoje</button>
         <button className="botao claro pequeno" onClick={() => andar(1)}>{nomeAndar[1]}</button>
         <b className="ag-rotulo">{rotulo}</b>
-        <select value={resp} onChange={(e) => setResp(e.target.value)} className="ag-filtro"><option value="">Todos os responsáveis</option>{atendentes.data?.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}</select>
+        <span className="ag-filtros">
+          <select value={mostrar} onChange={(e) => setMostrar(e.target.value as 'tudo')} className="ag-filtro" aria-label="Mostrar"><option value="tudo">Compromissos e tarefas</option><option value="compromissos">Só compromissos</option><option value="tarefas">Só tarefas</option></select>
+          <select value={tema} onChange={(e) => setTema(e.target.value)} className="ag-filtro" aria-label="Tema"><option value="">Todos os temas</option>{[...new Set([...(temas.data ?? []), ...Object.values(tipos.data?.tipos ?? {}).map((t) => t.nome)])].map((t) => <option key={t} value={t}>{t}</option>)}</select>
+          {equipe ? (
+            <select value={resp} onChange={(e) => setResp(e.target.value)} className="ag-filtro" aria-label="Usuário"><option value="">Toda a equipe</option>{mostrar !== 'compromissos' && <option value="ninguem">Tarefas sem responsável</option>}{atendentes.data?.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}</select>
+          ) : <span className="muted" style={{ fontSize: 12.5 }} title="Só a gestão vê a agenda de toda a equipe">Minha agenda</span>}
+        </span>
       </div>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : modo === 'dia' ? (
         <div className="ag-diaunico">
           {podeCriar && base.toISOString().slice(0, 10) >= hoje && <div><button className="botao claro pequeno" onClick={() => setNovo({ data: base.toISOString().slice(0, 10) })}>+ Marcar neste dia</button></div>}
-          {(porDia.get(base.toISOString().slice(0, 10)) ?? []).map((c) => <ItemAgenda key={c.id} c={c} mostrarResp={!resp} abrir={() => setAberto(c)} />)}
-          {!(porDia.get(base.toISOString().slice(0, 10)) ?? []).length && <div className="ag-vazio">Nenhum compromisso neste dia.</div>}
+          {(porDia.get(base.toISOString().slice(0, 10)) ?? []).map((c) => <ItemAgenda key={c.id} c={c} mostrarResp={equipe && !resp} abrir={() => setAberto(c)} />)}
+          <ItensTarefa k={base.toISOString().slice(0, 10)} />
+          {!(porDia.get(base.toISOString().slice(0, 10)) ?? []).length && !(tarefasPorDia.get(base.toISOString().slice(0, 10)) ?? []).length && <div className="ag-vazio">Nada neste dia.</div>}
         </div>
       ) : (
         <>
@@ -147,8 +199,9 @@ export function Agenda() {
             {dias.map((d) => {
               const k = d.toISOString().slice(0, 10);
               const lista = porDia.get(k) ?? [];
+              const tarefasDia = tarefasPorDia.get(k) ?? [];
               const foraDoMes = modo === 'mes' && k.slice(0, 7) !== mesAtual;
-              const mostrar = modo === 'mes' ? lista.slice(0, 3) : lista;
+              const itensDia = modo === 'mes' ? lista.slice(0, 3) : lista;
               return (
                 <div key={k} className={`ag-dia ${k === hoje ? 'hoje' : ''} ${k < hoje ? 'passado' : ''} ${foraDoMes ? 'fora' : ''}`}>
                   <div className="ag-dia-topo">
@@ -156,9 +209,10 @@ export function Agenda() {
                     <button className="ag-num" title="Ver o dia" onClick={() => { setBase(d); setModo('dia'); }}>{fmt(d, { day: '2-digit' })}</button>
                     {podeCriar && k >= hoje && <button className="ag-mais" title="Marcar neste dia" onClick={() => setNovo({ data: k })}>+</button>}
                   </div>
-                  {mostrar.map((c) => <ItemAgenda key={c.id} c={c} mostrarResp={!resp} compacto={modo === 'mes'} abrir={() => setAberto(c)} />)}
-                  {modo === 'mes' && lista.length > 3 && <button className="ag-mais-itens" onClick={() => { setBase(d); setModo('dia'); }}>+{lista.length - 3} mais</button>}
-                  {!lista.length && modo === 'semana' && <div className="ag-vazio">—</div>}
+                  {itensDia.map((c) => <ItemAgenda key={c.id} c={c} mostrarResp={equipe && !resp} compacto={modo === 'mes'} abrir={() => setAberto(c)} />)}
+                  <ItensTarefa k={k} compacto={modo === 'mes'} limite={modo === 'mes' ? Math.max(0, 3 - itensDia.length) : undefined} />
+                  {modo === 'mes' && lista.length + tarefasDia.length > 3 && <button className="ag-mais-itens" onClick={() => { setBase(d); setModo('dia'); }}>+{lista.length + tarefasDia.length - 3} mais</button>}
+                  {!lista.length && !tarefasDia.length && modo === 'semana' && <div className="ag-vazio">—</div>}
                 </div>
               );
             })}

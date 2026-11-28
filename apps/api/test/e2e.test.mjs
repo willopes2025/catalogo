@@ -5355,3 +5355,29 @@ test('conversas: escolher mais antigas ou mais recentes primeiro', async () => {
     if (semFixadas(a).length > 1) assert.notDeepEqual(semFixadas(a), semFixadas(r), `${aba}: a ordem muda`);
   }
 });
+
+test('tarefas na agenda: temas (e tema novo), filtro por usuário e cada um vê só a própria agenda', async () => {
+  const temas = await ok('GET', '/agenda/temas');
+  assert.ok(temas.includes('Garantia') && temas.includes('Reunião'));
+  assert.ok((await ok('POST', '/agenda/temas', { tema: 'Visita' })).includes('Visita'));
+  const funil = (await ok('GET', '/crm/funis'))[0];
+  const lead = await ok('POST', '/crm/leads', { funilId: funil.id, nome: 'Agenda Tarefa', telefone: '27988880000' });
+  const g = await ok('POST', '/grupos', { nome: 'Atendimento agenda teste', permissoes: { crm: ['ver', 'criar', 'editar'], agenda: ['ver', 'criar'] } });
+  const u = await ok('POST', '/usuarios', { nome: 'Atendente Agenda', email: 'atend.agenda@aritana.local', grupoId: g.id });
+  const amanha = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
+  const minha = await ok('POST', `/crm/leads/${lead.id}/tarefas`, { titulo: 'Acompanhar a garantia', tema: 'Garantia', venceEm: `${amanha}T10:00:00-03:00`, responsavelId: u.id });
+  await ok('POST', `/crm/leads/${lead.id}/tarefas`, { titulo: 'Reunião da gestão', tema: 'Reunião', venceEm: `${amanha}T11:00:00-03:00` });
+  const de = new Date().toISOString(); const ate = new Date(Date.now() + 3 * 86400_000).toISOString();
+  const todas = await ok('GET', `/agenda/tarefas?de=${de}&ate=${ate}`);
+  assert.ok(todas.some((t) => t.id === minha.id && t.tema === 'Garantia' && t.card));
+  assert.deepEqual((await ok('GET', `/agenda/tarefas?de=${de}&ate=${ate}&responsavelId=${u.id}`)).map((t) => t.id), [minha.id], 'filtro por usuário');
+  assert.ok((await ok('GET', `/agenda/tarefas?de=${de}&ate=${ate}&tema=Reunião`)).every((t) => t.tema === 'Reunião'), 'filtro por tema');
+  const admin = token;
+  token = (await ok('POST', '/auth/login', { email: 'atend.agenda@aritana.local', senha: u.senhaProvisoria })).token;
+  await ok('POST', '/auth/trocar-senha', { atual: u.senhaProvisoria, nova: 'AtendAgenda2026x' });
+  assert.equal((await ok('GET', '/agenda/tipos')).equipe, false);
+  assert.deepEqual((await ok('GET', `/agenda/tarefas?de=${de}&ate=${ate}`)).map((t) => t.id), [minha.id], 'sem visão da equipe: só a própria');
+  assert.deepEqual((await ok('GET', `/agenda/tarefas?de=${de}&ate=${ate}&responsavelId=ninguem`)).map((t) => t.id), [minha.id], 'não consegue ver a dos outros');
+  token = admin;
+  assert.equal((await ok('GET', '/agenda/tipos')).equipe, true);
+});

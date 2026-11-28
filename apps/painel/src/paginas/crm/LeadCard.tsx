@@ -10,7 +10,7 @@ import { Chat } from './Chat';
 import { Aprovar, Motivo } from './Funil';
 import { ha, ligar, NovoCampo, telefoneBonito, usarAtendentes, usarCampos, usarCanais, usarFunis, ValorCampo, type Etapa } from './comum';
 import './crm.css';
-import { AcoesTarefa } from './TarefaEditar';
+import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
 import { EscolherMensagem, MensagemDaTarefa, corpoMensagem, mensagemPronta, mensagemVazia } from './TarefaMensagem';
 
 const ICONES: Record<string, string> = { nota: '📝', etapa: '➜', campo: '✎', tarefa: '☑', gatilho: '⚡', sistema: '•', ligacao: '📞' };
@@ -34,7 +34,7 @@ export function LeadCard() {
   const [valor, setValor] = useState('');
   const [etiqueta, setEtiqueta] = useState('');
   const [nota, setNota] = useState('');
-  const [tarefa, setTarefa] = useState({ titulo: '', venceEm: '', responsavelId: '' });
+  const [tarefa, setTarefa] = useState({ titulo: '', venceEm: '', responsavelId: '', tema: '' });
   const [msgTarefa, setMsgTarefa] = useState(mensagemVazia());
   const [canalNovo, setCanalNovo] = useState('');
   const editar = pode('crm', 'editar');
@@ -58,8 +58,8 @@ export function LeadCard() {
   const patchContato = useMutation({ mutationFn: (corpo: Record<string, unknown>) => api(`/crm/contatos/${l.contatoId}`, { metodo: 'PATCH', corpo }), onSuccess: atualizar });
   const anotar = useMutation({ mutationFn: () => api(`/crm/leads/${id}/notas`, { corpo: { texto: nota } }), onSuccess: () => { setNota(''); atualizar(); } });
   const criarTarefa = useMutation({
-    mutationFn: () => api(`/crm/leads/${id}/tarefas`, { corpo: { titulo: tarefa.titulo, venceEm: new Date(tarefa.venceEm).toISOString(), responsavelId: tarefa.responsavelId || null, mensagem: corpoMensagem(msgTarefa) } }),
-    onSuccess: () => { setTarefa({ titulo: '', venceEm: '', responsavelId: '' }); setMsgTarefa(mensagemVazia()); atualizar(); },
+    mutationFn: () => api(`/crm/leads/${id}/tarefas`, { corpo: { titulo: tarefa.titulo, tema: tarefa.tema || null, venceEm: new Date(tarefa.venceEm).toISOString(), responsavelId: tarefa.responsavelId || null, mensagem: corpoMensagem(msgTarefa) } }),
+    onSuccess: () => { setTarefa({ titulo: '', venceEm: '', responsavelId: '', tema: '' }); setMsgTarefa(mensagemVazia()); atualizar(); },
   });
   const marcar = useMutation({ mutationFn: ({ tid, feita }: { tid: string; feita: boolean }) => api(`/crm/tarefas/${tid}`, { metodo: 'PATCH', corpo: { feita } }), onSuccess: atualizar });
   const iniciar = useMutation({
@@ -286,6 +286,7 @@ export function LeadCard() {
               {editar && (
                 <div className="flex" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
                   <input placeholder="O que fazer" value={tarefa.titulo} onChange={(e) => setTarefa({ ...tarefa, titulo: e.target.value })} style={{ flex: 2, minWidth: 160, padding: 7, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }} />
+                  <EscolherTema valor={tarefa.tema} mudar={(tema) => setTarefa({ ...tarefa, tema })} estilo={{ padding: 7, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }} />
                   <input type="datetime-local" value={tarefa.venceEm} onChange={(e) => setTarefa({ ...tarefa, venceEm: e.target.value })} style={{ padding: 7, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }} />
                   <select value={tarefa.responsavelId} onChange={(e) => setTarefa({ ...tarefa, responsavelId: e.target.value })} style={{ padding: 7, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }}>
                     <option value="">Eu</option>
@@ -303,7 +304,7 @@ export function LeadCard() {
                   <label key={t.id} className="evento" style={{ cursor: 'pointer', textDecoration: t.feitaEm ? 'line-through' : undefined, opacity: t.feitaEm ? 0.6 : 1 }}>
                     <input type="checkbox" checked={!!t.feitaEm} disabled={!editar} onChange={(e) => marcar.mutate({ tid: t.id, feita: e.target.checked })} style={{ width: 'auto', flex: 'none', alignSelf: 'flex-start', marginTop: 3 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div>{t.titulo}{editar && !t.feitaEm && <AcoesTarefa t={t} aoMudar={atualizar} />}</div>
+                      <div><EtiquetaTema tema={t.tema} />{t.titulo}{editar && !t.feitaEm && <AcoesTarefa t={t} aoMudar={atualizar} />}</div>
                       <div className="muted" style={{ fontSize: 12, color: vencida ? 'var(--erro)' : undefined }}>{vencida ? 'Vencida · ' : ''}{new Date(t.venceEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · {t.responsavel ?? 'sem responsável'}</div>
                       <MensagemDaTarefa t={t} podeEnviar={editar} />
                     </div>

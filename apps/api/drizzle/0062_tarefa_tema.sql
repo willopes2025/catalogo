@@ -1,0 +1,1 @@
+ALTER TABLE "crm_tarefas" ADD COLUMN "tema" text;

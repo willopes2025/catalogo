@@ -1,8 +1,11 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Publico, Usuario, type UsuarioLogado } from '../comum/auth';
+import { Permissao, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
+import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
+import { and, asc, eq, gte, isNull, lt } from 'drizzle-orm';
+import { crmLeads, crmTarefas, usuarios } from '../db/schema';
 import { validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { urlPublica } from '../comum/url';
@@ -34,24 +37,84 @@ const novo = z.object({
   convidadoTelefone: texto(30),
 });
 
+/**
+ * Quem vê a agenda de toda a equipe (e filtra por usuário): a gestão, isto é, quem pode excluir na Agenda ou no CRM.
+ * As demais pessoas veem só a própria agenda (compromissos e tarefas em que são responsáveis).
+ */
+export const veAgendaDaEquipe = (u: UsuarioLogado) => temPermissao(u.permissoes, 'agenda', 'excluir') || temPermissao(u.permissoes, 'crm', 'excluir');
+
 @Controller('agenda')
 export class AgendaController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: AgendaService, private readonly google: GoogleService, private readonly auditoria: AuditoriaService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: AgendaService, private readonly google: GoogleService, private readonly auditoria: AuditoriaService, private readonly config: ConfiguracoesService) {}
+
+  /** Tarefas do CRM no período, para aparecer na agenda (do usuário, ou de quem a gestão filtrar). */
+  @Get('tarefas')
+  @Permissao('agenda', 'ver')
+  async tarefas(@Usuario() u: UsuarioLogado, @Query('de') de?: string, @Query('ate') ate?: string, @Query('responsavelId') responsavelId?: string, @Query('tema') tema?: string) {
+    const ini = de && !Number.isNaN(Date.parse(de)) ? new Date(de) : new Date(Date.now() - 86_400_000);
+    const fim = ate && !Number.isNaN(Date.parse(ate)) ? new Date(ate) : new Date(ini.getTime() + 8 * 86_400_000);
+    if (fim.getTime() - ini.getTime() > 120 * 86_400_000) return [];
+    const equipe = veAgendaDaEquipe(u);
+    const resp = responsavelId && /^[0-9a-f-]{36}$/i.test(responsavelId) ? responsavelId : responsavelId === 'ninguem' ? 'ninguem' : null;
+    const quem = !equipe ? eq(crmTarefas.responsavelId, u.id) : resp === 'ninguem' ? isNull(crmTarefas.responsavelId) : resp ? eq(crmTarefas.responsavelId, resp) : undefined;
+    return this.db
+      .select({ id: crmTarefas.id, titulo: crmTarefas.titulo, tema: crmTarefas.tema, venceEm: crmTarefas.venceEm, feitaEm: crmTarefas.feitaEm, responsavelId: crmTarefas.responsavelId, responsavel: usuarios.nome, leadId: crmTarefas.leadId, card: crmLeads.titulo })
+      .from(crmTarefas)
+      .innerJoin(crmLeads, eq(crmLeads.id, crmTarefas.leadId))
+      .leftJoin(usuarios, eq(usuarios.id, crmTarefas.responsavelId))
+      .where(and(gte(crmTarefas.venceEm, ini), lt(crmTarefas.venceEm, fim), quem, tema ? eq(crmTarefas.tema, tema.slice(0, 40)) : undefined))
+      .orderBy(asc(crmTarefas.venceEm))
+      .limit(800);
+  }
+
+  /** Temas das tarefas (Reunião, Garantia, Acompanhar…). */
+  @Get('temas')
+  @Permissao('agenda', 'ver')
+  async temas() {
+    return (await this.config.ler('temas_tarefa')).temas;
+  }
+
+  /** Acrescenta um tema novo à lista (direto da tela da tarefa). */
+  @Post('temas')
+  @Permissao('crm', 'editar')
+  async novoTema(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const { tema } = validar(z.object({ tema: z.string().trim().min(2, 'Escreva o tema').max(40) }), body);
+    const atual = (await this.config.ler('temas_tarefa')).temas;
+    if (atual.some((t) => t.toLowerCase() === tema.toLowerCase())) return atual;
+    if (atual.length >= 40) throw new BadRequestException('Já são 40 temas: remova algum antes.');
+    const temas = [...atual, tema];
+    await this.config.salvar('temas_tarefa', { temas });
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'tema_tarefa', dados: { tema } });
+    return temas;
+  }
+
+  @Delete('temas/:tema')
+  @Permissao('configuracoes', 'editar')
+  async removerTema(@Param('tema') tema: string) {
+    const atual = (await this.config.ler('temas_tarefa')).temas;
+    const temas = atual.filter((t) => t !== tema);
+    if (!temas.length) throw new BadRequestException('Deixe pelo menos um tema.');
+    await this.config.salvar('temas_tarefa', { temas });
+    return temas;
+  }
 
   @Get()
   @Permissao('agenda', 'ver')
-  listar(@Query('de') de?: string, @Query('ate') ate?: string, @Query('responsavelId') responsavelId?: string, @Query('pessoaId') pessoaId?: string, @Query('leadId') leadId?: string) {
+  listar(@Usuario() u: UsuarioLogado, @Query('de') de?: string, @Query('ate') ate?: string, @Query('responsavelId') responsavelId?: string, @Query('pessoaId') pessoaId?: string, @Query('leadId') leadId?: string) {
     const ini = de && !Number.isNaN(Date.parse(de)) ? new Date(de) : new Date(Date.now() - 86_400_000);
     const fim = ate && !Number.isNaN(Date.parse(ate)) ? new Date(ate) : new Date(ini.getTime() + 8 * 86_400_000);
     if (fim.getTime() - ini.getTime() > 120 * 86_400_000) return [];
     const uuid = (v?: string) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : undefined);
-    return this.svc.listar({ de: ini, ate: fim, responsavelId: uuid(responsavelId), pessoaId: uuid(pessoaId), leadId: uuid(leadId), incluirCancelados: !!uuid(leadId) || !!uuid(pessoaId) });
+    // Sem visão da equipe: só a própria agenda (no card ou na ficha de alguém, vê o que é daquela pessoa).
+    const doCard = !!uuid(leadId) || !!uuid(pessoaId);
+    const resp = veAgendaDaEquipe(u) || doCard ? uuid(responsavelId) : u.id;
+    return this.svc.listar({ de: ini, ate: fim, responsavelId: resp, pessoaId: uuid(pessoaId), leadId: uuid(leadId), incluirCancelados: doCard });
   }
 
   @Get('tipos')
   @Permissao('agenda', 'ver')
-  tipos() {
-    return { tipos: TIPOS_COMPROMISSO, google: { configurado: this.google.configurado, conectado: this.google.conectado, conta: this.google.conta, retorno: this.google.retorno } };
+  tipos(@Usuario() u: UsuarioLogado) {
+    return { equipe: veAgendaDaEquipe(u), tipos: TIPOS_COMPROMISSO, google: { configurado: this.google.configurado, conectado: this.google.conectado, conta: this.google.conta, retorno: this.google.retorno } };
   }
 
   @Post()

@@ -98,6 +98,11 @@ export const CONFIGS = {
       texto: z.string().trim().min(10, 'Escreva a mensagem.').max(2000),
     }),
   },
+  /** Temas das tarefas (aparecem na tarefa e no filtro da Agenda). */
+  temas_tarefa: {
+    padrao: { temas: ['Ligar', 'Reunião', 'Acompanhar', 'Garantia', 'Cobrança', 'Entrevista', 'Acerto', 'Retirada de maleta', 'Outro'] as string[] },
+    schema: z.object({ temas: z.array(z.string().trim().min(2).max(40)).min(1).max(40) }),
+  },
   mensagem_app: {
     padrao: {
       ativo: true,

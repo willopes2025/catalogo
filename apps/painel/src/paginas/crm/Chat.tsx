@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, lerSessao, pode } from '../../api';
 import { Campo, Carregando, Erro } from '../../componentes/ui';
-import { AcoesTarefa } from './TarefaEditar';
+import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
 import { EscolherMensagem, MensagemDaTarefa, corpoMensagem, mensagemPronta, mensagemVazia, type TarefaComMensagem } from './TarefaMensagem';
 import { ha, ligar, meuId, telefoneBonito, useMidia, useRelogio, usarAtendentes, usarFunis, type Template } from './comum';
 
@@ -76,9 +76,9 @@ function NotasTarefas({ modo, leadId, contato }: { modo: 'notas' | 'tarefas'; le
   const [nota, setNota] = useState('');
   const anotar = useMutation({ mutationFn: () => api(`/crm/leads/${leadId}/notas`, { corpo: { texto: nota } }), onSuccess: () => { setNota(''); recarregar(); } });
   const amanha = () => { const d = new Date(Date.now() + 86400_000); d.setHours(9, 0, 0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
-  const [tarefa, setTarefa] = useState({ titulo: '', venceEm: amanha() });
+  const [tarefa, setTarefa] = useState({ titulo: '', venceEm: amanha(), tema: '' });
   const [msgTarefa, setMsgTarefa] = useState(mensagemVazia());
-  const criarTarefa = useMutation({ mutationFn: () => api(`/crm/leads/${leadId}/tarefas`, { corpo: { titulo: tarefa.titulo, venceEm: new Date(tarefa.venceEm).toISOString(), mensagem: corpoMensagem(msgTarefa) } }), onSuccess: () => { setTarefa({ titulo: '', venceEm: amanha() }); setMsgTarefa(mensagemVazia()); recarregar(); } });
+  const criarTarefa = useMutation({ mutationFn: () => api(`/crm/leads/${leadId}/tarefas`, { corpo: { titulo: tarefa.titulo, tema: tarefa.tema || null, venceEm: new Date(tarefa.venceEm).toISOString(), mensagem: corpoMensagem(msgTarefa) } }), onSuccess: () => { setTarefa({ titulo: '', venceEm: amanha(), tema: '' }); setMsgTarefa(mensagemVazia()); recarregar(); } });
   const concluir = useMutation({ mutationFn: (v: { id: string; feita: boolean }) => api(`/crm/tarefas/${v.id}`, { metodo: 'PATCH', corpo: { feita: v.feita } }), onSuccess: recarregar });
   const campo = { padding: '7px 9px', border: '1px solid var(--linha)', borderRadius: 8, font: 'inherit', background: '#fff', minWidth: 0 } as const;
 
@@ -120,6 +120,7 @@ function NotasTarefas({ modo, leadId, contato }: { modo: 'notas' | 'tarefas'; le
           {editar && (
             <form className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); if (tarefa.titulo.trim().length >= 2 && tarefa.venceEm && mensagemPronta(msgTarefa)) criarTarefa.mutate(); }}>
               <input aria-label="Nova tarefa" placeholder="O que fazer? Ex.: ligar para confirmar" value={tarefa.titulo} maxLength={200} onChange={(e) => setTarefa({ ...tarefa, titulo: e.target.value })} style={{ ...campo, flex: 1, minWidth: 180 }} />
+              <EscolherTema valor={tarefa.tema ?? ''} mudar={(tema) => setTarefa({ ...tarefa, tema })} estilo={campo} />
               <input aria-label="Para quando" type="datetime-local" value={tarefa.venceEm} onChange={(e) => setTarefa({ ...tarefa, venceEm: e.target.value })} style={campo} />
               <EscolherMensagem valor={msgTarefa} mudar={setMsgTarefa} />
               <button className="botao pequeno" disabled={tarefa.titulo.trim().length < 2 || !tarefa.venceEm || !mensagemPronta(msgTarefa) || criarTarefa.isPending}>Criar tarefa</button>
@@ -131,7 +132,7 @@ function NotasTarefas({ modo, leadId, contato }: { modo: 'notas' | 'tarefas'; le
             <label key={t.id} className="nota-chat check" style={{ alignItems: 'flex-start' }}>
               <input type="checkbox" checked={!!t.feitaEm} disabled={!editar || concluir.isPending} onChange={(e) => concluir.mutate({ id: t.id, feita: e.target.checked })} />
               <span style={{ flex: 1 }}>
-                <span style={{ textDecoration: t.feitaEm ? 'line-through' : undefined }}>{t.titulo}</span>{editar && !t.feitaEm && <AcoesTarefa t={t} aoMudar={recarregar} />}
+                <EtiquetaTema tema={(t as { tema?: string | null }).tema} /><span style={{ textDecoration: t.feitaEm ? 'line-through' : undefined }}>{t.titulo}</span>{editar && !t.feitaEm && <AcoesTarefa t={t} aoMudar={recarregar} />}
                 <span className="muted" style={{ display: 'block', fontSize: 12, color: !t.feitaEm && new Date(t.venceEm) < new Date() ? 'var(--erro)' : undefined }}>{t.feitaEm ? `feita em ${quando(t.feitaEm)}` : `${new Date(t.venceEm) < new Date() ? 'venceu em' : 'para'} ${quando(t.venceEm)}`}{t.responsavel ? ` · ${t.responsavel}` : ''}</span>
                 <MensagemDaTarefa t={t} podeEnviar={editar} />
               </span>

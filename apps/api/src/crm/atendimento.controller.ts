@@ -275,7 +275,7 @@ export class AtendimentoController {
         .limit(300),
       this.db
         .select({
-          id: crmTarefas.id, titulo: crmTarefas.titulo, venceEm: crmTarefas.venceEm, feitaEm: crmTarefas.feitaEm, responsavelId: crmTarefas.responsavelId, responsavel: usuarios.nome,
+          id: crmTarefas.id, titulo: crmTarefas.titulo, tema: crmTarefas.tema, venceEm: crmTarefas.venceEm, feitaEm: crmTarefas.feitaEm, responsavelId: crmTarefas.responsavelId, responsavel: usuarios.nome,
           mensagemTipo: crmTarefas.mensagemTipo, mensagemTexto: crmTarefas.mensagemTexto, envio: crmTarefas.envio, mensagemStatus: crmTarefas.mensagemStatus, mensagemErro: crmTarefas.mensagemErro, mensagemEnviadaEm: crmTarefas.mensagemEnviadaEm,
           mensagemNome: sql<string | null>`coalesce((select '/' || r.atalho from crm_respostas_rapidas r where r.id = ${crmTarefas.respostaId}), (select t.nome from crm_templates t where t.id = ${crmTarefas.templateId}))`,
           canal: sql<string | null>`(select c.nome from crm_canais c where c.id = ${crmTarefas.canalId})`,
@@ -379,6 +379,7 @@ export class AtendimentoController {
     const d = validar(
       z.object({
         titulo: z.string().trim().min(2).max(200),
+        tema: z.string().trim().max(40).nullable().optional(),
         venceEm: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)),
         responsavelId: uuid.nullable().optional(),
         // Mensagem de WhatsApp da tarefa (opcional): template, resposta rápida ou texto escrito na hora.
@@ -401,7 +402,7 @@ export class AtendimentoController {
     const [t] = await this.db
       .insert(crmTarefas)
       .values({
-        leadId: id, titulo: d.titulo, venceEm: new Date(d.venceEm), responsavelId: d.responsavelId ?? u.id, criadoPor: u.id,
+        leadId: id, titulo: d.titulo, tema: d.tema || null, venceEm: new Date(d.venceEm), responsavelId: d.responsavelId ?? u.id, criadoPor: u.id,
         ...(m ? { mensagemTipo: m.tipo, mensagemTexto: m.tipo === 'texto' ? m.texto : null, templateId: m.tipo === 'template' ? m.templateId : null, respostaId: m.tipo === 'resposta' ? m.respostaId : null, canalId: m.canalId ?? null, envio: m.envio, mensagemStatus: 'pendente' } : {}),
       })
       .returning();
@@ -429,6 +430,7 @@ export class AtendimentoController {
       z.object({
         feita: z.boolean().optional(),
         titulo: z.string().trim().min(2, 'Escreva o que fazer').max(200).optional(),
+        tema: z.string().trim().max(40).nullable().optional(),
         venceEm: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)).optional(),
         responsavelId: uuid.nullable().optional(),
       }),
@@ -439,6 +441,7 @@ export class AtendimentoController {
     const mudar: Partial<typeof crmTarefas.$inferInsert> = {};
     if (d.feita !== undefined) mudar.feitaEm = d.feita ? new Date() : null;
     if (d.titulo !== undefined) mudar.titulo = d.titulo;
+    if (d.tema !== undefined) mudar.tema = d.tema || null;
     if (d.venceEm !== undefined) {
       mudar.venceEm = new Date(d.venceEm);
       // Remarcou: a mensagem automática da tarefa sai no horário novo.
@@ -448,7 +451,7 @@ export class AtendimentoController {
     if (!Object.keys(mudar).length) throw new BadRequestException('Nada para mudar.');
     const [t] = await this.db.update(crmTarefas).set(mudar).where(eq(crmTarefas.id, id)).returning();
     if (d.feita) await this.crm.evento(t.leadId, 'tarefa', `Tarefa concluída: ${t.titulo}.`, u.id);
-    else if (d.titulo !== undefined || d.venceEm !== undefined || d.responsavelId !== undefined) await this.crm.evento(t.leadId, 'tarefa', `Tarefa editada: ${t.titulo}.`, u.id);
+    else if (d.titulo !== undefined || d.venceEm !== undefined || d.responsavelId !== undefined || d.tema !== undefined) await this.crm.evento(t.leadId, 'tarefa', `Tarefa editada: ${t.titulo}.`, u.id);
     return t;
   }
 

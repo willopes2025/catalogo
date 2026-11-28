@@ -1210,6 +1210,8 @@ export const crmTarefas = pgTable(
     id: id(),
     leadId: uuid('lead_id').notNull().references(() => crmLeads.id, { onDelete: 'cascade' }),
     titulo: text('titulo').notNull(),
+    /** Tema (Reunião, Garantia, Acompanhar…): lista configurável em Agenda. */
+    tema: text('tema'),
     venceEm: timestamp('vence_em', { withTimezone: true }).notNull(),
     responsavelId: uuid('responsavel_id').references(() => usuarios.id, { onDelete: 'set null' }),
     feitaEm: timestamp('feita_em', { withTimezone: true }),

@@ -61,3 +61,7 @@
   .ag-mes .ag-item.compacto .ag-titulo, .ag-mes .ag-item.compacto .ag-com { display: none; }
   .ag-mes .ag-dia { min-height: 64px; }
 }
+.ag-filtros { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+.ag-tarefa { background: #fffaf0; }
+.ag-tarefa .ag-hora input { accent-color: var(--dourado); }
+.ag-filtros .ag-filtro { margin-left: 0; min-width: 150px; }
