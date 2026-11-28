@@ -506,6 +506,7 @@ export class AtendimentoController {
     @Query('atendenteId') atendenteId?: string,
     @Query('de') de?: string,
     @Query('ate') ate?: string,
+    @Query('ordem') ordem?: string,
   ) {
     const g = gestor(u);
     const meus = (await this.canais.canaisDoUsuario(u.id, g)).map((c) => c.id);
@@ -566,8 +567,13 @@ export class AtendimentoController {
       .innerJoin(crmCanais, eq(crmCanais.id, crmConversas.canalId))
       .leftJoin(usuarios, eq(usuarios.id, crmConversas.atendenteId))
       .where(and(...f))
-      // Fila: quem espera há mais tempo primeiro. Demais: mais recentes primeiro.
-      .orderBy(desc(crmConversas.fixada), aba === 'fila' ? asc(crmConversas.filaDesde) : sql`${crmConversas.ultimaMensagemEm} desc nulls last`)
+      // Padrão: na fila, quem espera há mais tempo primeiro; nas outras, as mais recentes. "ordem" troca (antigas | recentes).
+      .orderBy(
+        desc(crmConversas.fixada),
+        ...((ordem === 'recentes' || (ordem !== 'antigas' && aba !== 'fila'))
+          ? [aba === 'fila' ? sql`${crmConversas.ultimaEntradaEm} desc nulls last` : sql`${crmConversas.ultimaMensagemEm} desc nulls last`]
+          : [aba === 'fila' ? asc(crmConversas.filaDesde) : sql`${crmConversas.ultimaMensagemEm} asc nulls last`]),
+      )
       .limit(300);
   }
 

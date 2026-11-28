@@ -63,7 +63,10 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
     mutationFn: (v: { acao: string; usuarioId?: string }) => api<{ feitas: number; falhas: number; motivos: string[] }>('/crm/conversas/lote', { corpo: { ids: sel, ...v } }),
     onSuccess: () => { setSel(null); qc.invalidateQueries({ queryKey: ['crm'] }); },
   });
-  const filtro = `aba=${aba}${canalId ? `&canalId=${canalId}` : ''}${busca.trim() ? `&busca=${encodeURIComponent(busca.trim())}` : ''}${soNaoLidas ? '&naoLidas=1' : ''}${fl.etiqueta ? `&etiqueta=${encodeURIComponent(fl.etiqueta)}` : ''}${fl.atendenteId ? `&atendenteId=${fl.atendenteId}` : ''}${fl.de ? `&de=${fl.de}` : ''}${fl.ate ? `&ate=${fl.ate}` : ''}`;
+  // Ordem da lista (fica guardada neste navegador): mais antigas ou mais recentes primeiro.
+  const [ordem, setOrdemEstado] = useState<'padrao' | 'antigas' | 'recentes'>(() => { try { return (localStorage.getItem('crm.ordem') as 'antigas' | 'recentes') || 'padrao'; } catch { return 'padrao'; } });
+  const setOrdem = (o: 'padrao' | 'antigas' | 'recentes') => { setOrdemEstado(o); try { localStorage.setItem('crm.ordem', o); } catch { /* sem armazenamento */ } };
+  const filtro = `${ordem !== 'padrao' ? `ordem=${ordem}&` : ''}aba=${aba}${canalId ? `&canalId=${canalId}` : ''}${busca.trim() ? `&busca=${encodeURIComponent(busca.trim())}` : ''}${soNaoLidas ? '&naoLidas=1' : ''}${fl.etiqueta ? `&etiqueta=${encodeURIComponent(fl.etiqueta)}` : ''}${fl.atendenteId ? `&atendenteId=${fl.atendenteId}` : ''}${fl.de ? `&de=${fl.de}` : ''}${fl.ate ? `&ate=${fl.ate}` : ''}`;
   const q = useQuery({ queryKey: ['crm', 'conversas', filtro], queryFn: () => api<Conversa[]>(`/crm/conversas?${filtro}`), refetchInterval: 5000 });
   const atual = q.data?.find((c) => c.id === aberta);
 
@@ -106,7 +109,11 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
           {pode('crm', 'editar') && !nova && <button className="botao pequeno" title="Nova conversa" aria-label="Nova conversa" style={{ flex: 'none', padding: '4px 10px', fontSize: 16 }} onClick={() => setNova({ canalId: canalId || canais.data?.find((c) => c.ativo !== false && c.tipo !== 'oficial')?.id || canais.data?.[0]?.id || '', telefone: '', nome: '' })}>＋</button>}
         </div>
         <div style={{ display: 'flex', gap: 8, padding: '6px 8px', borderBottom: '1px solid var(--linha)', alignItems: 'center', justifyContent: 'space-between' }}>
-          <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={soNaoLidas} onChange={(e) => setSoNaoLidas(e.target.checked)} /> Só não lidas</label>
+          <label className="check" style={{ fontSize: 13, whiteSpace: 'nowrap' }}><input type="checkbox" checked={soNaoLidas} onChange={(e) => setSoNaoLidas(e.target.checked)} /> Não lidas</label>
+          <select aria-label="Ordem da lista" title="Ordem da lista" value={ordem === 'padrao' ? (aba === 'fila' ? 'antigas' : 'recentes') : ordem} onChange={(e) => setOrdem(e.target.value as 'antigas')} style={{ fontSize: 12.5, padding: '4px 6px', border: '1px solid var(--linha)', borderRadius: 8, maxWidth: 150 }}>
+            <option value="antigas">Mais antigas primeiro</option>
+            <option value="recentes">Mais recentes primeiro</option>
+          </select>
           <span className="flex" style={{ gap: 6 }}>
             <button className={`botao pequeno ${verFiltros || filtrosAtivos ? '' : 'claro'}`} aria-expanded={verFiltros} onClick={() => setVerFiltros((v) => !v)}>Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}</button>
             {pode('crm', 'editar') && <button className={`botao pequeno ${sel ? '' : 'claro'}`} aria-pressed={!!sel} onClick={() => setSel(sel ? null : [])}>{sel ? 'Cancelar seleção' : 'Selecionar'}</button>}

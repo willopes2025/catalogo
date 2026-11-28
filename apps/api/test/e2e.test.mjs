@@ -5345,3 +5345,13 @@ test('formulário acompanhado no card: abriu, o que digitou sem enviar, tentativ
   assert.ok(d.eventos.some((e) => e.texto.includes('Respondeu o formulário')));
   await ok('DELETE', `/formularios/${f.id}`);
 });
+
+test('conversas: escolher mais antigas ou mais recentes primeiro', async () => {
+  for (const aba of ['fila', 'resolvidas']) {
+    const a = await ok('GET', `/crm/conversas?aba=${aba}&ordem=antigas`);
+    const r = await ok('GET', `/crm/conversas?aba=${aba}&ordem=recentes`);
+    assert.equal(a.length, r.length);
+    const semFixadas = (l) => l.filter((x) => !x.fixada).map((x) => x.id);
+    if (semFixadas(a).length > 1) assert.notDeepEqual(semFixadas(a), semFixadas(r), `${aba}: a ordem muda`);
+  }
+});
