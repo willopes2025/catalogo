@@ -6,13 +6,14 @@ import { data as dataBR, dataHora, reais } from '../formato';
 import { PERSPECTIVAS, nomeMes, nota as notaTexto, valorDe } from './Scorecard';
 import { MeuLinkIndicacao } from './Indicacoes';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
+import { EtiquetaTema } from './crm/TarefaEditar';
 import './financeiro/financeiro.css';
 import './mesa.css';
 
 interface Pessoa { id: string; nome: string; setor: string; online: boolean }
 interface Conversa { id: string; nome: string; direta: boolean; ultima: string | null; ultimaEm: string; naoLidas: number; participantes: { id: string; nome: string }[] }
 interface Mensagem { id: string; usuarioId: string | null; de: string | null; texto: string; anexoNome?: string | null; anexoMime?: string | null; anexoTamanho?: number | null; criadoEm: string }
-interface Tarefa { id: string; titulo: string; descricao: string | null; prioridade: 'baixa' | 'normal' | 'alta'; venceEm: string | null; feitaEm: string | null; responsavelId: string; responsavel: string; criadoPorId: string | null; criadoPor: string | null; atrasada: boolean }
+interface Tarefa { id: string; titulo: string; descricao: string | null; prioridade: 'baixa' | 'normal' | 'alta'; venceEm: string | null; feitaEm: string | null; responsavelId: string; responsavel: string; criadoPorId: string | null; criadoPor: string | null; atrasada: boolean; origem: 'mesa' | 'crm'; hora: string | null; leadId: string | null; card: string | null; tema: string | null }
 interface Painel { setor: string | null; personalizado: 'pessoa' | 'setor' | null; indicadores: { chave: string; rotulo: string; formato: 'reais' | 'numero'; link: string; valor: number; alerta: boolean }[]; catalogo?: { chave: string; rotulo: string; modulo: string }[]; setores?: { id: string; nome: string; indicadores: string[] | null }[]; pessoas?: { id: string; nome: string; setor: string; indicadores: string[] | null }[] }
 
 export const usarEquipe = () => useQuery({ queryKey: ['mesa', 'equipe'], queryFn: () => api<Pessoa[]>('/mesa/equipe'), staleTime: 30_000 });
@@ -164,19 +165,39 @@ export function Tarefas({ resumida }: { resumida?: boolean }) {
   const [filtro, setFiltro] = useState<'minhas' | 'criadas' | 'equipe'>('minhas');
   const [feitas, setFeitas] = useState(false);
   const [nova, setNova] = useState(false);
+  const [pessoa, setPessoa] = useState('');
+  const [origem, setOrigem] = useState<'' | 'mesa' | 'crm'>('');
   const q = useQuery({ queryKey: ['mesa', 'tarefas', filtro, feitas], queryFn: () => api<Tarefa[]>(`/mesa/tarefas?filtro=${filtro}${feitas ? '&feitas=1' : ''}`), refetchInterval: 60_000 });
-  const mudar = useMutation({ mutationFn: ({ id, ...corpo }: { id: string; feita: boolean }) => api(`/mesa/tarefas/${id}`, { metodo: 'PATCH', corpo }), onSuccess: () => qc.invalidateQueries({ queryKey: ['mesa'] }) });
-  const lista = resumida ? (q.data ?? []).slice(0, 6) : q.data ?? [];
+  // Tarefa de card do CRM é marcada no CRM; tarefa da mesa, na mesa.
+  const mudar = useMutation({ mutationFn: ({ t, feita }: { t: Tarefa; feita: boolean }) => api(t.origem === 'crm' ? `/crm/tarefas/${t.id}` : `/mesa/tarefas/${t.id}`, { metodo: 'PATCH', corpo: { feita } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['mesa'] }); qc.invalidateQueries({ queryKey: ['agenda'] }); } });
+  const todas = q.data ?? [];
+  const pessoas = [...new Map(todas.filter((t) => t.responsavelId).map((t) => [t.responsavelId, t.responsavel ?? 'Sem responsável'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const filtradas = todas.filter((t) => (!pessoa || t.responsavelId === pessoa) && (!origem || t.origem === origem));
+  const lista = resumida ? filtradas.slice(0, 6) : filtradas;
+  const atrasadas = filtradas.filter((t) => t.atrasada).length;
   return (
     <div className={resumida ? '' : 'cartao'}>
       <div className="flex entre" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-        <b>{resumida ? 'Minhas tarefas' : 'Tarefas'}</b>
-        <span className="flex" style={{ gap: 6 }}>
+        <b>{resumida ? 'Minhas tarefas' : 'Tarefas'}{!feitas && filtradas.length > 0 && <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}> · {filtradas.length} abertas{atrasadas ? `, ${atrasadas} atrasadas` : ''}</span>}</b>
+        <span className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
           {!resumida && (
             <select value={filtro} onChange={(e) => setFiltro(e.target.value as typeof filtro)} aria-label="Quais tarefas">
               <option value="minhas">Minhas</option>
               <option value="criadas">Que eu passei</option>
               {gestao && <option value="equipe">Da equipe toda</option>}
+            </select>
+          )}
+          {!resumida && filtro === 'equipe' && (
+            <select value={pessoa} onChange={(e) => setPessoa(e.target.value)} aria-label="De quem">
+              <option value="">Todas as pessoas</option>
+              {pessoas.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+            </select>
+          )}
+          {!resumida && (
+            <select value={origem} onChange={(e) => setOrigem(e.target.value as typeof origem)} aria-label="Tipo de tarefa">
+              <option value="">Mesa e CRM</option>
+              <option value="mesa">Só da mesa</option>
+              <option value="crm">Só dos cards do CRM</option>
             </select>
           )}
           {!resumida && <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={feitas} onChange={(e) => setFeitas(e.target.checked)} /> Feitas</label>}
@@ -186,14 +207,15 @@ export function Tarefas({ resumida }: { resumida?: boolean }) {
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : lista.length === 0 ? <p className="muted" style={{ margin: 0 }}>{feitas ? 'Nenhuma tarefa concluída nos últimos 30 dias.' : 'Nenhuma tarefa aberta.'}</p> : (
         <div className="mesa-tarefas">
           {lista.map((t) => (
-            <label key={t.id} className={`mesa-tarefa ${t.atrasada ? 'atrasada' : ''} ${t.feitaEm ? 'feita' : ''}`}>
-              <input type="checkbox" checked={!!t.feitaEm} disabled={mudar.isPending || (t.responsavelId !== eu && t.criadoPorId !== eu && !gestao)} onChange={(e) => mudar.mutate({ id: t.id, feita: e.target.checked })} />
+            <label key={`${t.origem}-${t.id}`} className={`mesa-tarefa ${t.atrasada ? 'atrasada' : ''} ${t.feitaEm ? 'feita' : ''}`}>
+              <input type="checkbox" checked={!!t.feitaEm} disabled={mudar.isPending || (t.origem === 'crm' ? !pode('crm', 'editar') : t.responsavelId !== eu && t.criadoPorId !== eu && !gestao)} onChange={(e) => mudar.mutate({ t, feita: e.target.checked })} />
               <span>
-                <b>{t.titulo}</b>{t.prioridade !== 'normal' && <span className={`etiqueta ${t.prioridade === 'alta' ? 'erro' : 'neutra'}`} style={{ marginLeft: 6 }}>{PRIORIDADE[t.prioridade]}</span>}
+                <EtiquetaTema tema={t.tema} /><b>{t.titulo}</b>{t.prioridade !== 'normal' && <span className={`etiqueta ${t.prioridade === 'alta' ? 'erro' : 'neutra'}`} style={{ marginLeft: 6 }}>{PRIORIDADE[t.prioridade]}</span>}
                 {t.descricao && <span className="descricao">{t.descricao}</span>}
+                {t.origem === 'crm' && t.leadId && <span className="descricao">Card: <Link to={`/crm/lead/${t.leadId}`} onClick={(e) => e.stopPropagation()}>{t.card || 'abrir o card'}</Link></span>}
                 <span className="muted">
-                  {t.venceEm ? `${t.atrasada ? 'Venceu em' : 'Até'} ${dataBR(t.venceEm)}` : 'Sem prazo'}
-                  {t.responsavelId !== eu && ` · com ${t.responsavel}`}
+                  {t.venceEm ? `${t.atrasada ? 'Venceu em' : 'Até'} ${dataBR(t.venceEm)}${t.hora ? ` às ${t.hora}` : ''}` : 'Sem prazo'}
+                  {t.responsavelId !== eu && ` · com ${t.responsavel ?? 'ninguém'}`}
                   {t.criadoPorId && t.criadoPorId !== t.responsavelId && ` · passada por ${t.criadoPorId === eu ? 'você' : t.criadoPor}`}
                 </span>
               </span>

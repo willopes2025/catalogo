@@ -18,12 +18,17 @@ const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10
 const INDICADORES: Record<string, { rotulo: string; modulo: string; formato: 'reais' | 'numero'; link: string; alerta?: boolean; sql: (u: string) => ReturnType<typeof sql> }> = {
   vendas_hoje: { rotulo: 'Vendas de loja hoje', modulo: 'vendas', formato: 'reais', link: '/vendas', sql: () => sql`select coalesce(sum(total - devolvido), 0) as v from vendas where status = 'concluida' and (criado_em at time zone 'America/Sao_Paulo')::date = ${hoje()}::date` },
   vendas_mes: { rotulo: 'Vendas de loja no mês', modulo: 'vendas', formato: 'reais', link: '/vendas', sql: () => sql`select coalesce(sum(total - devolvido), 0) as v from vendas where status = 'concluida' and (criado_em at time zone 'America/Sao_Paulo')::date >= date_trunc('month', ${hoje()}::date)` },
-  maletas_abertas: { rotulo: 'Maletas na rua', modulo: 'maletas', formato: 'numero', link: '/maletas', sql: () => sql`select count(*) as v from maletas where status = 'aberta'` },
-  acertos_atrasados: { rotulo: 'Acertos atrasados', modulo: 'maletas', formato: 'numero', link: '/maletas', alerta: true, sql: () => sql`select count(*) as v from maletas where status = 'aberta' and data_limite < ${hoje()}::date` },
-  acertos_semana: { rotulo: 'Acertos nos próximos 7 dias', modulo: 'maletas', formato: 'numero', link: '/maletas', sql: () => sql`select count(*) as v from maletas where status = 'aberta' and data_limite between ${hoje()}::date and ${hoje()}::date + 7` },
+  maletas_abertas: { rotulo: 'Maletas na rua', modulo: 'maletas', formato: 'numero', link: '/maletas?aba=abertas', sql: () => sql`select count(*) as v from maletas where status = 'aberta'` },
+  acertos_atrasados: { rotulo: 'Acertos atrasados', modulo: 'maletas', formato: 'numero', link: '/maletas?aba=atrasadas', alerta: true, sql: () => sql`select count(*) as v from maletas where status = 'aberta' and data_limite < ${hoje()}::date` },
+  acertos_semana: { rotulo: 'Acertos nos próximos 7 dias', modulo: 'maletas', formato: 'numero', link: '/maletas?aba=vencendo', sql: () => sql`select count(*) as v from maletas where status = 'aberta' and data_limite between ${hoje()}::date and ${hoje()}::date + 7` },
   receber_vencido: { rotulo: 'A receber vencido', modulo: 'financeiro', formato: 'reais', link: '/financeiro', alerta: true, sql: () => sql`select coalesce(sum(valor), 0) as v from titulos where tipo = 'receber' and status = 'aberto' and vencimento < ${hoje()}::date and coalesce(forma_pagamento, '') not in ('debito', 'credito')` },
   recebido_mes: { rotulo: 'Recebido no mês', modulo: 'financeiro', formato: 'reais', link: '/financeiro', sql: () => sql`select coalesce(sum(coalesce(valor_pago, valor)), 0) as v from titulos where tipo = 'receber' and status = 'pago' and pago_em >= date_trunc('month', ${hoje()}::date)` },
-  pagar_semana: { rotulo: 'A pagar nos próximos 7 dias', modulo: 'financeiro', formato: 'reais', link: '/financeiro', sql: () => sql`select coalesce(sum(valor), 0) as v from titulos where tipo = 'pagar' and status = 'aberto' and vencimento <= ${hoje()}::date + 7` },
+  // Só o que vence de hoje a 7 dias (antes somava também as já vencidas, sem dizer).
+  pagar_semana: { rotulo: 'A pagar nos próximos 7 dias', modulo: 'financeiro', formato: 'reais', link: '/financeiro', sql: () => sql`select coalesce(sum(valor), 0) as v from titulos where tipo = 'pagar' and status = 'aberto' and vencimento between ${hoje()}::date and ${hoje()}::date + 7` },
+  pagar_vencido: { rotulo: 'A pagar vencido', modulo: 'financeiro', formato: 'reais', link: '/financeiro', alerta: true, sql: () => sql`select coalesce(sum(valor), 0) as v from titulos where tipo = 'pagar' and status = 'aberto' and vencimento < ${hoje()}::date` },
+  recebido_hoje: { rotulo: 'Recebido hoje', modulo: 'financeiro', formato: 'reais', link: '/financeiro', sql: () => sql`select coalesce(sum(coalesce(valor_pago, valor)), 0) as v from titulos where tipo = 'receber' and status = 'pago' and pago_em = ${hoje()}::date` },
+  acertos_mes: { rotulo: 'Acertos feitos no mês', modulo: 'maletas', formato: 'numero', link: '/maletas?aba=acertadas', sql: () => sql`select count(*) as v from acertos where data >= date_trunc('month', ${hoje()}::date)` },
+  vendido_rede_mes: { rotulo: 'Vendido pela rede no mês (acertos)', modulo: 'maletas', formato: 'reais', link: '/maletas?aba=acertadas', sql: () => sql`select coalesce(sum((resultado->>'totalVendido')::bigint), 0) as v from acertos where data >= date_trunc('month', ${hoje()}::date)` },
   promessas_hoje: { rotulo: 'Promessas de pagamento até hoje', modulo: 'cobranca', formato: 'numero', link: '/cobranca', alerta: true, sql: () => sql`select count(*) as v from cobranca_contatos where promessa_status = 'aberta' and promessa_data <= ${hoje()}::date` },
   crm_fila: { rotulo: 'Conversas na fila', modulo: 'crm', formato: 'numero', link: '/crm', alerta: true, sql: () => sql`select count(*) as v from crm_conversas where status = 'fila'` },
   crm_minhas: { rotulo: 'Minhas conversas em atendimento', modulo: 'crm', formato: 'numero', link: '/crm', sql: (u) => sql`select count(*) as v from crm_conversas where status = 'atendimento' and atendente_id = ${u}::uuid` },
@@ -31,7 +36,8 @@ const INDICADORES: Record<string, { rotulo: string; modulo: string; formato: 're
   candidatas_novas: { rotulo: 'Candidatas esperando contato', modulo: 'crm', formato: 'numero', link: '/crm', alerta: true, sql: () => sql`select count(*) as v from candidaturas where etapa = 'nova'` },
   estoque_baixo: { rotulo: 'Produtos abaixo do mínimo', modulo: 'estoque', formato: 'numero', link: '/estoque', alerta: true, sql: () => sql`select count(*) as v from produtos p where p.ativo and p.estoque_minimo > 0 and coalesce((select sum(s.quantidade) from saldos s join locais_estoque l on l.id = s.local_id where s.produto_id = p.id and l.tipo <> 'maleta'), 0) < p.estoque_minimo` },
   garantias_abertas: { rotulo: 'Garantias e consertos em aberto', modulo: 'garantia', formato: 'numero', link: '/garantia', sql: () => sql`select count(*) as v from ordens_servico where status in ('aberta', 'na_assistencia', 'pronta')` },
-  tarefas_equipe_atrasadas: { rotulo: 'Tarefas da equipe atrasadas', modulo: 'configuracoes', formato: 'numero', link: '/mesa', alerta: true, sql: () => sql`select count(*) as v from mesa_tarefas where feita_em is null and vence_em < ${hoje()}::date` },
+  tarefas_equipe_atrasadas: { rotulo: 'Tarefas da equipe atrasadas', modulo: 'configuracoes', formato: 'numero', link: '/mesa', alerta: true, sql: () => sql`select (select count(*) from mesa_tarefas where feita_em is null and vence_em < ${hoje()}::date) + (select count(*) from crm_tarefas where feita_em is null and vence_em < now()) as v` },
+  minhas_tarefas_atrasadas: { rotulo: 'Minhas tarefas atrasadas', modulo: 'inicio', formato: 'numero', link: '/mesa', alerta: true, sql: (u) => sql`select (select count(*) from mesa_tarefas where feita_em is null and vence_em < ${hoje()}::date and responsavel_id = ${u}::uuid) + (select count(*) from crm_tarefas where feita_em is null and vence_em < now() and responsavel_id = ${u}::uuid) as v` },
 };
 
 const tarefaSchema = z.object({
@@ -207,21 +213,33 @@ export class MesaController {
 
   // ───────── Tarefas ─────────
 
-  /** minhas (padrão) | criadas (que passei para outros) | equipe (todas, só gestão). `feitas=1` mostra as concluídas dos últimos 30 dias. */
+  /**
+   * minhas (padrão) | criadas (que passei para outros) | equipe (todas, só gestão). `feitas=1` mostra as concluídas dos últimos 30 dias.
+   * Junta as tarefas da mesa e as tarefas dos cards do CRM (com o card e o tema), para a pessoa ver tudo num lugar só.
+   */
   @Get('tarefas')
   @Permissao('inicio', 'ver')
   async tarefas(@Usuario() u: UsuarioLogado, @Query('filtro') filtro = 'minhas', @Query('feitas') feitas?: string) {
     if (filtro === 'equipe' && !this.gestao(u)) throw new ForbiddenException('Só a gestão vê as tarefas de toda a equipe.');
-    const quem = filtro === 'equipe' ? sql`true` : filtro === 'criadas' ? sql`t.criado_por = ${u.id} and t.responsavel_id <> ${u.id}` : sql`t.responsavel_id = ${u.id}`;
-    const situacao = feitas ? sql`t.feita_em > now() - interval '30 days'` : sql`t.feita_em is null`;
+    const quem = (t: string) => (filtro === 'equipe' ? sql`true` : filtro === 'criadas' ? sql`${sql.raw(t)}.criado_por = ${u.id} and ${sql.raw(t)}.responsavel_id is distinct from ${u.id}` : sql`${sql.raw(t)}.responsavel_id = ${u.id}`);
+    const situacao = (t: string) => (feitas ? sql`${sql.raw(t)}.feita_em > now() - interval '30 days'` : sql`${sql.raw(t)}.feita_em is null`);
+    const comCrm = temPermissao(u.permissoes, 'crm', 'ver');
     return (await this.db.execute(sql`
-      select t.id, t.titulo, t.descricao, t.prioridade, t.vence_em as "venceEm", t.feita_em as "feitaEm", t.criado_em as "criadoEm",
-        t.responsavel_id as "responsavelId", r.nome as responsavel, t.criado_por as "criadoPorId", c.nome as "criadoPor",
-        (t.feita_em is null and t.vence_em < ${hoje()}::date) as atrasada
-      from mesa_tarefas t join usuarios r on r.id = t.responsavel_id left join usuarios c on c.id = t.criado_por
-      where ${quem} and ${situacao}
-      order by t.feita_em desc nulls first, (t.vence_em is null), t.vence_em, case t.prioridade when 'alta' then 0 when 'normal' then 1 else 2 end, t.criado_em
-      limit 300`)).rows;
+      select * from (
+        select 'mesa' as origem, t.id, t.titulo, t.descricao, t.prioridade, to_char(t.vence_em, 'YYYY-MM-DD') as "venceEm", null::text as hora, t.feita_em as "feitaEm", t.criado_em as "criadoEm",
+          t.responsavel_id as "responsavelId", r.nome as responsavel, t.criado_por as "criadoPorId", c.nome as "criadoPor",
+          (t.feita_em is null and t.vence_em < ${hoje()}::date) as atrasada, null::uuid as "leadId", null::text as card, null::text as tema, t.vence_em::timestamp as ordem
+        from mesa_tarefas t join usuarios r on r.id = t.responsavel_id left join usuarios c on c.id = t.criado_por
+        where ${quem('t')} and ${situacao('t')}
+        ${comCrm ? sql`union all
+        select 'crm', t.id, t.titulo, null, 'normal', to_char(t.vence_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD'), to_char(t.vence_em at time zone 'America/Sao_Paulo', 'HH24:MI'), t.feita_em, t.criado_em,
+          t.responsavel_id, r.nome, t.criado_por, c.nome,
+          (t.feita_em is null and t.vence_em < now()), t.lead_id, l.titulo, t.tema, (t.vence_em at time zone 'America/Sao_Paulo')
+        from crm_tarefas t join crm_leads l on l.id = t.lead_id left join usuarios r on r.id = t.responsavel_id left join usuarios c on c.id = t.criado_por
+        where ${quem('t')} and ${situacao('t')}` : sql``}
+      ) x
+      order by x."feitaEm" desc nulls first, (x.ordem is null), x.ordem, case x.prioridade when 'alta' then 0 when 'normal' then 1 else 2 end, x."criadoEm"
+      limit 400`)).rows;
   }
 
   @Post('tarefas')

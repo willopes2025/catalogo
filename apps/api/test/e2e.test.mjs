@@ -3988,9 +3988,24 @@ test('minha mesa: conversa direta e em grupo, não lidas e aviso, tarefas com re
   assert.equal((await ok('GET', '/mesa/tarefas?feitas=1')).length, 1);
   como(admin);
   assert.ok((await ok('GET', '/mesa/tarefas?filtro=equipe')).some((x) => x.id === minha.id));
-  assert.equal((await ok('GET', '/mesa/tarefas?filtro=criadas')).length, 0, 'a que passei já foi feita');
+  assert.equal((await ok('GET', '/mesa/tarefas?filtro=criadas')).filter((x) => x.origem === 'mesa').length, 0, 'a que passei já foi feita');
   await ok('PATCH', `/mesa/tarefas/${t.id}`, { feita: false, venceEm: '2030-01-01', responsavelId: ana.id });
-  assert.equal((await ok('GET', '/mesa/tarefas?filtro=criadas'))[0].responsavel, 'Ana Mesa Teste');
+  assert.equal((await ok('GET', '/mesa/tarefas?filtro=criadas')).find((x) => x.origem === 'mesa').responsavel, 'Ana Mesa Teste');
+  // As tarefas dos cards do CRM aparecem junto, com o card e o tema; a da equipe toda inclui as de outras pessoas.
+  {
+    const [funil] = await ok('GET', '/crm/funis');
+    const card = await ok('POST', '/crm/leads', { funilId: funil.id, nome: 'Lead Tarefa Mesa', telefone: '27999887766', titulo: 'Card da tarefa na mesa' });
+    const ct = await ok('POST', `/crm/leads/${card.id}/tarefas`, { titulo: 'Retornar sobre a maleta', venceEm: new Date(Date.now() - 3600_000).toISOString(), responsavelId: ana.id, tema: 'Acompanhar' });
+    const equipe = await ok('GET', '/mesa/tarefas?filtro=equipe');
+    const achada = equipe.find((x) => x.id === ct.id);
+    assert.deepEqual([achada?.origem, achada?.card, achada?.tema, achada?.atrasada, achada?.responsavel, achada?.leadId], ['crm', 'Card da tarefa na mesa', 'Acompanhar', true, 'Ana Mesa Teste', card.id]);
+    assert.ok((await ok('GET', '/mesa/tarefas?filtro=criadas')).some((x) => x.id === ct.id), 'passei a tarefa do card para a Ana');
+    const ind = (await ok('GET', '/mesa/painel')).indicadores;
+    const atr = ind.find((i) => i.chave === 'tarefas_equipe_atrasadas');
+    if (atr) assert.ok(atr.valor >= 1, 'conta as tarefas de cards atrasadas');
+    await ok('PATCH', `/crm/tarefas/${ct.id}`, { feita: true });
+    assert.ok(!(await ok('GET', '/mesa/tarefas?filtro=equipe')).some((x) => x.id === ct.id));
+  }
 
   // Painel do setor: padrão pelos módulos da pessoa; a gestão escolhe o do setor.
   como(bia.token);

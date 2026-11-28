@@ -60,7 +60,7 @@ export function Maletas() {
     <>
       <Topo eb="Pedidos" titulo="Consignado" sub={q.data && `${linhas.length} pedido${linhas.length === 1 ? '' : 's'}${filtrando ? ` (de ${q.data.length})` : ''} · ${reais(total)} em peças`} acoes={pode('maletas', 'criar') && <Link className="botao" to="/maletas/nova">Novo pedido</Link>} />
       <AutorizacoesDaMaleta />
-      <Abas ativa={aba} mudar={(a) => setParams({ aba: a })} abas={[['abertas', 'Abertos'], ['acertadas', 'Baixados'], ['canceladas', 'Cancelados'], ['pedidos', 'Solicitações das representantes']]} />
+      <Abas ativa={aba} mudar={(a) => setParams({ aba: a })} abas={[['abertas', 'Abertos'], ...(aba === 'atrasadas' ? [['atrasadas', 'Atrasados'] as [Aba, string]] : []), ...(aba === 'vencendo' ? [['vencendo', 'Acerto em 7 dias'] as [Aba, string]] : []), ['acertadas', 'Baixados'], ['canceladas', 'Cancelados'], ['pedidos', 'Solicitações das representantes']]} />
       {aba === 'pedidos' ? <PedidosRepresentantes /> : <>
       <form className="busca" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); setBuscaAtiva(busca); }}>
         <input placeholder="Nº do pedido ou nome da representante" value={busca} onChange={(e) => setBusca(e.target.value)} />

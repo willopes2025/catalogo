@@ -204,6 +204,7 @@ export class PainelController {
     if (pode('crm')) {
       const gestor = pode('crm', 'excluir');
       const vencidas = await conta(sql`select count(*)::int as n from crm_tarefas where feita_em is null and vence_em < now() and (responsavel_id = ${u.id} or (${gestor} and responsavel_id is null))`);
+      const vencidasEquipe = gestor ? await conta(sql`select count(*)::int as n from crm_tarefas where feita_em is null and vence_em < now() and responsavel_id is distinct from ${u.id}`) : 0;
       const deHoje = await conta(sql`select count(*)::int as n from crm_tarefas where feita_em is null and vence_em >= now() and (vence_em at time zone 'America/Sao_Paulo')::date = ${h}::date and responsavel_id = ${u.id}`);
       const fila = await conta(
         gestor
@@ -211,10 +212,15 @@ export class PainelController {
           : sql`select count(*)::int as n from crm_conversas cv join crm_canais c on c.id = cv.canal_id where cv.status = 'fila' and c.ativo and (c.atendentes = '[]'::jsonb or c.atendentes ? ${u.id} or c.usuario_id = ${u.id})`,
       );
       const naoLidas = await conta(sql`select coalesce(sum(nao_lidas),0)::int as n from crm_conversas where status = 'atendimento' and atendente_id = ${u.id}`);
-      if (vencidas) r.push({ chave: 'tarefas_vencidas', rotulo: 'Tarefas atrasadas', quantidade: vencidas, link: '/crm?aba=tarefas', tom: 'erro' });
-      if (deHoje) r.push({ chave: 'tarefas_hoje', rotulo: 'Tarefas para hoje', quantidade: deHoje, link: '/crm?aba=tarefas', tom: 'info' });
+      if (vencidas) r.push({ chave: 'tarefas_vencidas', rotulo: 'Minhas tarefas de cards atrasadas', quantidade: vencidas, link: '/mesa', tom: 'erro' });
+      if (vencidasEquipe) r.push({ chave: 'tarefas_equipe', rotulo: 'Tarefas de cards atrasadas na equipe', quantidade: vencidasEquipe, link: '/mesa', tom: 'alerta' });
+      if (deHoje) r.push({ chave: 'tarefas_hoje', rotulo: 'Tarefas para hoje', quantidade: deHoje, link: '/mesa', tom: 'info' });
       if (fila) r.push({ chave: 'fila', rotulo: 'Conversas na fila de espera', quantidade: fila, link: '/crm?aba=conversas', tom: 'alerta' });
       if (naoLidas) r.push({ chave: 'nao_lidas', rotulo: 'Mensagens não lidas nas suas conversas', quantidade: naoLidas, link: '/crm?aba=conversas', tom: 'alerta' });
+    }
+    {
+      const mesaVencidas = await conta(sql`select count(*)::int as n from mesa_tarefas where feita_em is null and vence_em < ${h}::date and responsavel_id = ${u.id}`);
+      if (mesaVencidas) r.push({ chave: 'mesa_vencidas', rotulo: 'Tarefas da mesa atrasadas', quantidade: mesaVencidas, link: '/mesa', tom: 'erro' });
     }
     if (pode('maletas')) {
       const atrasadas = await conta(sql`select count(*)::int as n from maletas where status = 'aberta' and data_limite < ${h}::date`);
@@ -226,7 +232,7 @@ export class PainelController {
     }
     if (pode('financeiro')) {
       const vencidos = await conta(sql`select count(*)::int as n from titulos where tipo = 'receber' and status = 'aberto' and vencimento < ${h}::date and coalesce(forma_pagamento, '') not in ('debito', 'credito')`);
-      const pagarHoje = await conta(sql`select count(*)::int as n from titulos where tipo = 'pagar' and status = 'aberto' and vencimento <= ${h}::date`);
+      const pagarHoje = await conta(sql`select count(*)::int as n from titulos where tipo = 'pagar' and status = 'aberto' and vencimento <= ${h}::date`); // inclui as vencidas: o rótulo diz "até hoje"
       if (vencidos) r.push({ chave: 'contas_vencidas', rotulo: 'Contas a receber vencidas', quantidade: vencidos, link: '/financeiro', tom: 'erro' });
       if (pagarHoje) r.push({ chave: 'pagar_hoje', rotulo: 'Contas a pagar até hoje', quantidade: pagarHoje, link: '/financeiro', tom: 'alerta' });
     }

@@ -196,7 +196,7 @@ export function Inicio() {
               ))}
             </div>
           )}
-          {d.tarefas.length > 0 && <MinhasTarefas tarefas={d.tarefas} />}
+          {/* Mesa + CRM juntas (antes as do CRM apareciam duas vezes). */}
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed var(--linha)' }}><Tarefas resumida /></div>
         </div>
       </div>
@@ -298,26 +298,6 @@ function Ranking({ i, titulo, sub, itens, link, vazio, rodape }: { i: number; ti
   );
 }
 
-function MinhasTarefas({ tarefas }: { tarefas: Inicio['tarefas'] }) {
-  const agora = useAgora(60);
-  return (
-    <div style={{ marginTop: 14 }}>
-      <h3 style={{ marginBottom: 6 }}>Minhas próximas tarefas</h3>
-      {tarefas.map((t) => {
-        const vence = new Date(t.venceEm).getTime();
-        return (
-          <div key={t.id} className={`ini-tarefa ${vence < agora ? 'atrasada' : ''}`}>
-            <span>☐</span>
-            <span style={{ minWidth: 0 }}>
-              {t.titulo} · <Link to={`/crm/lead/${t.leadId}`}>{t.lead}</Link>
-            </span>
-            <span className="q">{vence < agora ? 'atrasada · ' : ''}{dataHora(t.venceEm)}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 function descrever(a: Atividade) {
   const acao = ACOES[a.acao] ?? a.acao.replace(/_/g, ' ');
