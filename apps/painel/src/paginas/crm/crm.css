@@ -190,3 +190,16 @@ label.nota-chat { flex-direction: row; gap: 8px; }
 .chat-msgs[hidden] { display: none; }
 .corrigir-ia { font: inherit; font-size: 11.5px; background: none; border: 0; padding: 0; color: var(--suave); text-decoration: underline dotted; cursor: pointer; }
 .corrigir-ia:hover { color: var(--marrom); }
+
+/* Conversas em tela cheia: cabeçalho de uma linha e o chat ocupando o resto da altura */
+.crm-compacto .abas { margin-bottom: 8px; align-items: center; }
+.crm-compacto .abas button { padding-top: 6px; padding-bottom: 8px; }
+.abas-resumo { margin-left: auto; font-size: 12.5px; color: var(--suave); white-space: nowrap; padding: 0 4px; }
+@media (max-width: 900px) { .abas-resumo { display: none; } }
+.crm-compacto .inbox { height: calc(100vh - 118px); height: calc(100dvh - 118px); min-height: 480px; }
+.inbox-abas button { white-space: nowrap; padding: 9px 2px; }
+.composer .acoes { gap: 4px; }
+.composer .acoes .botao.pequeno { padding: 4px 8px; }
+/* Em telas mais estreitas, os botões do chat ficam só com o ícone (o nome aparece ao passar o mouse) */
+@media (max-width: 1500px) { .composer .rotulo-acao { display: none; } }
+@media (max-width: 1400px) { .crm-compacto .inbox { grid-template-columns: 290px 1fr 270px; } }

@@ -75,7 +75,7 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
   const abas: [Aba, string, number?][] = [
     ['fila', 'Fila', cont.data?.fila],
     ['minhas', 'Minhas', cont.data?.naoLidas || undefined],
-    ...(gestor ? ([['atendimento', 'Em atendimento']] as [Aba, string][]) : []),
+    ...(gestor ? ([['atendimento', 'Atendendo']] as [Aba, string][]) : []),
     ['resolvidas', 'Resolvidas'],
   ];
   if (canais.data && !canais.data.length) {
@@ -103,6 +103,7 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
               {canais.data?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           )}
+          {pode('crm', 'editar') && !nova && <button className="botao pequeno" title="Nova conversa" aria-label="Nova conversa" style={{ flex: 'none', padding: '4px 10px', fontSize: 16 }} onClick={() => setNova({ canalId: canalId || canais.data?.find((c) => c.ativo !== false && c.tipo !== 'oficial')?.id || canais.data?.[0]?.id || '', telefone: '', nome: '' })}>＋</button>}
         </div>
         <div style={{ display: 'flex', gap: 8, padding: '6px 8px', borderBottom: '1px solid var(--linha)', alignItems: 'center', justifyContent: 'space-between' }}>
           <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={soNaoLidas} onChange={(e) => setSoNaoLidas(e.target.checked)} /> Só não lidas</label>
@@ -127,7 +128,7 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
               <label style={{ flex: 1, fontSize: 12 }} className="muted">Última mensagem de<input type="date" value={fl.de} max={fl.ate || undefined} onChange={(e) => setFl({ ...fl, de: e.target.value })} style={{ width: '100%' }} /></label>
               <label style={{ flex: 1, fontSize: 12 }} className="muted">até<input type="date" value={fl.ate} min={fl.de || undefined} onChange={(e) => setFl({ ...fl, ate: e.target.value })} style={{ width: '100%' }} /></label>
             </div>
-            {fl.atendenteId && (aba === 'fila' || aba === 'minhas') && <span className="muted" style={{ fontSize: 12 }}>O filtro por responsável vale nas abas "Em atendimento" e "Resolvidas".</span>}
+            {fl.atendenteId && (aba === 'fila' || aba === 'minhas') && <span className="muted" style={{ fontSize: 12 }}>O filtro por responsável vale nas abas "Atendendo" e "Resolvidas".</span>}
             {filtrosAtivos > 0 && <div><button className="botao claro pequeno" onClick={() => setFl({ etiqueta: '', atendenteId: '', de: '', ate: '' })}>Limpar filtros</button></div>}
           </div>
         )}
@@ -156,9 +157,6 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
             {lote.data.feitas} conversa(s) atualizada(s){lote.data.falhas ? `; ${lote.data.falhas} ficaram de fora: ${lote.data.motivos.join(' ')}` : ''}.
           </div>
         )}
-        <div style={{ display: 'flex', padding: '0 8px 6px', justifyContent: 'flex-end', borderBottom: '1px solid var(--linha)' }}>
-          {pode('crm', 'editar') && !nova && <button className="botao pequeno" onClick={() => setNova({ canalId: canalId || canais.data?.find((c) => c.ativo !== false && c.tipo !== 'oficial')?.id || canais.data?.[0]?.id || '', telefone: '', nome: '' })}>+ Nova conversa</button>}
-        </div>
         {nova && (
           <form className="nova-conversa" onSubmit={(e) => { e.preventDefault(); if (nova.canalId && nova.telefone.replace(/\D/g, '').length >= 10) criar.mutate(); }}>
             <b style={{ fontSize: 13 }}>Nova conversa</b>

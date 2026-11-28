@@ -627,13 +627,13 @@ export function Chat({ conversaId, leadId, aoMudar, abas, aoSair, rascunho }: { 
             }}
           />
           <div className="acoes">
-            <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> 🔒 Interna</label>
-            {!interna && meuNome && <label className="check" style={{ fontSize: 13 }} title={`A mensagem sai com "${meuNome}:" em cima, para o cliente saber quem está falando`}><input type="checkbox" checked={assinar} onChange={(e) => setAssinar(e.target.checked)} /> Mostrar meu nome</label>}
+            <label className="check" style={{ fontSize: 13, whiteSpace: 'nowrap' }} title="Nota interna: só a equipe vê"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> 🔒 Interna</label>
+            {!interna && meuNome && <label className="check" style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={`A mensagem sai com "${meuNome}:" em cima, para o cliente saber quem está falando`}><input type="checkbox" checked={assinar} onChange={(e) => setAssinar(e.target.checked)} /> Meu nome</label>}
             <button className="botao claro pequeno" title="Emojis" aria-label="Emojis" aria-expanded={painel === 'emoji'} disabled={!podeEscrever} onClick={() => setPainel(painel === 'emoji' ? null : 'emoji')}>😀</button>
-            {!interna && <button className="botao claro pequeno" onClick={() => setVerTemplates((v) => !v)}>Templates</button>}
-            {!interna && <button className="botao claro pequeno" disabled={!podeEscrever || anexar.isPending || (c.canalTipo === 'oficial' && !c.dentroDaJanela)} onClick={() => arquivo.current?.click()}>{anexar.isPending ? 'Enviando…' : '📎 Arquivo'}</button>}
-            {!interna && q.data!.recursos.ia && <button className="botao claro pequeno" title="A IA escreve uma resposta para você revisar antes de enviar" disabled={!podeEscrever || sugerir.isPending} onClick={() => sugerir.mutate()}>{sugerir.isPending ? 'Pensando…' : '✨ Sugerir'}</button>}
-            {!interna && pode('formularios', 'ver') && <button className="botao claro pequeno" title="Mandar o link de um formulário" aria-expanded={painel === 'form'} disabled={!podeEscrever} onClick={() => setPainel(painel === 'form' ? null : 'form')}>📋 Formulário</button>}
+            {!interna && <button className="botao claro pequeno" title="Templates" onClick={() => setVerTemplates((v) => !v)}>📄<span className="rotulo-acao"> Templates</span></button>}
+            {!interna && <button className="botao claro pequeno" disabled={!podeEscrever || anexar.isPending || (c.canalTipo === 'oficial' && !c.dentroDaJanela)} onClick={() => arquivo.current?.click()}>{anexar.isPending ? 'Enviando…' : <>📎<span className="rotulo-acao"> Arquivo</span></>}</button>}
+            {!interna && q.data!.recursos.ia && <button className="botao claro pequeno" title="A IA escreve uma resposta para você revisar antes de enviar" disabled={!podeEscrever || sugerir.isPending} onClick={() => sugerir.mutate()}>{sugerir.isPending ? 'Pensando…' : <>✨<span className="rotulo-acao"> Sugerir</span></>}</button>}
+            {!interna && pode('formularios', 'ver') && <button className="botao claro pequeno" title="Mandar o link de um formulário" aria-expanded={painel === 'form'} disabled={!podeEscrever} onClick={() => setPainel(painel === 'form' ? null : 'form')}>📋<span className="rotulo-acao"> Formulário</span></button>}
             <input ref={arquivo} type="file" hidden accept="image/*,audio/*,video/mp4,application/pdf,.doc,.docx,.xls,.xlsx,.txt" onChange={(e) => { const f = e.target.files?.[0]; if (f) escolher(f); e.target.value = ''; }} />
             <span style={{ flex: 1 }} />
             {gravando ? (
