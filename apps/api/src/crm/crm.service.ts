@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
@@ -25,11 +25,37 @@ const ETAPAS_CANDIDATURA = ['nova', 'contato', 'entrevista', 'documentos', 'apro
  * Toda mudança de etapa e todo lead novo avisa quem estiver ouvindo (os gatilhos).
  */
 @Injectable()
-export class CrmService {
+export class CrmService implements OnApplicationBootstrap {
   private readonly log = new Logger('CRM');
   private ouvintes: ((e: EventoCrm) => void | Promise<void>)[] = [];
 
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Ao subir: candidaturas abertas dos últimos 60 dias que ficaram sem card ganham o card no recrutamento. */
+  onApplicationBootstrap() {
+    if (process.env.CRM_AUTOMATICO === '0') return;
+    setTimeout(() => void this.candidaturasSemCard().catch((e) => this.log.warn(`Candidaturas sem card: ${(e as Error).message}`)), 15_000).unref?.();
+  }
+
+  async candidaturasSemCard() {
+    const r = await this.db.execute<{ id: string }>(sql`select c.id from candidaturas c where c.etapa not in ('aprovada','recusada') and c.criado_em > now() - interval '60 days' and not exists (select 1 from crm_leads l where l.candidatura_id = c.id)`);
+    let n = 0;
+    for (const { id } of r.rows) {
+      const l = await this.cardDaCandidatura(id);
+      if (!l) continue;
+      n++;
+      // Veio de um pré-cadastro: as respostas entram no histórico e o card vai para "Entrevista".
+      const [resp] = (await this.db.execute<{ titulo: string; campos: { id: string; rotulo: string }[]; respostas: Record<string, unknown> }>(sql`select f.titulo, f.campos, r.respostas from formulario_respostas r join formularios f on f.id = r.formulario_id where r.candidatura_id = ${id} order by r.criado_em desc limit 1`)).rows;
+      if (resp) {
+        const linhas = resp.campos.map((c) => [c.rotulo, resp.respostas[c.id]] as const).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([rot, v]) => `• ${rot}: ${Array.isArray(v) ? v.join(', ') : String(v)}`.slice(0, 400));
+        await this.evento(l.id, 'sistema', `📝 Respondeu o formulário "${resp.titulo}":\n${linhas.join('\n')}`);
+        const entrevista = await this.etapaAuto('recrutamento', 'entrevista');
+        if (entrevista && entrevista.funilId === l.funilId) await this.avancarAte(l.id, entrevista.etapaId).catch(() => undefined);
+      }
+    }
+    if (n) this.log.log(`${n} candidatura(s) sem card ganharam card no recrutamento.`);
+    return n;
+  }
 
   ouvir(fn: (e: EventoCrm) => void | Promise<void>) {
     this.ouvintes.push(fn);
@@ -170,6 +196,101 @@ export class CrmService {
     if (db === this.db) this.emitir({ tipo: 'entrou_etapa', leadId, etapaId });
     else setTimeout(() => this.emitir({ tipo: 'entrou_etapa', leadId, etapaId }), 50);
     return r;
+  }
+
+  /**
+   * Card do recrutamento para a candidatura: liga a um card aberto da pessoa no recrutamento (ex.: chegou pelo
+   * WhatsApp) ou cria um. Devolve o card (ou null quando o telefone não serve para WhatsApp).
+   */
+  async cardDaCandidatura(candidaturaId: string, o: { responsavelId?: string | null; contatoId?: string | null } = {}) {
+    try {
+      const [c] = await this.db.select().from(candidaturas).where(eq(candidaturas.id, candidaturaId));
+      if (!c) return null;
+      const alvo = await this.etapaAuto('recrutamento', c.etapa);
+      if (!alvo) return null;
+      const [ja] = await this.db.select().from(crmLeads).where(eq(crmLeads.candidaturaId, c.id));
+      if (ja) return ja;
+      const contato = o.contatoId ? { id: o.contatoId } : await this.garantirContato({ telefone: c.telefone, nome: c.nome, email: c.email });
+      const [doWhats] = await this.db.select().from(crmLeads).where(and(eq(crmLeads.contatoId, contato.id), eq(crmLeads.funilId, alvo.funilId), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`)).limit(1);
+      if (doWhats) {
+        const [l] = await this.db.update(crmLeads).set({ candidaturaId: c.id }).where(eq(crmLeads.id, doWhats.id)).returning();
+        return l;
+      }
+      // Card que nasceu da conversa no funil fixo do número (ex.: Clientes da loja): vai para o recrutamento,
+      // em vez de a pessoa ficar com dois cards.
+      const [daConversa] = await this.db
+        .select({ id: crmLeads.id })
+        .from(crmLeads)
+        .innerJoin(crmFunis, eq(crmFunis.id, crmLeads.funilId))
+        .where(and(eq(crmLeads.contatoId, contato.id), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`, sql`${crmLeads.pessoaId} is null`, sql`${crmFunis.tipo} <> 'revendedoras'`, sql`${crmLeads.origem}->>'utm_source' = 'whatsapp'`))
+        .orderBy(sql`${crmLeads.criadoEm} desc`)
+        .limit(1);
+      if (daConversa) {
+        await this.mudarFunil(daConversa.id, alvo.funilId, alvo.etapaId, { motivo: 'pré-cadastro de candidata' });
+        const [l] = await this.db.update(crmLeads).set({ candidaturaId: c.id }).where(eq(crmLeads.id, daConversa.id)).returning();
+        return l;
+      }
+      const extrasContato = Object.fromEntries(Object.entries({ CPF: c.cpf, Cidade: c.cidade, UF: c.uf, Instagram: c.instagram }).filter(([, v]) => v)) as Record<string, string>;
+      if (Object.keys(extrasContato).length) await this.db.execute(sql`update crm_contatos set campos_extras = ${JSON.stringify(extrasContato)}::jsonb || campos_extras where id = ${contato.id}`);
+      return await this.criarLead({
+        funilId: alvo.funilId,
+        etapaId: alvo.etapaId,
+        contatoId: contato.id,
+        titulo: `${c.nome}${c.cidade ? ` · ${c.cidade}` : ''}`,
+        origem: c.origem as Record<string, string>,
+        candidaturaId: c.id,
+        responsavelId: o.responsavelId ?? null,
+        camposExtras: Object.fromEntries(Object.entries({ 'Modelo de interesse': c.modeloInteresse, 'Experiência com vendas': c.experiencia, 'Como conheceu': c.comoConheceu, 'Indicada por': c.indicadaPor }).filter(([, v]) => v)) as Record<string, string>,
+      });
+    } catch (e) {
+      // Telefone inválido para WhatsApp etc.: a candidatura fica, só sem card.
+      this.log.warn(`Candidatura ${candidaturaId} ficou sem card: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** Funil ativo de um tipo (recrutamento | clientes | revendedoras), o primeiro pela ordem. */
+  async funilDoTipo(tipo: string) {
+    const [f] = await this.db.select().from(crmFunis).where(and(eq(crmFunis.tipo, tipo), eq(crmFunis.ativo, true))).orderBy(asc(crmFunis.ordem)).limit(1);
+    return f ?? null;
+  }
+
+  /** Etapa do funil pela chave ou pelo nome (sem diferenciar acento nem maiúscula). */
+  async etapaPorNome(funilId: string, nomeOuChave: string) {
+    const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const alvo = norm(nomeOuChave);
+    if (!alvo) return null;
+    const es = await this.db.select().from(crmEtapas).where(eq(crmEtapas.funilId, funilId)).orderBy(asc(crmEtapas.ordem));
+    return es.find((e) => e.chave && norm(e.chave) === alvo) ?? es.find((e) => norm(e.nome) === alvo) ?? es.find((e) => norm(e.nome).includes(alvo) || alvo.includes(norm(e.nome))) ?? null;
+  }
+
+  /** Leva o card para outro funil (etapa escolhida ou a primeira). Fica registrado na linha do tempo. */
+  async mudarFunil(leadId: string, funilId: string, etapaId?: string | null, opcoes: { usuarioId?: string | null; motivo?: string | null; origem?: string } = {}) {
+    const [l] = await this.db.select().from(crmLeads).where(eq(crmLeads.id, leadId));
+    if (!l) throw new NotFoundException('Card não encontrado.');
+    if (l.funilId === funilId) return etapaId ? this.moverLead(leadId, etapaId, opcoes) : l;
+    const [e] = etapaId
+      ? await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.id, etapaId), eq(crmEtapas.funilId, funilId)))
+      : await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.funilId, funilId), eq(crmEtapas.tipo, 'aberta'))).orderBy(asc(crmEtapas.ordem)).limit(1);
+    if (!e) throw new BadRequestException('Etapa não pertence a este funil.');
+    const [deFunil] = await this.db.select({ nome: crmFunis.nome }).from(crmFunis).where(eq(crmFunis.id, l.funilId));
+    const [paraFunil] = await this.db.select({ nome: crmFunis.nome }).from(crmFunis).where(eq(crmFunis.id, funilId));
+    const status = e.tipo === 'ganho' ? 'ganho' : e.tipo === 'perdido' ? 'perdido' : 'aberto';
+    const [r] = await this.db.update(crmLeads).set({ funilId, etapaId: e.id, status, entrouNaEtapaEm: new Date(), atualizadoEm: new Date() }).where(eq(crmLeads.id, leadId)).returning();
+    await this.evento(leadId, 'etapa', `Mudou do funil "${deFunil?.nome ?? '?'}" para "${paraFunil?.nome ?? '?'}", etapa "${e.nome}"${opcoes.motivo ? `: ${opcoes.motivo}` : ''}${opcoes.origem === 'ia' ? ' (IA)' : ''}.`, opcoes.usuarioId);
+    this.emitir({ tipo: 'entrou_etapa', leadId, etapaId: e.id });
+    return r;
+  }
+
+  /** Avança o card até a etapa (só para frente: não volta um card que já passou dela). */
+  async avancarAte(leadId: string, etapaId: string, opcoes: { usuarioId?: string | null; origem?: string } = {}) {
+    const [l] = await this.db.select().from(crmLeads).where(eq(crmLeads.id, leadId));
+    if (!l || l.status !== 'aberto' || l.etapaId === etapaId) return false;
+    const [atual] = await this.db.select().from(crmEtapas).where(eq(crmEtapas.id, l.etapaId));
+    const [alvo] = await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.id, etapaId), eq(crmEtapas.funilId, l.funilId)));
+    if (!alvo || alvo.tipo !== 'aberta' || (atual && atual.ordem >= alvo.ordem)) return false;
+    await this.moverLead(leadId, etapaId, { ...opcoes, origem: opcoes.origem ?? 'automatico' });
+    return true;
   }
 
   async adicionarEtiqueta(leadId: string, etiqueta: string, usuarioId?: string | null) {

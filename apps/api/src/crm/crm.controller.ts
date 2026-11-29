@@ -56,33 +56,7 @@ export class CrmController {
 
   /** Toda candidatura vira (ou atualiza) um card no funil de recrutamento. */
   private async cardDaCandidatura(c: typeof candidaturas.$inferSelect, responsavelId?: string | null) {
-    try {
-      const alvo = await this.crmSvc.etapaAuto('recrutamento', c.etapa);
-      if (!alvo) return;
-      const [ja] = await this.db.select({ id: crmLeads.id }).from(crmLeads).where(eq(crmLeads.candidaturaId, c.id));
-      if (ja) return;
-      const contato = await this.crmSvc.garantirContato({ telefone: c.telefone, nome: c.nome, email: c.email });
-      // Já existe card aberto desta pessoa no recrutamento (ex.: chegou pelo WhatsApp): liga a candidatura a ele.
-      const [doWhats] = await this.db.select({ id: crmLeads.id }).from(crmLeads).where(and(eq(crmLeads.contatoId, contato.id), eq(crmLeads.funilId, alvo.funilId), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`)).limit(1);
-      if (doWhats) {
-        await this.db.update(crmLeads).set({ candidaturaId: c.id }).where(eq(crmLeads.id, doWhats.id));
-        return;
-      }
-      const extrasContato = Object.fromEntries(Object.entries({ CPF: c.cpf, Cidade: c.cidade, UF: c.uf, Instagram: c.instagram }).filter(([, v]) => v)) as Record<string, string>;
-      if (Object.keys(extrasContato).length) await this.db.execute(sql`update crm_contatos set campos_extras = ${JSON.stringify(extrasContato)}::jsonb || campos_extras where id = ${contato.id}`);
-      await this.crmSvc.criarLead({
-        funilId: alvo.funilId,
-        etapaId: alvo.etapaId,
-        contatoId: contato.id,
-        titulo: `${c.nome}${c.cidade ? ` · ${c.cidade}` : ''}`,
-        origem: c.origem,
-        candidaturaId: c.id,
-        responsavelId: responsavelId ?? null,
-        camposExtras: Object.fromEntries(Object.entries({ 'Modelo de interesse': c.modeloInteresse, 'Experiência com vendas': c.experiencia, 'Como conheceu': c.comoConheceu, 'Indicada por': c.indicadaPor }).filter(([, v]) => v)) as Record<string, string>,
-      });
-    } catch {
-      // Telefone inválido para WhatsApp etc.: a candidatura fica, só sem card.
-    }
+    await this.crmSvc.cardDaCandidatura(c.id, { responsavelId });
   }
 
   /** Formulário "Quero ser revendedora" (link para anúncios, Instagram e WhatsApp). */

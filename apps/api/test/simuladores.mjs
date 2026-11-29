@@ -457,6 +457,19 @@ http
       } else if (corpo.system.includes('FERRAMENTAS:') && /me candidatar/i.test(texto)) {
         const mm = /meu nome é (.+?), moro em (.+?)\/(\w{2})/i.exec(texto);
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'registrar_candidatura', nome: mm?.[1] ?? '', cidade: mm?.[2] ?? '', uf: mm?.[3] ?? '', modelo: 'consignado', experiencia: 'Já vendeu cosméticos' } });
+      } else if (corpo.system.includes('FERRAMENTAS:') && /quero ser consultora/i.test(texto)) {
+        saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: 'recrutamento', etapa: 'Primeiro contato', resumo: null } });
+      } else if (corpo.system.includes('FERRAMENTAS:') && /triagem pronta/i.test(texto)) {
+        saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: null, etapa: null, resumo: 'Nome: Bia Funil Teste. Cidade: Serra/ES. Trabalho atual: manicure. Experiência: nenhuma. Modelo preferido: consignado. Motivo: renda extra.' } });
+      } else if (corpo.system.includes('FERRAMENTAS:') && /quero comprar uma pulseira/i.test(texto)) {
+        saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: 'clientes', etapa: null, resumo: null } });
+      } else if (corpo.system.includes('FERRAMENTAS:') && /manda em balões/i.test(texto)) {
+        // Quebras de linha cruas dentro do texto (JSON inválido): o sistema conserta e manda em balões.
+        saida = '{"resposta": "Primeira parte.\n\nSegunda parte.\n\nTerceira parte.", "passar": false}'.replace(/\\n/g, '\n');
+      } else if (corpo.system.includes('FERRAMENTAS:') && /^preenchido/i.test(texto.trim())) {
+        saida = 'Que ótimo! Recebi aqui.'; // sai do formato (texto solto)
+      } else if (corpo.system.includes('FERRAMENTAS:') && texto.startsWith('[AVISO DO SISTEMA')) {
+        saida = '{"resposta": "Recebi seu pré-cadastro, obrigada!", "passar": false}'; // avisada pelo sistema, responde certo
       } else if (corpo.system.includes('FERRAMENTAS:') && /ferramenta infinita/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_estoque', busca: 'argola' } });
       } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas') && /revender/i.test(texto)) {

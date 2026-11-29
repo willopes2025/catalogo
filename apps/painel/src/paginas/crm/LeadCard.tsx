@@ -13,7 +13,7 @@ import './crm.css';
 import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
 import { EscolherMensagem, MensagemDaTarefa, corpoMensagem, mensagemPronta, mensagemVazia } from './TarefaMensagem';
 
-const ICONES: Record<string, string> = { nota: '📝', etapa: '➜', campo: '✎', tarefa: '☑', gatilho: '⚡', sistema: '•', ligacao: '📞' };
+const ICONES: Record<string, string> = { nota: '📝', etapa: '➜', campo: '✎', tarefa: '☑', gatilho: '⚡', sistema: '•', ligacao: '📞', ia: '🤖' };
 const ROTULO_UTM: Record<string, string> = { utm_source: 'Origem', utm_medium: 'Meio', utm_campaign: 'Campanha', utm_content: 'Conteúdo', utm_term: 'Termo', fbclid: 'Clique Meta (fbclid)', gclid: 'Clique Google (gclid)', pagina: 'Página', anuncio_id: 'Anúncio (id)', anuncio_titulo: 'Anúncio', anuncio_texto: 'Texto do anúncio', ctwa_clid: 'Clique para WhatsApp (id)', canal: 'Número', anuncio_tipo: 'Tipo de anúncio' };
 
 /** O card do lead: dados do negócio, dados do contato, origem, conversa, histórico e tarefas. */

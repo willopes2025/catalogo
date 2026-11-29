@@ -36,8 +36,10 @@ export interface FerramentasAgente {
   agendaResponsavelId?: string | null;
   /** Tipo do compromisso (entrevista de candidata, reunião…). */
   agendaTipo?: 'entrevista' | 'reuniao' | 'outro';
+  /** Escolher o funil do card pelo assunto, mover a etapa e escrever o resumo no histórico do card. */
+  card?: boolean;
 }
-export const FERRAMENTAS_PADRAO: FerramentasAgente = { segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista' };
+export const FERRAMENTAS_PADRAO: FerramentasAgente = { segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista', card: true };
 
 type Contato = typeof crmContatos.$inferSelect;
 export interface ResultadoFerramenta {
@@ -103,6 +105,10 @@ export class FerramentasAgenteService {
     if (contato.pessoaId && cfg.acordo) f.push(`- {"ferramenta": "aceitar_acordo", "parcelas": mesmo número da simulação aceita, "entrada": mesma entrada ou null, "forma": "pix" ou "boleto"}: a pessoa disse com clareza que aceita a proposta simulada. ${cfg.fecharAcordo ? 'O acordo é fechado e os links de pagamento são gerados.' : 'A proposta fica anotada e a equipe fecha o acordo: depois de usar, avise que a equipe vai confirmar e passe a conversa (passar = true).'}`);
     if (cfg.estoque) f.push('- {"ferramenta": "consultar_estoque", "busca": "o que a pessoa procura"}: diz se a peça existe, o preço e se há em estoque. Só fale de preço e disponibilidade com o que esta ferramenta devolver.');
     if (cfg.candidatura) f.push('- {"ferramenta": "registrar_candidatura", "nome": "nome completo", "cidade": "...", "uf": "..", "modelo": "consignado", "revenda", "afiliado" ou "nao_sei", "experiencia": "se já vendeu, em poucas palavras"}: registra quem quer ser revendedora. Só use depois de a pessoa dizer nome completo e cidade e confirmar que quer se candidatar.');
+    if (cfg.card !== false)
+      f.push(
+        '- {"ferramenta": "organizar_card", "funil": "recrutamento", "clientes" ou "revendedoras" (ou null para manter), "etapa": "nome da etapa" ou null, "resumo": "texto para o histórico do card" ou null}: organiza o card desta pessoa no CRM (cria, muda de funil, avança a etapa e escreve no histórico). Funis: "recrutamento" = quer ser revendedora/consultora (revender, maleta, consignado, afiliada); "clientes" = quer comprar peças; "revendedoras" = já é revendedora (acerto, maleta dela, pedidos). Use assim que entender o assunto (com "etapa": "Primeiro contato" no recrutamento) e de novo se o assunto mudar. Se não der para saber o assunto, pergunte com leveza antes de usar. Ao terminar a triagem de candidata, use com "resumo" trazendo: nome, cidade, trabalho atual, experiência com vendas, modelo preferido e motivo do interesse. A etapa só avança (nunca volta). Não comente com a pessoa que mexeu no card.',
+      );
     if (cfg.agendar && cfg.agendaResponsavelId) f.push(`- {"ferramenta": "agendar_conversa", "inicio": "AAAA-MM-DDTHH:MM" (horário de Brasília), "assunto": "em poucas palavras"}: marca na agenda da equipe uma conversa com a pessoa (ligação ou vídeo, ${cfg.agendaTipo === 'reuniao' ? 'reunião' : cfg.agendaTipo === 'outro' ? 'conversa' : 'entrevista'}). Antes, combine o dia e a hora com ela e confirme. Se o horário bater com outro compromisso, a ferramenta avisa: ofereça outro. Hoje é ${new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)}.`);
     if (!f.length) return '';
     return [
@@ -137,6 +143,7 @@ export class FerramentasAgenteService {
       if (nome === 'consultar_estoque' && cfg.estoque) return await this.consultarEstoque(acao);
       if (nome === 'registrar_candidatura' && cfg.candidatura) return await this.registrarCandidatura(contato, conversaId, acao);
       if (nome === 'agendar_conversa' && cfg.agendar && cfg.agendaResponsavelId) return await this.agendarConversa(cfg, contato, acao);
+      if (nome === 'organizar_card' && cfg.card !== false) return await this.organizarCard(contato, acao);
       return { texto: `A ferramenta "${nome}" não existe ou está desligada. Responda sem ela ou passe para a equipe.` };
     } catch (e) {
       this.log.warn(`Conversa ${conversaId}: ferramenta ${nome} falhou: ${(e as Error).message}`);
@@ -353,6 +360,55 @@ export class FerramentasAgenteService {
     return { texto: `Peças encontradas para "${busca}":\n${itens.map((i) => `- ${i.descricao}${i.cor ? ` (${i.cor})` : ''}, ref. ${i.referencia}: ${reais(i.preco)} · ${i.estoque > 0 ? 'tem em estoque' : 'sem estoque no momento'}`).join('\n')}\nNão diga a quantidade em estoque. Reserva, entrega e fechamento da venda são com a equipe.` };
   }
 
+  /** Card da pessoa no funil certo (pelo assunto da conversa), etapa e resumo no histórico. */
+  private async organizarCard(contato: Contato, acao: Record<string, unknown>): Promise<ResultadoFerramenta> {
+    const TIPOS: Record<string, string> = { recrutamento: 'recrutamento', candidata: 'recrutamento', clientes: 'clientes', cliente: 'clientes', loja: 'clientes', vendas: 'clientes', revendedoras: 'revendedoras', revendedora: 'revendedoras', relacionamento: 'revendedoras' };
+    const pedido = txt(acao.funil, 30).toLowerCase();
+    const tipo = TIPOS[pedido] ?? null;
+    if (pedido && pedido !== 'null' && !tipo) return { texto: 'Funil desconhecido. Use "recrutamento", "clientes" ou "revendedoras".' };
+    const etapaNome = txt(acao.etapa, 60);
+    const resumo = txt(acao.resumo, 2000);
+    const ePessoa = contato.pessoaId ? (await this.db.select({ tipo: pessoas.tipo }).from(pessoas).where(eq(pessoas.id, contato.pessoaId)))[0]?.tipo : null;
+    if (tipo === 'recrutamento' && ePessoa === 'representante') return { texto: 'Esta pessoa já é revendedora cadastrada: o funil dela é "revendedoras", não recrutamento.' };
+    const abertos = (await this.crm.leadsAbertosDoContato(contato.id)).sort((a, b) => b.atualizadoEm.getTime() - a.atualizadoEm.getTime());
+    const feito: string[] = [];
+    let lead: (typeof abertos)[number] | null = abertos[0] ?? null;
+    if (tipo) {
+      const funil = await this.crm.funilDoTipo(tipo);
+      if (!funil) return { texto: `Não há funil de ${tipo} ativo no CRM. Siga o atendimento sem mexer no card.` };
+      const etapa = etapaNome ? await this.crm.etapaPorNome(funil.id, etapaNome) : null;
+      lead = abertos.find((l) => l.funilId === funil.id) ?? null;
+      if (lead) {
+        if (etapa && (await this.crm.avancarAte(lead.id, etapa.id, { origem: 'automatico' }))) feito.push(`etapa "${etapa.nome}"`);
+      } else {
+        // Card da conversa em outro funil (ex.: o funil fixo do número): muda de funil. Card de candidatura fica onde está.
+        const mover = abertos.find((l) => !l.candidaturaId && !(tipo !== 'revendedoras' && ePessoa === 'representante'));
+        if (mover) {
+          lead = await this.crm.mudarFunil(mover.id, funil.id, etapa?.id ?? null, { origem: 'ia', motivo: 'assunto da conversa' });
+          feito.push(`card levado para o funil "${funil.nome}"`);
+        } else {
+          lead = await this.crm.criarLead({ funilId: funil.id, etapaId: etapa?.id ?? null, contatoId: contato.id, titulo: contato.nome, pessoaId: contato.pessoaId ?? null, origem: { utm_source: 'whatsapp', utm_medium: 'ia' } });
+          feito.push(`card criado no funil "${funil.nome}"`);
+        }
+      }
+    } else if (lead && etapaNome) {
+      const etapa = await this.crm.etapaPorNome(lead.funilId, etapaNome);
+      if (!etapa) return { texto: `A etapa "${etapaNome}" não existe no funil do card.` };
+      if (await this.crm.avancarAte(lead.id, etapa.id, { origem: 'automatico' })) feito.push(`etapa "${etapa.nome}"`);
+    }
+    if (!lead) return { texto: 'Esta pessoa ainda não tem card: diga o funil ("recrutamento", "clientes" ou "revendedoras").' };
+    if (resumo) {
+      await this.crm.evento(lead.id, 'ia', `Resumo do atendimento pela IA:\n${resumo}`);
+      if (lead.candidaturaId) await this.db.insert(candidaturaNotas).values({ candidaturaId: lead.candidaturaId, texto: `Resumo da IA: ${resumo.slice(0, 1500)}` });
+      feito.push('resumo no histórico');
+    }
+    const [atual] = await this.db.execute<{ funil: string; etapa: string }>(sql`select f.nome as funil, e.nome as etapa from crm_leads l join crm_funis f on f.id = l.funil_id join crm_etapas e on e.id = l.etapa_id where l.id = ${lead.id}`).then((r) => r.rows);
+    return {
+      texto: `Feito${feito.length ? ` (${feito.join(', ')})` : ' (nada mudou)'}. O card está no funil "${atual?.funil}", etapa "${atual?.etapa}". Continue a conversa normalmente, sem comentar o card.`,
+      nota: feito.length ? `🤖 Card: ${feito.join(', ')} → ${atual?.funil} · ${atual?.etapa}.` : undefined,
+    };
+  }
+
   private async registrarCandidatura(contato: Contato, conversaId: string, acao: Record<string, unknown>): Promise<ResultadoFerramenta> {
     const nome = txt(acao.nome, 150);
     const cidade = txt(acao.cidade, 80);
@@ -375,25 +431,12 @@ export class FerramentasAgenteService {
     // O pedido veio da própria pessoa, pelo WhatsApp dela: é o consentimento para o contato.
     const [c] = await this.db.insert(candidaturas).values({ ...dados, telefone, consentimentoLgpd: true, comoConheceu: 'WhatsApp', origem: { utm_source: 'whatsapp', utm_medium: 'ia' } }).returning();
     await this.auditoria.registrar({ acao: 'candidatura', entidade: 'candidatura', entidadeId: c.id, dados: { origem: 'whatsapp_ia' } });
-    // Card no funil de recrutamento, ligado ao mesmo contato da conversa.
-    try {
-      const alvo = await this.crm.etapaAuto('recrutamento', c.etapa);
-      const [ja] = await this.db.select({ id: crmLeads.id }).from(crmLeads).where(eq(crmLeads.candidaturaId, c.id));
-      if (alvo && !ja) {
-        await this.crm.criarLead({
-          funilId: alvo.funilId,
-          etapaId: alvo.etapaId,
-          contatoId: contato.id,
-          titulo: `${nome}${cidade ? ` · ${cidade}` : ''}`,
-          origem: c.origem,
-          candidaturaId: c.id,
-          responsavelId: null,
-          camposExtras: Object.fromEntries(Object.entries({ 'Modelo de interesse': modelo, 'Experiência com vendas': dados.experiencia }).filter(([, v]) => v)) as Record<string, string>,
-        });
-      }
-    } catch (e) {
-      this.log.warn(`Conversa ${conversaId}: candidatura ${c.numero} ficou sem card: ${(e as Error).message}`);
-    }
+    // Card no funil de recrutamento, ligado ao mesmo contato da conversa (usa o card que já existir: não duplica).
+    const card = await this.crm.cardDaCandidatura(c.id, { contatoId: contato.id });
+    if (card) {
+      const extras = Object.fromEntries(Object.entries({ 'Modelo de interesse': modelo, 'Experiência com vendas': dados.experiencia }).filter(([, v]) => v)) as Record<string, string>;
+      if (Object.keys(extras).length) await this.db.execute(sql`update crm_leads set campos_extras = campos_extras || ${JSON.stringify(extras)}::jsonb where id = ${card.id}`);
+    } else this.log.warn(`Conversa ${conversaId}: candidatura ${c.numero} ficou sem card.`);
     return { texto: `Candidatura nº ${c.numero} registrada. Diga que a equipe de recrutamento vai entrar em contato para os próximos passos; não prometa prazo nem aprovação.`, nota: `🤖 A IA registrou a candidatura nº ${c.numero} de ${nome} (${cidade}${dados.uf ? `/${dados.uf}` : ''}).` };
   }
 }

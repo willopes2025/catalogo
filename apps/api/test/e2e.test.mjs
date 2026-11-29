@@ -3831,7 +3831,7 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: dev.id, descricao: 'Parcela futura Fernanda', valor: 8000, vencimento: dia(20) });
   await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
   const cfg = await ok('GET', '/crm/ia-agente');
-  assert.deepEqual(cfg.ferramentas, { segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista' });
+  assert.deepEqual(cfg.ferramentas, { segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista', card: true });
   const base = { ativo: true, canais: [c.id], instrucoes: '', conhecimento: 'Vendemos semijoias.', maxRespostas: 30, nome: '', maxTransferencias: 2 };
   // Sem especialistas neste teste: o agente geral atende direto.
   const ligados = cfg.especialistas.filter((e) => e.ativo);
@@ -3905,8 +3905,58 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   m = await msgs(tel3);
   assert.match(m.filter((x) => x.direcao === 'interna').at(-1).texto, /A IA usou ferramentas demais/);
 
+  // 5b) Funil pelo assunto, em número sem funil: a IA cria o card no Recrutamento ("Primeiro contato"), escreve o
+  // resumo da triagem no histórico, e muda de funil quando o assunto muda. O pré-cadastro leva o card a "Entrevista".
+  {
+    const tel5 = '5527988776605';
+    const chegar5 = chegarDe(tel5);
+    const cardDe = async () => (await ok('GET', `/crm/leads?busca=988776605`)).filter((l) => l.status === 'aberto');
+    const funis = await ok('GET', '/crm/funis');
+    const rec = funis.find((f) => f.tipo === 'recrutamento');
+    const cli = funis.find((f) => f.tipo === 'clientes');
+    assert.equal((await cardDe()).length, 0, 'número sem funil de entrada: ainda sem card');
+    await chegar5('Oi, quero ser consultora de vocês');
+    await espera(1300);
+    let cards = await cardDe();
+    assert.equal(cards.length, 1);
+    assert.deepEqual([cards[0].funilId, cards[0].etapaId], [rec.id, rec.etapas.find((e) => e.chave === 'contato').id]);
+    assert.ok((await msgs(tel5)).some((x) => x.direcao === 'interna' && x.texto.startsWith('🤖 Card: card criado no funil "Recrutamento de revendedoras"')));
+    await chegar5('Pode ser, triagem pronta');
+    await espera(1300);
+    let det = await ok('GET', `/crm/leads/${cards[0].id}`);
+    assert.ok(det.eventos.some((e) => e.tipo === 'ia' && e.texto.includes('Trabalho atual: manicure')), 'resumo da triagem no histórico do card');
+    // Mudou de assunto: o mesmo card vai para Clientes da loja (não duplica).
+    await chegar5('Na verdade quero comprar uma pulseira');
+    await espera(1300);
+    cards = await cardDe();
+    assert.deepEqual([cards.length, cards[0].funilId, cards[0].etapaId], [1, cli.id, cli.etapas[0].id]);
+    det = await ok('GET', `/crm/leads/${cards[0].id}`);
+    assert.ok(det.eventos.some((e) => e.tipo === 'etapa' && e.texto.startsWith('Mudou do funil "Recrutamento de revendedoras" para "Clientes da loja"')));
+    // Pré-cadastro enviado (formulário de candidata): o card da conversa volta ao Recrutamento, ligado à candidatura, em "Entrevista", com as respostas.
+    const form = await ok('POST', '/formularios', { titulo: 'Pré-cadastro funil IA', acao: 'candidata', campos: [{ id: 'n', tipo: 'texto', rotulo: 'Nome completo', obrigatorio: true, papel: 'nome' }, { id: 't', tipo: 'telefone', rotulo: 'WhatsApp', obrigatorio: true, papel: 'telefone' }, { id: 'tr', tipo: 'texto', rotulo: 'Trabalho atual', obrigatorio: false }] });
+    await ok('POST', `/publico/formularios/${form.slug}`, { respostas: { n: 'Bia Funil Teste', t: '(27) 98877-6605', tr: 'Manicure' }, origem: {} });
+    cards = await cardDe();
+    assert.equal(cards.length, 1, 'não nasce outro card');
+    assert.deepEqual([cards[0].funilId, cards[0].etapaId], [rec.id, rec.etapas.find((e) => e.chave === 'entrevista').id]);
+    det = await ok('GET', `/crm/leads/${cards[0].id}`);
+    assert.ok(det.eventos.some((e) => e.texto.includes('Respondeu o formulário "Pré-cadastro funil IA"') && e.texto.includes('Trabalho atual: Manicure')));
+    assert.ok(det.candidaturaId, 'card ligado à candidatura');
+    // "Preenchido": a IA sai do formato, é corrigida sozinha e responde (não passa para a equipe).
+    await chegar5('Preenchido');
+    await espera(1500);
+    let m5 = await msgs(tel5);
+    assert.equal(m5.filter((x) => x.direcao === 'saida').at(-1).texto, 'Recebi seu pré-cadastro, obrigada!');
+    assert.ok(!m5.some((x) => x.direcao === 'interna' && /fora do formato/.test(x.texto)));
+    // Várias partes: cada uma sai como um balão (mesmo com quebra de linha crua no JSON).
+    await chegar5('Me manda em balões');
+    await espera(1500);
+    m5 = await msgs(tel5);
+    assert.deepEqual(m5.filter((x) => x.direcao === 'saida').slice(-3).map((x) => x.texto), ['Primeira parte.', 'Segunda parte.', 'Terceira parte.']);
+    await ok('DELETE', `/formularios/${form.id}`).catch(() => undefined);
+  }
+
   // 6) Desligadas: a IA nem fica sabendo que existem.
-  await ok('PUT', '/crm/ia-agente', { ...base, ferramentas: { segundaVia: false, promessa: false, promessaMaxDias: 10, estoque: false, candidatura: false, comprovante: false, acordo: false, fecharAcordo: false } });
+  await ok('PUT', '/crm/ia-agente', { ...base, ferramentas: { segundaVia: false, promessa: false, promessaMaxDias: 10, estoque: false, candidatura: false, comprovante: false, acordo: false, fecharAcordo: false, card: false } });
   await chegarDe('5527988776604')('Oi, quanto eu devo?');
   await espera();
   const ultimo = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages').pop().corpo.system;

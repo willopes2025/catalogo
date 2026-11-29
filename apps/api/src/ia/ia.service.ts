@@ -33,7 +33,7 @@ export interface DefinicaoFerramenta {
 export const TAGS_VOZ = ['excited', 'warmly', 'cheerfully', 'laughs', 'chuckles', 'sighs', 'curious', 'thoughtful', 'reassuring', 'happy', 'surprised', 'serious'];
 const RE_TAGS = new RegExp(`\\[(?:${TAGS_VOZ.join('|')})\\]\\s*`, 'gi');
 /** Tira as marcações de emoção (para a tela e para vozes que não as entendem). */
-export const semTagsDeVoz = (t: string) => t.replace(RE_TAGS, '').replace(/\s{2,}/g, ' ').trim();
+export const semTagsDeVoz = (t: string) => t.replace(RE_TAGS, '').replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); // mantém as quebras de linha (separam os balões)
 
 /** A IA respondeu com erro (chave errada, sem crédito, fora do ar). A mensagem já está pronta para a tela. */
 export class ErroIa extends Error {}
@@ -134,17 +134,25 @@ export class IaService {
   }
 
   /** Pergunta esperando JSON de volta. Aceita o JSON puro ou dentro de um bloco de código. */
-  async perguntarJson<T>(o: Parameters<IaService['perguntar']>[0]): Promise<T> {
-    const texto = await this.perguntar(o);
-    const ini = texto.indexOf('{');
-    const fim = texto.lastIndexOf('}');
-    try {
-      if (ini < 0 || fim <= ini) throw new Error('sem JSON');
-      return JSON.parse(texto.slice(ini, fim + 1)) as T;
-    } catch {
-      this.log.warn(`Resposta da IA fora do formato (${o.recurso}): ${texto.slice(0, 200)}`);
-      throw new ErroIa('A IA respondeu fora do formato esperado. Tente de novo.');
+  async perguntarJson<T>(o: Parameters<IaService['perguntar']>[0] & { tentativas?: number }): Promise<T> {
+    // Quando a IA sai do formato (texto solto, JSON cortado, quebra de linha crua dentro do texto), ela é
+    // corrigida e pergunta de novo antes de desistir: antes, um "Preenchido" fazia a conversa cair para a equipe.
+    const tentativas = Math.max(1, o.tentativas ?? 3);
+    const mensagens = [...o.mensagens];
+    let texto = '';
+    for (let i = 0; i < tentativas; i++) {
+      texto = await this.perguntar({ ...o, mensagens });
+      const r = lerJson<T>(texto);
+      if (r !== null) return r;
+      this.log.warn(`Resposta da IA fora do formato (${o.recurso}, tentativa ${i + 1}): ${texto.slice(0, 200)}`);
+      if (mensagens.at(-1)?.role === 'user') {
+        mensagens.push(
+          { role: 'assistant', content: texto.trim() || '(vazio)' },
+          { role: 'user', content: '[AVISO DO SISTEMA; não é mensagem do cliente] Sua última resposta não veio no formato pedido. Responda de novo SOMENTE com o JSON, sem nada antes ou depois. Dentro dos textos, quebra de linha se escreve \\n.' },
+        );
+      }
     }
+    throw new ErroIa('A IA respondeu fora do formato esperado. Tente de novo.');
   }
 
   /** Gera uma imagem a partir de outra(s), pela OpenAI. Devolve o PNG. */
@@ -289,5 +297,40 @@ export class IaService {
     }
     await this.registrar('transcricao', modelo, j.usage?.input_tokens ?? Math.round(j.usage?.seconds ?? 0), j.usage?.output_tokens ?? 0, o.usuarioId);
     return (j.text ?? '').trim();
+  }
+}
+
+/**
+ * Lê o JSON da resposta da IA com tolerância: aceita bloco de código, texto em volta e quebras de linha
+ * cruas dentro das strings (o que o JSON.parse recusa). Devolve null se não houver JSON utilizável.
+ */
+export function lerJson<T>(texto: string): T | null {
+  const ini = texto.indexOf('{');
+  const fim = texto.lastIndexOf('}');
+  if (ini < 0 || fim <= ini) return null;
+  const bruto = texto.slice(ini, fim + 1);
+  try {
+    return JSON.parse(bruto) as T;
+  } catch {
+    /* tenta consertar abaixo */
+  }
+  let saida = '';
+  let emString = false;
+  let escapado = false;
+  for (const ch of bruto) {
+    if (emString) {
+      if (escapado) escapado = false;
+      else if (ch === '\\') escapado = true;
+      else if (ch === '"') emString = false;
+      else if (ch === '\n') { saida += '\\n'; continue; }
+      else if (ch === '\r') continue;
+      else if (ch === '\t') { saida += '\\t'; continue; }
+    } else if (ch === '"') emString = true;
+    saida += ch;
+  }
+  try {
+    return JSON.parse(saida) as T;
+  } catch {
+    return null;
   }
 }

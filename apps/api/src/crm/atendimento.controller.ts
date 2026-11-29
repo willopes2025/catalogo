@@ -804,8 +804,9 @@ export class AtendimentoController {
             agendar: z.boolean().default(atual.ferramentas.agendar ?? false),
             agendaResponsavelId: uuid.nullable().default(atual.ferramentas.agendaResponsavelId ?? null),
             agendaTipo: z.enum(['entrevista', 'reuniao', 'outro']).default(atual.ferramentas.agendaTipo ?? 'entrevista'),
+            card: z.boolean().default(atual.ferramentas.card ?? true),
           })
-          .default({ ...atual.ferramentas, agendar: atual.ferramentas.agendar ?? false, agendaResponsavelId: atual.ferramentas.agendaResponsavelId ?? null, agendaTipo: atual.ferramentas.agendaTipo ?? 'entrevista' }),
+          .default({ ...atual.ferramentas, agendar: atual.ferramentas.agendar ?? false, agendaResponsavelId: atual.ferramentas.agendaResponsavelId ?? null, agendaTipo: atual.ferramentas.agendaTipo ?? 'entrevista', card: atual.ferramentas.card ?? true }),
         memoriaClientes: z.boolean().default(atual.memoriaClientes),
       }),
       body,

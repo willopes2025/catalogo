@@ -625,7 +625,7 @@ function Ramais() {
 
 interface Especialista { id: string; funcao: string; nome: string; quando: string; instrucoes: string; conhecimento: string; ativo: boolean; ordem: number; canais?: string[] }
 interface OpcaoVoz { id: string; nome: string }
-interface ConfigAgente { ativo: boolean; canais: string[]; instrucoes: string; conhecimento: string; maxRespostas: number; nome: string; maxTransferencias: number; ligada: boolean; especialistas: Especialista[]; respostaAudio: 'nunca' | 'espelhar' | 'sempre'; vozProvedor: 'automatica' | 'elevenlabs' | 'openai'; vozElevenlabs: string; vozOpenai: string; audioComTexto: boolean; ferramentas: { segundaVia: boolean; promessa: boolean; promessaMaxDias: number; estoque: boolean; candidatura: boolean; comprovante: boolean; acordo: boolean; fecharAcordo: boolean; agendar?: boolean; agendaResponsavelId?: string | null; agendaTipo?: 'entrevista' | 'reuniao' | 'outro' }; memoriaClientes: boolean; esperaMinS?: number; esperaMaxS?: number; reserva?: boolean; reservaMin?: number; voz?: { disponivel: 'elevenlabs' | 'openai' | null; elevenlabs: boolean; openai: boolean; opcoes: { elevenlabs: OpcaoVoz[]; openai: OpcaoVoz[] } } }
+interface ConfigAgente { ativo: boolean; canais: string[]; instrucoes: string; conhecimento: string; maxRespostas: number; nome: string; maxTransferencias: number; ligada: boolean; especialistas: Especialista[]; respostaAudio: 'nunca' | 'espelhar' | 'sempre'; vozProvedor: 'automatica' | 'elevenlabs' | 'openai'; vozElevenlabs: string; vozOpenai: string; audioComTexto: boolean; ferramentas: { segundaVia: boolean; promessa: boolean; promessaMaxDias: number; estoque: boolean; candidatura: boolean; comprovante: boolean; acordo: boolean; fecharAcordo: boolean; agendar?: boolean; agendaResponsavelId?: string | null; agendaTipo?: 'entrevista' | 'reuniao' | 'outro'; card?: boolean }; memoriaClientes: boolean; esperaMinS?: number; esperaMaxS?: number; reserva?: boolean; reservaMin?: number; voz?: { disponivel: 'elevenlabs' | 'openai' | null; elevenlabs: boolean; openai: boolean; opcoes: { elevenlabs: OpcaoVoz[]; openai: OpcaoVoz[] } } }
 
 /** O agente que atende no WhatsApp enquanto ninguém da equipe pegou a conversa. */
 function AgenteIa() {
@@ -685,6 +685,7 @@ function AgenteIa() {
         {([['segundaVia', 'Dizer as parcelas em aberto com o valor atualizado e mandar a 2ª via ou um Pix novo (vencida sai com multa e juros)'], ['promessa', 'Anotar a promessa de pagamento na Cobrança'], ['comprovante', 'Receber o comprovante: conferir valor, data e nome e deixar para a equipe dar baixa (Cobrança › Comprovantes)'], ['acordo', 'Propor acordo dentro das regras da Cobrança (à vista com o desconto máximo do cobrador, ou parcelado até o máximo de parcelas)'], ['fecharAcordo', 'Fechar sozinha o acordo que a pessoa aceitou (desligado: anota a proposta e passa para a equipe fechar)'], ['estoque', 'Consultar peça, preço e se há em estoque'], ['candidatura', 'Registrar quem quer ser revendedora no recrutamento']] as const).map(([k, rotulo]) => (
           <label key={k} className="check l4"><input type="checkbox" disabled={!admin || (k === 'fecharAcordo' && !f.ferramentas?.acordo)} checked={f.ferramentas?.[k] ?? k !== 'fecharAcordo'} onChange={(e) => setF({ ...f, ferramentas: { ...f.ferramentas, [k]: e.target.checked } })} /> {rotulo}</label>
         ))}
+        <label className="check l4"><input type="checkbox" disabled={!admin} checked={f.ferramentas?.card ?? true} onChange={(e) => setF({ ...f, ferramentas: { ...f.ferramentas, card: e.target.checked } })} /> Organizar o card no CRM: escolher o funil pelo assunto (Recrutamento, Clientes da loja ou Relacionamento com revendedoras) em qualquer número, mudar de funil se o assunto mudar, avançar a etapa e escrever o resumo no histórico</label>
         <label className="check l4"><input type="checkbox" disabled={!admin} checked={f.ferramentas?.agendar ?? false} onChange={(e) => setF({ ...f, ferramentas: { ...f.ferramentas, agendar: e.target.checked } })} /> Marcar na agenda uma conversa (ligação ou vídeo) no horário que a pessoa escolher, com confirmação e lembrete pelo WhatsApp</label>
         {f.ferramentas?.agendar && <AgendaDaIa f={f} setF={setF} admin={admin} />}
         <Campo rotulo="Promessa: até quantos dias à frente" className="l2" ajuda="Prazo maior que isso ela passa para a equipe.">
@@ -823,7 +824,7 @@ function TestarIa({ f, especialistas }: { f: ConfigAgente; especialistas: Especi
   const [verBastidores, setVerBastidores] = useState(true);
   const pessoas = useQuery({ queryKey: ['teste-ia-pessoas', busca], queryFn: () => api<{ itens: { id: string; nome: string }[] }>(`/pessoas?tipo=representante&busca=${encodeURIComponent(busca)}`), enabled: busca.trim().length >= 3 });
   const enviar = useMutation({
-    mutationFn: (lista: MsgTeste[]) => api<{ resposta: string; passar: boolean; motivo: string | null; agente: { id: string; nome: string } | null; passos: string[]; ferramentas: { ferramenta: string; resultado: string; simulada: boolean }[]; transferencias?: number }>('/crm/ia-agente/testar', {
+    mutationFn: (lista: MsgTeste[]) => api<{ resposta: string; passar: boolean; motivo: string | null; agente: { id: string; nome: string } | null; passos: string[]; ferramentas: { ferramenta: string; resultado: string; simulada: boolean }[]; transferencias?: number; baloes?: string[] }>('/crm/ia-agente/testar', {
       corpo: {
         canalId: canalId || null,
         mensagens: lista.filter((m) => m.de !== 'equipe').map((m) => ({ de: m.de, texto: m.texto })),
@@ -839,7 +840,8 @@ function TestarIa({ f, especialistas }: { f: ConfigAgente; especialistas: Especi
       setTransf(r.transferencias ?? transf);
       if (r.agente && !agenteId) setAgenteId(r.agente.id);
       const novas: MsgTeste[] = [];
-      if (r.resposta) novas.push({ de: 'ia', texto: r.resposta, agente: r.agente?.nome ?? 'Recepção', passos: r.passos, ferramentas: r.ferramentas });
+      // Cada balão como sai no WhatsApp (o primeiro leva os passos e as ferramentas).
+      if (r.resposta) (r.baloes?.length ? r.baloes : [r.resposta]).forEach((b, i) => novas.push(i === 0 ? { de: 'ia', texto: b, agente: r.agente?.nome ?? 'Recepção', passos: r.passos, ferramentas: r.ferramentas } : { de: 'ia', texto: b, agente: r.agente?.nome ?? 'Recepção' }));
       if (r.passar) novas.push({ de: 'equipe', texto: `A IA passaria a conversa para a equipe: ${r.motivo ?? ''}`, passos: r.resposta ? undefined : r.passos });
       setMsgs([...lista, ...novas]);
     },

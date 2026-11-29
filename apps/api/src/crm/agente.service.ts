@@ -248,7 +248,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
         'REGRAS:',
         falado
           ? `- A sua resposta vai virar um ÁUDIO de WhatsApp: escreva como se estivesse falando, frases curtas e naturais, sem emoji, sem listas, sem links nem símbolos (diga "te mando o link por escrito" se precisar). Números do jeito que se fala ("trinta e nove e noventa"). Até uns 40 segundos de fala. Para dar emoção à voz, pode usar no máximo uma destas marcações no início de uma frase: ${TAGS_VOZ.map((t) => `[${t}]`).join(', ')}.`
-          : '- Escreva em português do Brasil, como no WhatsApp: mensagens curtas, sem títulos, sem listas com marcadores, sem negrito. No máximo um emoji, e só quando combinar.',
+          : '- Escreva em português do Brasil, como no WhatsApp: mensagens curtas, sem títulos, sem listas com marcadores, sem negrito. No máximo um emoji, e só quando combinar.\n- Cada parte separada por uma linha em branco em "resposta" (\\n\\n no JSON) sai como uma mensagem separada no WhatsApp (balões separados). Quando as instruções pedirem várias mensagens curtas, use isso, com no máximo 4 partes.',
         `- Nunca invente preço, prazo, estoque, endereço, desconto ou política. Se não está no que você sabe${ferramentas ? ' nem veio de uma ferramenta' : ''}, diga que vai confirmar com a equipe.`,
         '- Não prometa nada em nome da empresa e não feche venda, troca, devolução ou acerto de maleta: isso é com uma pessoa da equipe.',
         '- Não peça senha, código recebido por SMS nem dados de cartão.',
@@ -430,7 +430,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
         const outros = lista.filter((a) => a.id !== agente?.id);
         let r: Resposta;
         try {
-          r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, c.contato, c.canal.nome, 'agente', agente, outros, falado, c.canal), mensagens, maxTokens: 700 });
+          r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, c.contato, c.canal.nome, 'agente', agente, outros, falado, c.canal), mensagens, maxTokens: 1200 });
         } catch (e) {
           // IA fora do ar ou sem crédito: a conversa fica na fila para a equipe, com o motivo anotado.
           return this.passar(conversaId, `A IA não conseguiu responder: ${(e as Error).message}`);
@@ -474,9 +474,25 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Manda a resposta: em áudio (voz configurada) quando for o caso, senão em texto. Se a voz falhar, vai em texto. */
+  /**
+   * Manda a resposta: em áudio (voz configurada) quando for o caso, senão em texto. Se a voz falhar, vai em texto.
+   * Em texto, cada parte separada por linha em branco vira um balão no WhatsApp, com uma pausa curta entre eles.
+   */
   private async enviarResposta(conversaId: string, texto: string, cfg: ConfigAgente, falado: boolean) {
     const limpo = semTagsDeVoz(texto);
+    if (!falado) {
+      const baloes = dividirBaloes(limpo);
+      for (let i = 0; i < baloes.length; i++) {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, pausaEntreBaloes(baloes[i])));
+          // Alguém da equipe assumiu no meio: para de mandar o resto.
+          const [agora] = await this.db.select().from(crmConversas).where(eq(crmConversas.id, conversaId));
+          if (!agora || !this.atende(agora, cfg)) return;
+        }
+        await this.canais.enviar({ conversaId, tipo: 'texto', texto: baloes[i], ia: true });
+      }
+      return;
+    }
     if (falado) {
       const provedor = cfg.vozProvedor === 'elevenlabs' && this.ia.temElevenlabs ? 'elevenlabs' : cfg.vozProvedor === 'openai' && this.ia.imagem ? 'openai' : this.ia.vozDisponivel;
       if (provedor) {
@@ -581,7 +597,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     let usos = 0;
     for (let volta = 0; volta < 7; volta++) {
       const outros = lista.filter((a) => a.id !== agente?.id);
-      const r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, contato, canal?.nome ?? 'Teste', 'agente', agente, outros, false, canal ?? null, horario), mensagens, maxTokens: 700 });
+      const r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, contato, canal?.nome ?? 'Teste', 'agente', agente, outros, false, canal ?? null, horario), mensagens, maxTokens: 1200 });
       const novo = agente && r.transferir ? outros.find((a) => a.funcao === String(r.transferir).trim().toLowerCase()) : null;
       if (novo && agente) {
         if (transferencias >= Math.max(0, cfg.maxTransferencias)) return { resposta: '', passar: true, motivo: `Mudou de assunto mais de ${cfg.maxTransferencias} vez(es) (agora: ${novo.nome}).`, agente: { id: agente.id, nome: agente.nome }, passos, ferramentas: ferramentasUsadas, transferencias };
@@ -605,7 +621,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const texto = semTagsDeVoz(String(r.resposta ?? '').trim().slice(0, 4000));
-      return { resposta: texto, passar: !!r.passar || !texto, motivo: r.passar || !texto ? String(r.motivo ?? '').trim().slice(0, 300) || 'A IA achou melhor uma pessoa continuar.' : null, agente: agente && { id: agente.id, nome: agente.nome }, passos, ferramentas: ferramentasUsadas, transferencias };
+      return { resposta: texto, baloes: dividirBaloes(texto), passar: !!r.passar || !texto, motivo: r.passar || !texto ? String(r.motivo ?? '').trim().slice(0, 300) || 'A IA achou melhor uma pessoa continuar.' : null, agente: agente && { id: agente.id, nome: agente.nome }, passos, ferramentas: ferramentasUsadas, transferencias };
     }
     return { resposta: '', passar: true, motivo: 'A IA não conseguiu decidir quem atende.', agente: null, passos, ferramentas: ferramentasUsadas, transferencias };
   }
@@ -629,4 +645,18 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     const texto = await this.ia.perguntar({ recurso: 'sugestao', sistema: await this.sistema(await this.config(), c.contato, c.canal?.nome ?? '', 'sugestao', c.cv.iaAgenteId ? (await this.especialistas(true)).find((a) => a.id === c.cv.iaAgenteId) : null, [], false, c.canal), mensagens, maxTokens: 500, usuarioId });
     return { texto: texto.replace(/^["“]|["”]$/g, '').trim() };
   }
+}
+
+/** Divide a resposta em balões do WhatsApp (linha em branco separa), no máximo 4: o que sobrar vai junto no último. */
+export function dividirBaloes(texto: string): string[] {
+  const partes = texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (partes.length <= 4) return partes.length ? partes : [texto.trim()].filter(Boolean);
+  return [...partes.slice(0, 3), partes.slice(3).join('\n\n')];
+}
+
+/** Pausa antes do próximo balão, como quem digita (entre 1,2 e 4 s, pelo tamanho). IA_BALAO_MS fixa a pausa (testes). */
+function pausaEntreBaloes(proximo: string) {
+  const fixa = Number(process.env.IA_BALAO_MS);
+  if (Number.isFinite(fixa) && process.env.IA_BALAO_MS) return Math.max(0, fixa);
+  return Math.min(4000, Math.max(1200, proximo.length * 35));
 }

@@ -304,6 +304,12 @@ export class FormulariosController {
         if (l) alvos.set(l.id, l);
       }
       const telResp = porPapel('telefone');
+      // Pré-cadastro de candidata: garante o card no recrutamento (antes, quem não tinha card ficava sem nenhum).
+      if (r2.candidaturaId) {
+        const doRastreio = rastreado ? alvos.get(rastreado) : undefined;
+        const lc = await this.crm.cardDaCandidatura(r2.candidaturaId, { contatoId: doRastreio?.contatoId ?? null });
+        if (lc && lc.status === 'aberto' && !alvos.has(lc.id)) alvos.set(lc.id, lc);
+      }
       const ct = telResp ? await this.crm.contatoPorTelefone(normalizarTelefone(telResp) ?? telResp) : null;
       if (ct) for (const l of await this.crm.leadsAbertosDoContato(ct.id)) if (!alvos.has(l.id)) { const [x] = await this.db.select().from(crmLeads).where(eq(crmLeads.id, l.id)); if (x) alvos.set(x.id, x); }
       const respostas = f.campos
@@ -316,6 +322,11 @@ export class FormulariosController {
         await this.crm.evento(l.id, 'sistema', `📝 Respondeu o formulário "${f.titulo}"${rastreado === l.id ? ' (pelo link da conversa)' : ''}:\n${respostas}`);
         // A candidatura que o formulário abriu fica ligada a este card (não nasce outro card duplicado).
         if (r2.candidaturaId && !l.candidaturaId) await this.db.update(crmLeads).set({ candidaturaId: r2.candidaturaId }).where(and(eq(crmLeads.id, l.id), sql`${crmLeads.candidaturaId} is null`)).catch(() => undefined);
+        // Candidata que enviou o pré-cadastro: o card do recrutamento avança para "Entrevista" (só para frente).
+        if (f.acao === 'candidata') {
+          const entrevista = await this.crm.etapaAuto('recrutamento', 'entrevista');
+          if (entrevista && entrevista.funilId === l.funilId) await this.crm.avancarAte(l.id, entrevista.etapaId).catch(() => undefined);
+        }
         this.crm.emitir({ tipo: 'formulario_respondido', leadId: l.id, formulario: f.slug });
       }
     } catch {
