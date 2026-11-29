@@ -393,18 +393,20 @@ export class AssistenteService implements OnModuleInit, OnModuleDestroy {
 
   /** Histórico no formato da API, conferido: vez alternada, começa pela pessoa, todo uso de ferramenta com resultado. */
   private async historico(sessaoId: string): Promise<MensagemFerramentas[]> {
-    const linhas = (await this.db.select({ papel: assistenteMensagens.papel, conteudo: assistenteMensagens.conteudo }).from(assistenteMensagens).where(eq(assistenteMensagens.sessaoId, sessaoId)).orderBy(desc(assistenteMensagens.criadoEm)).limit(80)).reverse();
+    const linhas = (await this.db.select({ papel: assistenteMensagens.papel, conteudo: assistenteMensagens.conteudo }).from(assistenteMensagens).where(eq(assistenteMensagens.sessaoId, sessaoId)).orderBy(desc(assistenteMensagens.criadoEm)).limit(40)).reverse();
     return this.expandirAnexos(montarHistorico(linhas.map((l) => ({ role: l.papel as 'user' | 'assistant', content: l.conteudo as BlocoFerramenta[] }))));
   }
 
   private async sistema(u: UsuarioLogado, automatico = false, falada = false) {
     const cfg = await this.config();
     const [matriz] = await this.db.select({ nome: empresas.nome, cidade: empresas.cidade, uf: empresas.uf }).from(empresas).where(eq(empresas.tipo, 'matriz')).limit(1);
-    const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    // Só a data nas instruções (vão em cache); a hora vai à parte, senão o cache quebrava a cada minuto.
+    const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+    const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
     const hojeIso = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
-    return [
+    const fixo = [
       `Você é ${cfg.nome}, o assistente de operação da ${matriz?.nome ?? 'Aritana Semijoias'}${matriz?.cidade ? ` (${matriz.cidade}/${matriz.uf})` : ''} dentro do sistema de gestão dela: ERP e CRM de uma empresa de semijoias que vende em lojas próprias, eventos e por revendedoras (maleta em consignação com acerto a cada 30 dias, revenda e afiliadas).`,
-      `Você trabalha para ${u.nome} (grupo "${u.grupo}"). Agora é ${agora}; hoje em AAAA-MM-DD: ${hojeIso}.`,
+      `Você trabalha para ${u.nome} (grupo "${u.grupo}"). Hoje é ${agora}; em AAAA-MM-DD: ${hojeIso}. A hora atual vem no fim destas instruções.`,
       `Seu nome é ${cfg.nome}, escrito exatamente assim. Ao se apresentar ou assinar, use sempre essa grafia. Quando a pessoa fala por voz, a transcrição pode trocar o seu nome por palavras parecidas (ex.: "Ari", "Área", "Ária", "Aria"): se for claramente com você, entenda que é você e não corrija a pessoa.`,
       [
         'COMO VOCÊ TRABALHA (você é o orquestrador):',
@@ -448,6 +450,7 @@ export class AssistenteService implements OnModuleInit, OnModuleDestroy {
     ]
       .filter(Boolean)
       .join('\n\n');
+    return { fixo, variavel: `HORA ATUAL: ${hora} (horário de Brasília).` };
   }
 
   /** O laço do agente: o Claude responde, pede ferramentas, recebe os resultados e continua, até terminar. */

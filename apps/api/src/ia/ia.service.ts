@@ -102,9 +102,13 @@ export class IaService {
     return j;
   }
 
-  /** Pergunta ao Claude e devolve o texto da resposta. */
-  async perguntar(o: { recurso: Recurso; sistema: string; mensagens: MensagemIa[]; maxTokens?: number; usuarioId?: string | null; modelo?: string }): Promise<string> {
-    const j = await this.requisitar(o.recurso, o.modelo || this.modelo, { max_tokens: o.maxTokens ?? 1024, system: o.sistema, messages: o.mensagens }, o.usuarioId);
+  /**
+   * Pergunta ao Claude e devolve o texto da resposta. `sistema` pode vir em duas partes: a fixa (instruções,
+   * conhecimento, regras) vai em cache e é cobrada a 10% nas chamadas seguintes; a variável (hora, quem é a pessoa)
+   * vai depois, fora do cache, para não invalidá-lo a cada minuto.
+   */
+  async perguntar(o: { recurso: Recurso; sistema: string | SistemaEmPartes; mensagens: MensagemIa[]; maxTokens?: number; usuarioId?: string | null; modelo?: string }): Promise<string> {
+    const j = await this.requisitar(o.recurso, o.modelo || this.modelo, { max_tokens: o.maxTokens ?? 1024, system: blocosDoSistema(o.sistema), messages: o.mensagens }, o.usuarioId);
     return (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('').trim();
   }
 
@@ -117,12 +121,12 @@ export class IaService {
    * Uma rodada da conversa com ferramentas: o Claude responde com texto e/ou pede ferramentas.
    * As instruções e a lista de ferramentas vão em cache (a parte fixa fica bem mais barata nas rodadas seguintes).
    */
-  async comFerramentas(o: { recurso: Recurso; sistema: string; mensagens: MensagemFerramentas[]; ferramentas: DefinicaoFerramenta[]; maxTokens?: number; usuarioId?: string | null; modelo?: string }) {
+  async comFerramentas(o: { recurso: Recurso; sistema: string | SistemaEmPartes; mensagens: MensagemFerramentas[]; ferramentas: DefinicaoFerramenta[]; maxTokens?: number; usuarioId?: string | null; modelo?: string }) {
     const ferramentas = o.ferramentas.map((f, i) => (i === o.ferramentas.length - 1 ? { ...f, cache_control: { type: 'ephemeral' } } : f));
     const j = await this.requisitar(
       o.recurso,
       o.modelo || this.modeloAssistente,
-      { max_tokens: o.maxTokens ?? 2048, system: [{ type: 'text', text: o.sistema, cache_control: { type: 'ephemeral' } }], messages: o.mensagens, ...(ferramentas.length ? { tools: ferramentas } : {}) },
+      { max_tokens: o.maxTokens ?? 2048, system: blocosDoSistema(o.sistema, true), messages: comCacheNoHistorico(o.mensagens), ...(ferramentas.length ? { tools: ferramentas } : {}) },
       o.usuarioId,
     );
     const content: BlocoFerramenta[] = [];
@@ -333,4 +337,32 @@ export function lerJson<T>(texto: string): T | null {
   } catch {
     return null;
   }
+}
+
+/** Instruções em duas partes: `fixo` vai em cache; `variavel` (hora, dados da pessoa) fica depois, sem cache. */
+export interface SistemaEmPartes {
+  fixo: string;
+  variavel?: string;
+}
+
+/** Blocos de "system" para a API: a parte fixa com cache_control; a variável depois dela. */
+function blocosDoSistema(s: string | SistemaEmPartes, sempreCache = false) {
+  const p = typeof s === 'string' ? { fixo: s } : s;
+  if (typeof s === 'string' && !sempreCache) return s;
+  return [{ type: 'text', text: p.fixo, cache_control: { type: 'ephemeral' } }, ...(p.variavel?.trim() ? [{ type: 'text', text: p.variavel }] : [])];
+}
+
+/**
+ * Marca o fim do histórico para o cache: na volta seguinte (o Claude pediu uma ferramenta e o sistema manda o
+ * resultado), tudo o que já foi enviado é lido do cache a 10% do preço, em vez de pago inteiro de novo.
+ */
+function comCacheNoHistorico(mensagens: MensagemFerramentas[]): MensagemFerramentas[] {
+  if (!mensagens.length) return mensagens;
+  const copia = mensagens.slice();
+  const ultima = copia[copia.length - 1];
+  const blocos = typeof ultima.content === 'string' ? [{ type: 'text', text: ultima.content }] : (ultima.content as unknown as Record<string, unknown>[]);
+  if (!blocos.length) return mensagens;
+  const novos = blocos.map((b, i) => (i === blocos.length - 1 ? { ...b, cache_control: { type: 'ephemeral' } } : b));
+  copia[copia.length - 1] = { ...ultima, content: novos } as unknown as MensagemFerramentas;
+  return copia;
 }

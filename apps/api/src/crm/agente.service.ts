@@ -232,14 +232,9 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     const ferramentas = modo === 'agente' ? this.ferramentas.descricao(cfg.ferramentas, contato) : '';
     const resolvePagamento = !!ferramentas && !!contato.pessoaId && cfg.ferramentas.segundaVia;
     const negocia = resolvePagamento && cfg.ferramentas.acordo;
-    return [
-      `Você atende pelo WhatsApp da ${matriz?.nome ?? 'Aritana Semijoias'}${matriz?.cidade ? `, de ${matriz.cidade}/${matriz.uf}` : ''}, uma empresa de semijoias que vende em loja e por revendedoras (maleta em consignação). Número: "${canalNome}". Agora é ${agora} (horário de Brasília).`,
+    const fixo = [
+      `Você atende pelo WhatsApp da ${matriz?.nome ?? 'Aritana Semijoias'}${matriz?.cidade ? `, de ${matriz.cidade}/${matriz.uf}` : ''}, uma empresa de semijoias que vende em loja e por revendedoras (maleta em consignação). Número: "${canalNome}".`,
       cfg.nome.trim() ? `Seu nome é ${cfg.nome.trim()}. Se precisar se apresentar, use só esse nome; não diga que é um robô especialista nem que trocou de atendente.` : '',
-      nome ? `Você está falando com ${nome}.` : 'Você ainda não sabe o nome da pessoa; pergunte com naturalidade se fizer sentido.',
-      await this.quemE(contato),
-      cfg.memoriaClientes && contato.memoriaIa ? `O QUE VOCÊ LEMBRA DESTA PESSOA (de conversas anteriores; use com naturalidade, sem dizer que tem uma ficha): ${contato.memoriaIa}` : '',
-      horario,
-      await this.situacaoFormularios(contato.id),
       await this.aprendizado.licoesPara(agente?.funcao ?? null),
       agente ? `SUA ESPECIALIDADE NESTA CONVERSA: ${agente.nome} (${agente.quando}).${agente.instrucoes.trim() ? `\nCOMO ATENDER ESTE ASSUNTO:\n${agente.instrucoes.trim()}` : ''}${agente.conhecimento.trim() ? `\nO QUE VOCÊ SABE SOBRE ESTE ASSUNTO (use só isto como fato):\n${agente.conhecimento.trim()}` : ''}` : '',
       cfg.instrucoes.trim() ? `COMO ATENDER (definido pela empresa):\n${cfg.instrucoes.trim()}` : 'COMO ATENDER: seja cordial e objetiva, como uma atendente brasileira experiente. Descubra o que a pessoa precisa e ajude.',
@@ -271,6 +266,18 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     ]
       .filter(Boolean)
       .join('\n\n');
+    // O que muda a cada conversa ou a cada minuto fica fora do cache das instruções.
+    const variavel = [
+      `AGORA: ${agora} (horário de Brasília).`,
+      nome ? `Você está falando com ${nome}.` : 'Você ainda não sabe o nome da pessoa; pergunte com naturalidade se fizer sentido.',
+      await this.quemE(contato),
+      cfg.memoriaClientes && contato.memoriaIa ? `O QUE VOCÊ LEMBRA DESTA PESSOA (de conversas anteriores; use com naturalidade, sem dizer que tem uma ficha): ${contato.memoriaIa}` : '',
+      horario,
+      await this.situacaoFormularios(contato.id),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    return { fixo, variavel };
   }
 
   /** O que o sistema sabe de quem está escrevendo (revendedora ou cliente cadastrada), para a IA não perguntar o que já se sabe. */

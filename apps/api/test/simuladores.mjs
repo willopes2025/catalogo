@@ -342,7 +342,7 @@ http
       const papeis = corpo.messages.map((m) => m.role).join(',');
       if (/user,user|assistant,assistant/.test(papeis) || corpo.messages[0].role !== 'user') return responder(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'roles must alternate' } });
       // ── Assistente da equipe (com ferramentas) ──
-      const sistemaTxt = Array.isArray(corpo.system) ? corpo.system.map((b) => b.text).join('\n') : String(corpo.system ?? '');
+      const sistemaTxt = Array.isArray(corpo.system) ? corpo.system.map((b) => b.text).join('\n\n') : String(corpo.system ?? '');
       if (sistemaTxt.includes('Dê um título curto')) return responder(res, 200, { content: [{ type: 'text', text: '"Cobrança dos inadimplentes".' }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 5 } });
       if (sistemaTxt.includes('assistente de operação')) {
         // Como a API: todo uso de ferramenta tem de ser respondido logo na mensagem seguinte.
@@ -424,73 +424,73 @@ http
         return resp([{ type: 'text', text: `Oi! Tenho ${(corpo.tools ?? []).length} ferramentas.` }]);
       }
       let saida;
-      if (corpo.system.includes('ficha de memória de um cliente')) {
+      if (sistemaTxt.includes('ficha de memória de um cliente')) {
         saida = JSON.stringify({ memoria: `${/FICHA ATUAL:\n\(vazia\)/.test(texto) ? '' : 'Já tinha ficha. '}Perguntou sobre prazo de troca. Prefere falar com atendente.` });
-      } else if (corpo.system.includes('revisa o atendimento de uma IA')) {
+      } else if (sistemaTxt.includes('revisa o atendimento de uma IA')) {
         saida = JSON.stringify({ licoes: /30 dias/.test(texto) ? [{ funcao: null, quando: 'O cliente pergunta qual é o prazo de troca', resposta: 'O prazo de troca é de 30 dias, com a nota.' }, { funcao: null, quando: 'x', resposta: 'curta demais' }] : [] });
-      } else if (corpo.system.includes('recepção do WhatsApp')) {
+      } else if (sistemaTxt.includes('recepção do WhatsApp')) {
         const tudo = corpo.messages.filter((m) => m.role === 'user').flatMap(blocos).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
-        const r = /atendente/i.test(texto) ? { agente: 'equipe', motivo: 'Pediu atendente' } : corpo.system.includes('"cobranca"') && /pix|pagar|parcel|comprovante|devo|boleto/i.test(tudo) ? { agente: 'cobranca', certeza: 0.95, motivo: 'Respondeu à cobrança' } : /revender|revendedora|trabalhar com voc/i.test(tudo) ? { agente: 'recrutamento', certeza: 0.9, motivo: 'Quer revender' } : /acerto|minha maleta/i.test(tudo) ? { agente: 'revendedora', certeza: 0.9, motivo: 'Fala da maleta' } : /preço|brinco|colar|anel|argola/i.test(tudo) ? { agente: 'vendas', certeza: 0.95, motivo: 'Quer comprar peça' } : corpo.system.includes('Você já perguntou') ? { agente: 'equipe', motivo: 'Assunto não ficou claro' } : { agente: 'perguntar', certeza: 0.2, pergunta: 'Oi! Me conta o que você está procurando? 😊', motivo: 'Só cumprimentou' };
+        const r = /atendente/i.test(texto) ? { agente: 'equipe', motivo: 'Pediu atendente' } : sistemaTxt.includes('"cobranca"') && /pix|pagar|parcel|comprovante|devo|boleto/i.test(tudo) ? { agente: 'cobranca', certeza: 0.95, motivo: 'Respondeu à cobrança' } : /revender|revendedora|trabalhar com voc/i.test(tudo) ? { agente: 'recrutamento', certeza: 0.9, motivo: 'Quer revender' } : /acerto|minha maleta/i.test(tudo) ? { agente: 'revendedora', certeza: 0.9, motivo: 'Fala da maleta' } : /preço|brinco|colar|anel|argola/i.test(tudo) ? { agente: 'vendas', certeza: 0.95, motivo: 'Quer comprar peça' } : sistemaTxt.includes('Você já perguntou') ? { agente: 'equipe', motivo: 'Assunto não ficou claro' } : { agente: 'perguntar', certeza: 0.2, pergunta: 'Oi! Me conta o que você está procurando? 😊', motivo: 'Só cumprimentou' };
         saida = JSON.stringify(r);
-      } else if (corpo.system.includes('FERRAMENTAS:') && texto.startsWith('[RESULTADO DA FERRAMENTA')) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && texto.startsWith('[RESULTADO DA FERRAMENTA')) {
         // Depois da ferramenta, responde ao cliente com o que ela devolveu (ou encadeia a 2ª via depois de consultar).
         const pediu = corpo.messages.filter((m) => m.role === 'user').flatMap(blocos).filter((b) => b.type === 'text').map((b) => b.text).filter((t) => !t.startsWith('[RESULTADO')).pop() ?? '';
         if (/ferramenta infinita/i.test(pediu)) saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_estoque', busca: 'argola' } });
         else if (texto.startsWith('[RESULTADO DA FERRAMENTA consultar_parcelas') && /segunda via|pix/i.test(pediu) && texto.includes('1. ')) saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'segunda_via', parcela: 1, forma: /boleto/i.test(pediu) ? 'boleto' : 'pix' } });
         else saida = JSON.stringify({ resposta: texto.split('\n').slice(1).join(' ').replace(/Agora responda ao cliente.*$/, '').trim().slice(0, 900), passar: /passe para a equipe|passe a conversa/i.test(texto) });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /me manda o pix/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /me manda o pix/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_parcelas' } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /comprovante de ([\d.,]+) pago por (.+?) em (\d{4}-\d{2}-\d{2})/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /comprovante de ([\d.,]+) pago por (.+?) em (\d{4}-\d{2}-\d{2})/i.test(texto)) {
         const mm = /comprovante de ([\d.,]+) pago por (.+?) em (\d{4}-\d{2}-\d{2})/i.exec(texto);
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'registrar_comprovante', valor: Number(mm[1].replace('.', '').replace(',', '.')), pagador: mm[2], data: mm[3] } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /parcelar em (\d+)x/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /parcelar em (\d+)x/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'simular_acordo', parcelas: Number(/parcelar em (\d+)x/i.exec(texto)[1]), entrada: null } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /^aceito/i.test(texto.trim())) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /^aceito/i.test(texto.trim())) {
         const tudo = corpo.messages.filter((m) => m.role === 'user').flatMap(blocos).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'aceitar_acordo', parcelas: Number(/parcelar em (\d+)x/i.exec(tudo)?.[1] ?? 1), entrada: null, forma: 'pix' } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /segunda via|quanto eu devo/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /segunda via|quanto eu devo/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_parcelas' } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /pago (no )?dia (\d{4}-\d{2}-\d{2})/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /pago (no )?dia (\d{4}-\d{2}-\d{2})/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'registrar_promessa', data: /(\d{4}-\d{2}-\d{2})/.exec(texto)[1], valor: null } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /tem (.+) em estoque/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /tem (.+) em estoque/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_estoque', busca: /tem (.+) em estoque/i.exec(texto)[1] } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /me candidatar/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /me candidatar/i.test(texto)) {
         const mm = /meu nome é (.+?), moro em (.+?)\/(\w{2})/i.exec(texto);
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'registrar_candidatura', nome: mm?.[1] ?? '', cidade: mm?.[2] ?? '', uf: mm?.[3] ?? '', modelo: 'consignado', experiencia: 'Já vendeu cosméticos' } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /quero ser consultora/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /quero ser consultora/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: 'recrutamento', etapa: 'Primeiro contato', resumo: null } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /triagem pronta/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /triagem pronta/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: null, etapa: null, resumo: 'Nome: Bia Funil Teste. Cidade: Serra/ES. Trabalho atual: manicure. Experiência: nenhuma. Modelo preferido: consignado. Motivo: renda extra.' } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /quero comprar uma pulseira/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /quero comprar uma pulseira/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'organizar_card', funil: 'clientes', etapa: null, resumo: null } });
-      } else if (corpo.system.includes('FERRAMENTAS:') && /manda em balões/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /manda em balões/i.test(texto)) {
         // Quebras de linha cruas dentro do texto (JSON inválido): o sistema conserta e manda em balões.
         saida = '{"resposta": "Primeira parte.\n\nSegunda parte.\n\nTerceira parte.", "passar": false}'.replace(/\\n/g, '\n');
-      } else if (corpo.system.includes('FERRAMENTAS:') && /^preenchido/i.test(texto.trim())) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /^preenchido/i.test(texto.trim())) {
         saida = 'Que ótimo! Recebi aqui.'; // sai do formato (texto solto)
-      } else if (corpo.system.includes('FERRAMENTAS:') && texto.startsWith('[AVISO DO SISTEMA')) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && texto.startsWith('[AVISO DO SISTEMA')) {
         saida = '{"resposta": "Recebi seu pré-cadastro, obrigada!", "passar": false}'; // avisada pelo sistema, responde certo
-      } else if (corpo.system.includes('FERRAMENTAS:') && /ferramenta infinita/i.test(texto)) {
+      } else if (sistemaTxt.includes('FERRAMENTAS:') && /ferramenta infinita/i.test(texto)) {
         saida = JSON.stringify({ resposta: '', passar: false, acao: { ferramenta: 'consultar_estoque', busca: 'argola' } });
-      } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas') && /revender/i.test(texto)) {
+      } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas') && /revender/i.test(texto)) {
         saida = '{"resposta": "", "passar": false, "transferir": "recrutamento", "motivo": "Agora quer revender"}';
-      } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas') && /maleta/i.test(texto)) {
+      } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas') && /maleta/i.test(texto)) {
         saida = '{"resposta": "", "passar": false, "transferir": "revendedora", "motivo": "Falou da maleta"}';
-      } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Quero revender') && /maleta/i.test(texto)) {
+      } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Quero revender') && /maleta/i.test(texto)) {
         saida = '{"resposta": "", "passar": false, "transferir": "vendas", "motivo": "Voltou a falar de peça"}';
-      } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Quero revender')) {
-        saida = `{"resposta": "Que bom que você quer revender com a gente${corpo.system.includes('Seu nome é Ari') ? ', aqui é a Ari' : ''}! Em qual cidade você está?", "passar": false}`;
-      } else if (corpo.system.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas')) {
-        saida = `{"resposta": "Temos várias argolas! ${corpo.system.includes('revendedora (') ? 'Vi que você é nossa revendedora. ' : ''}Prefere dourada ou prateada?", "passar": false}`;
-      } else if (corpo.system.includes('"passar"')) {
+      } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Quero revender')) {
+        saida = `{"resposta": "Que bom que você quer revender com a gente${sistemaTxt.includes('Seu nome é Ari') ? ', aqui é a Ari' : ''}! Em qual cidade você está?", "passar": false}`;
+      } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas')) {
+        saida = `{"resposta": "Temos várias argolas! ${sistemaTxt.includes('revendedora (') ? 'Vi que você é nossa revendedora. ' : ''}Prefere dourada ou prateada?", "passar": false}`;
+      } else if (sistemaTxt.includes('"passar"')) {
         if (/sobrecarga/i.test(texto)) return responder(res, 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
         saida = /transcrito: ".*argola/.test(texto) ? '{"resposta": "Temos sim! Vou te mandar as argolas douradas com o preço.", "passar": false}' : /atendente|reclama/i.test(texto) ? '{"resposta": "Claro! Vou chamar alguém da equipe para continuar com você.", "passar": true, "motivo": "Pediu para falar com atendente."}' : `Aqui está:\n\`\`\`json\n{"resposta": "Oi! ${fotos ? 'Que peça linda na foto! ' : ''}Como posso ajudar?", "passar": false}\n\`\`\``;
-      } else if (corpo.system.includes('SOMENTE com um JSON') && corpo.system.includes('descreva')) {
+      } else if (sistemaTxt.includes('SOMENTE com um JSON') && sistemaTxt.includes('descreva')) {
         saida = '{"tipo": "brinco", "descricao": "Brinco de argola dourado, liso", "palavras": ["brinco", "argola", "dourado"]}';
-      } else if (corpo.system.includes('qual delas é a mesma peça')) {
+      } else if (sistemaTxt.includes('qual delas é a mesma peça')) {
         const refs = [...texto.matchAll(/Candidata ([A-Za-z0-9._-]+)/g)].map((m) => m[1]);
         saida = JSON.stringify({ ordem: refs.map((ref, i) => ({ ref, confianca: i === 0 ? 92 : 20, motivo: i === 0 ? 'Mesmo formato e acabamento.' : 'Formato diferente.' })) });
-      } else if (corpo.system.includes('montar a maleta')) {
+      } else if (sistemaTxt.includes('montar a maleta')) {
         const refs = [...texto.matchAll(/^- ([A-Za-z0-9._-]+) \|/gm)].map((m) => m[1]);
         saida = JSON.stringify({ itens: [...refs.slice(0, 3).map((ref) => ({ ref, qtd: 2 })), { ref: 'NAO-EXISTE', qtd: 1 }, { ref: refs[0], qtd: 9999 }], resumo: 'Mais brincos, que é o que ela mais vende.' });
       } else saida = '"Oi! Posso te ajudar com mais alguma coisa?"';

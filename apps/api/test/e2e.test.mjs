@@ -6,6 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+/** Texto das instruções enviadas à IA (string ou blocos com cache). */
+const sys = (s) => (Array.isArray(s) ? s.map((b) => b.text).join('\n\n') : String(s ?? ''));
 const regras = createRequire(import.meta.url)('../../../packages/regras/dist/index.js');
 
 const API = process.env.API_URL ?? 'http://localhost:3100/api';
@@ -1806,7 +1808,9 @@ test('agente de IA no WhatsApp: atende a fila, passa para a equipe, sai quando a
   assert.equal(d.iaAtendendo, true);
   const pedido = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages').pop().corpo;
   assert.equal(pedido.model, 'claude-sonnet-5-5');
-  assert.ok(pedido.system.includes('Loja em Vila Velha') && pedido.system.includes('Trate por você.'));
+  assert.ok(sys(pedido.system).includes('Loja em Vila Velha') && sys(pedido.system).includes('Trate por você.'));
+  // Cache: instruções fixas com cache_control; hora e dados da pessoa num bloco à parte (não quebram o cache).
+  assert.ok(Array.isArray(pedido.system) && pedido.system[0].cache_control && !pedido.system[0].text.includes('AGORA:') && pedido.system[1].text.includes('AGORA:'));
   assert.deepEqual(pedido.messages.map((m) => m.role), ['user'], 'as duas mensagens do cliente foram juntas');
   // No outro número a IA não atende.
   await chegar(hooks[1], c2.config.instancia, '5527922223333', { conversation: 'Oi' });
@@ -2058,9 +2062,9 @@ test('multiagentes: recepção pergunta e escolhe o especialista, troca quando o
   await espera();
   let m = await msgs();
   assert.equal(m.at(-1).texto, 'Oi! Me conta o que você está procurando? 😊');
-  const triagem = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && r.corpo.system.includes('recepção do WhatsApp')).pop();
+  const triagem = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && sys(r.corpo.system).includes('recepção do WhatsApp')).pop();
   assert.equal(triagem.corpo.model, 'claude-haiku-5-5', 'recepção usa o modelo da triagem');
-  assert.ok(!triagem.corpo.system.includes('"posvenda"'), 'especialista desligado não entra na triagem');
+  assert.ok(!sys(triagem.corpo.system).includes('"posvenda"'), 'especialista desligado não entra na triagem');
 
   // 2) Fala de peça: vai para Vendas, com recado interno, e Vendas responde.
   await chegar('Queria ver brinco de argola');
@@ -3345,6 +3349,11 @@ test('Assistente: consulta inadimplentes, prepara envio em lote, confirma por vo
   await ok('POST', `/assistente/sessoes/${s.id}/mensagens`, { texto: 'como foi o mês?', origem: 'voz' });
   v = await esperar(s.id, (x) => !x.ocupada);
   assert.match(await ultimoSistema(), /FORMATO: CONVERSA FALADA/);
+  {
+    const ult = (await sim()).filter((r) => r.caminho === '/claude/v1/messages' && Array.isArray(r.corpo.system) && r.corpo.system[0].text.includes('assistente de operação')).at(-1).corpo;
+    assert.ok(!ult.system[0].text.includes('HORA ATUAL') && ult.system[1].text.startsWith('HORA ATUAL'), 'hora fora do cache');
+    assert.ok(ult.messages.at(-1).content.at(-1).cache_control, 'histórico em cache');
+  }
   assert.match(v.mensagens.at(-1).texto, /^No período vendemos/, 'na tela, sem a marcação');
   assert.match(v.mensagens.at(-1).fala, /^\[excited\] No período vendemos/, 'para a voz, com a marcação');
   await ok('POST', `/assistente/sessoes/${s.id}/mensagens`, { texto: 'como foi o mês?' });
@@ -3846,7 +3855,7 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   let m = await msgs(tel);
   assert.match(m.at(-1).texto, /Parcelas em aberto \(2, total hoje R\$\s20\d,\d\d\)/);
   assert.match(m.at(-1).texto, /1\. Parcela vencida Fernanda · vence .* · R\$\s120,00 \(VENCIDA; com multa e juros hoje: R\$\s12\d,\d\d\)/);
-  const sistema = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && String(r.corpo.system).includes('FERRAMENTAS:')).pop().corpo.system;
+  const sistema = sys((await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && sys(r.corpo.system).includes('FERRAMENTAS:')).pop().corpo.system);
   assert.match(sistema, /Este número é de Fernanda Ferramenta Teste, cliente cadastrada/);
   assert.match(sistema, /contestação de dívida, assunto de processo, advogado ou justiça/);
 
@@ -3883,7 +3892,7 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   await espera();
   m = await msgs(tel2);
   assert.match(m.at(-1).texto, /Argola ferramenta dourada \(Dourado\), ref\. FER-ARG: R\$\s89,90 · sem estoque no momento/);
-  const sistema2 = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && String(r.corpo.system).includes('FERRAMENTAS:')).pop().corpo.system;
+  const sistema2 = sys((await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && sys(r.corpo.system).includes('FERRAMENTAS:')).pop().corpo.system);
   assert.ok(!sistema2.includes('"segunda_via"') && sistema2.includes('não está ligado a um cadastro: assuntos de pagamento'), 'sem cadastro, não há ferramenta de pagamento');
   await chegar2('Quero me candidatar: meu nome é Carla Candidata Teste, moro em Serra/ES');
   await espera(1200);
@@ -3959,8 +3968,8 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   await ok('PUT', '/crm/ia-agente', { ...base, ferramentas: { segundaVia: false, promessa: false, promessaMaxDias: 10, estoque: false, candidatura: false, comprovante: false, acordo: false, fecharAcordo: false, card: false } });
   await chegarDe('5527988776604')('Oi, quanto eu devo?');
   await espera();
-  const ultimo = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages').pop().corpo.system;
-  assert.ok(!String(ultimo).includes('FERRAMENTAS:'));
+  const ultimo = sys((await recebidos()).filter((r) => r.caminho === '/claude/v1/messages').pop().corpo.system);
+  assert.ok(!sys(ultimo).includes('FERRAMENTAS:'));
   assert.equal((await chamar('PUT', '/crm/ia-agente', { ...base, ferramentas: { segundaVia: true, promessa: true, promessaMaxDias: 400, estoque: true, candidatura: true } })).status, 400);
 
   await ok('PUT', '/crm/ia-agente', { ativo: false, canais: [], instrucoes: '', conhecimento: '', maxRespostas: 10, ferramentas: cfg.ferramentas });
@@ -4115,9 +4124,9 @@ test('aprendizado da IA: memória do cliente, revisão semanal com aprovação, 
   let d = await dados();
   assert.match(d.mensagens.filter((x) => x.direcao === 'interna').at(-1).texto, /A IA passou esta conversa para a equipe/);
   assert.equal(d.contato.memoriaIa, 'Perguntou sobre prazo de troca. Prefere falar com atendente.');
-  const memoria = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && String(r.corpo.system).includes('ficha de memória')).pop();
+  const memoria = (await recebidos()).filter((r) => r.caminho === '/claude/v1/messages' && sys(r.corpo.system).includes('ficha de memória')).pop();
   assert.equal(memoria.corpo.model, 'claude-haiku-5-5', 'a memória usa o modelo barato');
-  assert.match(memoria.corpo.system, /NÃO guarde: saúde/);
+  assert.match(sys(memoria.corpo.system), /NÃO guarde: saúde/);
 
   // Uma pessoa responde. A revisão da semana transforma isso em sugestão, que só vale depois de aprovada.
   const cv = await conversa();
@@ -4142,7 +4151,7 @@ test('aprendizado da IA: memória do cliente, revisão semanal com aprovação, 
   await ok('POST', `/crm/conversas/${cv.id}/ia`, { ativa: true });
   await chegar('Voltei, pode me ajudar?');
   await espera();
-  const sistema = () => recebidos().then((r) => String(r.filter((x) => x.caminho === '/claude/v1/messages' && String(x.corpo.system).includes('"passar"')).pop().corpo.system));
+  const sistema = () => recebidos().then((r) => sys(r.filter((x) => x.caminho === '/claude/v1/messages' && sys(x.corpo.system).includes('"passar"')).pop().corpo.system));
   let s1 = await sistema();
   assert.match(s1, /O QUE A EQUIPE JÁ TE ENSINOU[\s\S]*Quando: O cliente só cumprimenta\n  Faça: Cumprimente de volta/);
   assert.ok(!s1.includes('prazo de troca é de 30 dias'), 'sugestão pendente ainda não vale');

@@ -574,7 +574,7 @@ export class AtendimentoController {
       .orderBy(
         desc(crmConversas.fixada),
         ...((ordem === 'recentes' || (ordem !== 'antigas' && aba !== 'fila'))
-          ? [aba === 'fila' ? sql`${crmConversas.ultimaEntradaEm} desc nulls last` : sql`${crmConversas.ultimaMensagemEm} desc nulls last`]
+          ? [aba === 'fila' ? sql`${crmConversas.filaDesde} desc nulls last` : sql`${crmConversas.ultimaMensagemEm} desc nulls last`]
           : [aba === 'fila' ? asc(crmConversas.filaDesde) : sql`${crmConversas.ultimaMensagemEm} asc nulls last`]),
       )
       .limit(300);
