@@ -145,8 +145,16 @@ export class ProdutosController {
     if (!atual) throw new NotFoundException('Produto não encontrado.');
     const d = validar(produtoSchema, { ...atual, ...(body as object) });
     const [p] = await this.db.update(produtos).set({ ...d, codigoBarras: d.codigoBarras ?? atual.codigoBarras, atualizadoEm: new Date() }).where(eq(produtos.id, id)).returning();
-    const precoMudou = atual.preco !== p.preco || atual.custo !== p.custo;
-    await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'produto', entidadeId: id, dados: precoMudou ? { preco: [atual.preco, p.preco], custo: [atual.custo, p.custo] } : undefined });
+    // O que mudou (antes → depois), para o histórico do estoque mostrar quem alterou o quê.
+    const mudou: Record<string, [unknown, unknown]> = {};
+    for (const k of Object.keys(d) as (keyof typeof p)[]) {
+      if (k === 'atualizadoEm' || k === 'criadoEm') continue;
+      const a = (atual as Record<string, unknown>)[k];
+      const b = (p as Record<string, unknown>)[k];
+      if (JSON.stringify(a) !== JSON.stringify(b)) mudou[k] = k === 'fotos' ? [(a as unknown[] | null)?.length ?? 0, (b as unknown[] | null)?.length ?? 0] : [a, b];
+    }
+    const acao = atual.ativo && !p.ativo ? 'inativar' : !atual.ativo && p.ativo ? 'reativar' : 'editar';
+    await this.auditoria.registrar({ usuarioId: u.id, acao, entidade: 'produto', entidadeId: id, dados: Object.keys(mudou).length ? mudou : undefined });
     return p;
   }
 }

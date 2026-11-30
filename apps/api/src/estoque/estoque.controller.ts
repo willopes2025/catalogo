@@ -8,6 +8,8 @@ import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/a
 import { validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { categorias, locaisEstoque, maletas, movimentos, pessoas, produtos, saldos, usuarios, empresas } from '../db/schema';
+
+const CAMPOS_PRODUTO: Record<string, string> = { descricao: 'descrição', preco: 'preço', custo: 'custo', precoAtacado: 'preço de atacado', codigoBarras: 'código de barras', referencia: 'referência', categoriaId: 'categoria', ativo: 'ativo', fotos: 'fotos', estoqueMinimo: 'estoque mínimo', localizacao: 'localização', exibeCatalogo: 'aparece no catálogo', ncm: 'NCM' };
 import { EstoqueService } from './estoque.service';
 
 const itensSchema = z.array(z.object({ codigoBarras: z.string().min(1), quantidade: z.number().int().positive() })).min(1, 'Inclua ao menos um item');
@@ -120,6 +122,67 @@ export class EstoqueController {
       .$dynamic();
     const linhas = await q;
     return critico ? linhas.filter((l) => l.quantidade <= l.estoqueMinimo) : linhas;
+  }
+
+  /**
+   * Histórico de movimentação do estoque: entradas, vendas, transferências, ajustes, maletas, perdas, garantias,
+   * cancelamentos e devoluções, mais as alterações no cadastro das peças (criação, edição, inativação), com quem fez e quando.
+   */
+  @Get('movimentos')
+  @Permissao('estoque', 'ver')
+  async historico(
+    @Query('de') de?: string,
+    @Query('ate') ate?: string,
+    @Query('tipo') tipo?: string,
+    @Query('localId') localId?: string,
+    @Query('usuarioId') usuarioId?: string,
+    @Query('busca') busca?: string,
+    @Query('pagina') pagina = '1',
+  ) {
+    const dia = (t?: string) => (t && /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null);
+    const ini = dia(de);
+    const fim = dia(ate);
+    const uuid = (t?: string) => (t && /^[0-9a-f-]{36}$/i.test(t) ? t : null);
+    const loc = uuid(localId);
+    const usu = uuid(usuarioId);
+    const termo = (busca ?? '').trim();
+    const pag = Math.max(1, Number(pagina) || 1);
+    const porPagina = 100;
+    const soCadastro = tipo === 'cadastro';
+    const filtroProduto = termo ? sql`and (p.codigo_barras = ${termo} or p.referencia ilike ${termo + '%'} or p.descricao ilike ${'%' + termo + '%'})` : sql``;
+    const periodo = (col: string) => sql`${ini ? sql`and ${sql.raw(col)} >= (${ini}::date)::timestamp at time zone 'America/Sao_Paulo'` : sql``} ${fim ? sql`and ${sql.raw(col)} < (${fim}::date + 1)::timestamp at time zone 'America/Sao_Paulo'` : sql``}`;
+    const partes = [];
+    if (!soCadastro)
+      partes.push(sql`
+        select m.id::text, m.criado_em as "criadoEm", m.tipo::text as tipo, m.quantidade, o.nome as origem, d.nome as destino, m.motivo,
+          m.referencia_tipo as "referenciaTipo", m.referencia_id::text as "referenciaId", u.nome as usuario,
+          p.codigo_barras as "codigoBarras", p.referencia, p.descricao, null::jsonb as alteracoes
+        from movimentos m join produtos p on p.id = m.produto_id
+        left join locais_estoque o on o.id = m.origem_id left join locais_estoque d on d.id = m.destino_id left join usuarios u on u.id = m.usuario_id
+        where true ${periodo('m.criado_em')} ${tipo && tipo !== 'todos' ? sql`and m.tipo::text = ${tipo}` : sql``}
+          ${loc ? sql`and (m.origem_id = ${loc} or m.destino_id = ${loc})` : sql``} ${usu ? sql`and m.usuario_id = ${usu}` : sql``} ${filtroProduto}`);
+    if ((!tipo || tipo === 'todos' || soCadastro) && !loc)
+      partes.push(sql`
+        select a.id::text, a.criado_em as "criadoEm", 'cadastro_' || a.acao as tipo, null::int as quantidade, null::text as origem, null::text as destino, null::text as motivo,
+          'produto' as "referenciaTipo", a.entidade_id as "referenciaId", u.nome as usuario,
+          p.codigo_barras as "codigoBarras", p.referencia, p.descricao, a.dados as alteracoes
+        from auditoria a join produtos p on p.id::text = a.entidade_id left join usuarios u on u.id = a.usuario_id
+        where a.entidade = 'produto' ${periodo('a.criado_em')} ${usu ? sql`and a.usuario_id = ${usu}` : sql``} ${filtroProduto}`);
+    if (!partes.length) return { itens: [], pagina: pag, temMais: false };
+    const uniao = partes.reduce((acc, x, i) => (i === 0 ? x : sql`${acc} union all ${x}`));
+    const r = await this.db.execute<Record<string, unknown>>(sql`select * from (${uniao}) h order by h."criadoEm" desc limit ${porPagina + 1} offset ${(pag - 1) * porPagina}`);
+    // Número da venda / maleta para o link e a leitura ("Venda nº 123").
+    const vendasIds = r.rows.filter((x) => x.referenciaTipo === 'venda' && x.referenciaId).map((x) => String(x.referenciaId));
+    const maletasIds = r.rows.filter((x) => x.referenciaTipo === 'maleta' && x.referenciaId).map((x) => String(x.referenciaId));
+    const nums = new Map<string, number>();
+    if (vendasIds.length) for (const v of (await this.db.execute<{ id: string; numero: number }>(sql`select id::text, numero from vendas where id in (${sql.join(vendasIds.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows) nums.set(v.id, v.numero);
+    if (maletasIds.length) for (const v of (await this.db.execute<{ id: string; numero: number }>(sql`select id::text, numero from maletas where id in (${sql.join(maletasIds.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows) nums.set(v.id, v.numero);
+    const itens = r.rows.slice(0, porPagina).map((x) => {
+      const alt = x.alteracoes as Record<string, [unknown, unknown]> | null;
+      const resumo = alt ? Object.keys(alt).map((k) => CAMPOS_PRODUTO[k] ?? k).join(', ') : null;
+      return { ...x, alteracoes: undefined, mudou: resumo, numero: x.referenciaId ? nums.get(String(x.referenciaId)) ?? null : null };
+    });
+    return { itens, pagina: pag, temMais: r.rows.length > porPagina };
   }
 
   /** Rastreio da peça: todo o caminho de um produto. */

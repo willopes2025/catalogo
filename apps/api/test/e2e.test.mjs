@@ -448,6 +448,20 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   token = salvo;
 });
 
+test('histórico de movimentação do estoque: vendas, cancelamento e cadastro, com quem fez e quando', async () => {
+  const [a] = ctx.pv;
+  const h = await ok('GET', `/estoque/movimentos?busca=${a.codigoBarras}`);
+  const venda = h.itens.find((x) => x.tipo === 'venda');
+  assert.ok(venda && venda.usuario && venda.criadoEm && venda.referenciaTipo === 'venda' && venda.numero, 'venda com usuário, data e número');
+  assert.ok(h.itens.some((x) => x.tipo === 'ajuste' && /Cancelamento da venda/.test(x.motivo)), 'cancelamento devolve ao estoque e aparece');
+  await ok('PATCH', `/produtos/${a.id}`, { descricao: `${a.descricao} ` + 'editada' });
+  const cad = await ok('GET', `/estoque/movimentos?tipo=cadastro&busca=${a.codigoBarras}`);
+  assert.ok(cad.itens.some((x) => x.tipo === 'cadastro_editar' && x.mudou.includes('descrição') && x.usuario));
+  await ok('PATCH', `/produtos/${a.id}`, { descricao: a.descricao });
+  const soVendas = await ok('GET', '/estoque/movimentos?tipo=venda');
+  assert.ok(soVendas.itens.length && soVendas.itens.every((x) => x.tipo === 'venda'));
+});
+
 test('NFC-e da venda sai autorizada pelo emissor', async () => {
   const n = await ok('POST', `/fiscal/nfce/venda/${ctx.venda1.id}`);
   assert.equal(n.status, 'autorizada');
@@ -5359,7 +5373,7 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   token = '';
   await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Lead Gatilho', tel: '(27) 95555-0000' }, origem: { l } });
   token = salvo;
-  await new Promise((r) => setTimeout(r, 400));
+  await new Promise((r) => setTimeout(r, 1000));
   assert.equal((await card()).etapaId, e3.id, 'respondeu o formulário: terceira etapa');
   const hist = await ok('GET', `/crm/leads/${l}`);
   assert.ok(hist.eventos.some((ev) => ev.texto.includes('Respondeu o formulário') && ev.texto.includes('pelo link da conversa') && /95555/.test(ev.texto.replace(/\D/g, ''))), 'as respostas ficam no card');

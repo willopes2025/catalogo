@@ -12,16 +12,16 @@ import { Inventario, Etiquetas, Lotes } from './EstoqueExtra';
 
 interface Local { id: string; nome: string; tipo: string; empresa: string }
 
-const TIPO_MOV: Record<string, string> = { entrada: 'Entrada', ajuste: 'Ajuste', transferencia: 'Transferência', maleta_envio: 'Foi para maleta', maleta_devolucao: 'Voltou da maleta', venda: 'Vendida', perda: 'Perdida', garantia: 'Garantia', devolucao: 'Devolução' };
+const TIPO_MOV: Record<string, string> = { cadastro_criar: 'Peça cadastrada', cadastro_editar: 'Cadastro alterado', cadastro_inativar: 'Peça excluída (inativada)', cadastro_reativar: 'Peça reativada', entrada: 'Entrada', ajuste: 'Ajuste', transferencia: 'Transferência', maleta_envio: 'Foi para maleta', maleta_devolucao: 'Voltou da maleta', venda: 'Vendida', perda: 'Perdida', garantia: 'Garantia', devolucao: 'Devolução' };
 
 export function Estoque() {
   const [params] = useSearchParams();
-  const [aba, setAba] = useState<'saldos' | 'entrada' | 'transferencia' | 'inventario' | 'etiquetas' | 'lotes' | 'rastreio'>(params.get('rastreio') ? 'rastreio' : 'saldos');
+  const [aba, setAba] = useState<'saldos' | 'entrada' | 'transferencia' | 'inventario' | 'etiquetas' | 'lotes' | 'rastreio' | 'historico'>(params.get('rastreio') ? 'rastreio' : params.get('aba') === 'historico' ? 'historico' : 'saldos');
   const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<Local[]>('/estoque/locais') });
   return (
     <>
       <Topo eb="Estoque" titulo="Cada peça com endereço" sub="Depósito, loja, eventos e maletas das representantes" />
-      <Abas ativa={aba} mudar={setAba} abas={[['saldos', 'Saldos'], ['entrada', 'Entrada'], ['transferencia', 'Transferência'], ['inventario', 'Inventário e ajuste'], ['etiquetas', 'Etiquetas'], ['lotes', 'Lotes de banho'], ['rastreio', 'Rastreio da peça']]} />
+      <Abas ativa={aba} mudar={setAba} abas={[['saldos', 'Saldos'], ['entrada', 'Entrada'], ['transferencia', 'Transferência'], ['inventario', 'Inventário e ajuste'], ['etiquetas', 'Etiquetas'], ['lotes', 'Lotes de banho'], ['rastreio', 'Rastreio da peça'], ['historico', 'Histórico de movimentação']]} />
       {aba === 'saldos' && <Saldos locais={locais.data ?? []} />}
       {aba === 'entrada' && <Movimentar tipo="entrada" locais={locais.data ?? []} />}
       {aba === 'transferencia' && <Movimentar tipo="transferencia" locais={locais.data ?? []} />}
@@ -29,6 +29,7 @@ export function Estoque() {
       {aba === 'etiquetas' && <Etiquetas locais={locais.data ?? []} />}
       {aba === 'lotes' && <Lotes />}
       {aba === 'rastreio' && <Rastreio inicial={params.get('rastreio') ?? ''} />}
+      {aba === 'historico' && <Historico locais={locais.data ?? []} />}
     </>
   );
 }
@@ -160,6 +161,96 @@ function Rastreio({ inicial }: { inicial: string }) {
             </tbody>
           </table>
         </>
+      )}
+    </div>
+  );
+}
+
+/** Tudo o que mexeu no estoque e no cadastro das peças: o quê, quando e quem fez. */
+function Historico({ locais }: { locais: Local[] }) {
+  const mesAtras = new Date(Date.now() - 30 * 86400_000 - 3 * 3600_000).toISOString().slice(0, 10);
+  const [f, setF] = useState({ de: mesAtras, ate: '', tipo: 'todos', localId: '', usuarioId: '', busca: '' });
+  const [buscaTxt, setBuscaTxt] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const usuarios = useQuery({ queryKey: ['usuarios-lista'], queryFn: () => api<{ id: string; nome: string }[]>('/usuarios'), retry: false, enabled: pode('configuracoes', 'ver') });
+  const qs = new URLSearchParams(Object.entries({ ...f, pagina: String(pagina) }).filter(([, v]) => v)).toString();
+  const q = useQuery({ queryKey: ['estoque-historico', qs], queryFn: () => api<{ itens: any[]; temMais: boolean }>(`/estoque/movimentos?${qs}`) });
+  const mudar = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setPagina(1); };
+  const linhaCsv = (h: any) => [dataHora(h.criadoEm), TIPO_MOV[h.tipo] ?? h.tipo, h.codigoBarras, h.referencia, h.descricao, h.quantidade ?? '', h.origem ?? '', h.destino ?? '', [h.motivo, h.mudou && `mudou: ${h.mudou}`].filter(Boolean).join(' · '), h.usuario ?? ''];
+  const exportar = () => {
+    const linhas = [['Quando', 'O que aconteceu', 'Código', 'Ref.', 'Descrição', 'Qtd.', 'De', 'Para', 'Detalhe', 'Quem'], ...(q.data?.itens ?? []).map(linhaCsv)];
+    const csv = linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `movimentacao-estoque-${f.de || 'inicio'}-a-${f.ate || 'hoje'}.csv`;
+    a.click();
+  };
+  return (
+    <div className="coluna">
+      <div className="cartao">
+        <div className="grade" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+          <Campo rotulo="De"><input type="date" value={f.de} onChange={(e) => mudar({ de: e.target.value })} /></Campo>
+          <Campo rotulo="Até"><input type="date" value={f.ate} onChange={(e) => mudar({ ate: e.target.value })} /></Campo>
+          <Campo rotulo="O que aconteceu">
+            <select value={f.tipo} onChange={(e) => mudar({ tipo: e.target.value })}>
+              <option value="todos">Tudo</option>
+              {['entrada', 'venda', 'transferencia', 'ajuste', 'maleta_envio', 'maleta_devolucao', 'perda', 'garantia'].map((t) => <option key={t} value={t}>{TIPO_MOV[t]}</option>)}
+              <option value="cadastro">Cadastro das peças (criação, alteração, exclusão)</option>
+            </select>
+          </Campo>
+          <Campo rotulo="Local">
+            <select value={f.localId} onChange={(e) => mudar({ localId: e.target.value })}>
+              <option value="">Todos</option>
+              {locais.filter((l) => l.tipo !== 'maleta').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+            </select>
+          </Campo>
+          {usuarios.data && (
+            <Campo rotulo="Quem fez">
+              <select value={f.usuarioId} onChange={(e) => mudar({ usuarioId: e.target.value })}>
+                <option value="">Todos</option>
+                {usuarios.data.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+              </select>
+            </Campo>
+          )}
+          <Campo rotulo="Peça">
+            <form onSubmit={(e) => { e.preventDefault(); mudar({ busca: buscaTxt.trim() }); }}>
+              <input placeholder="Código, ref. ou nome (Enter)" value={buscaTxt} onChange={(e) => setBuscaTxt(e.target.value)} onBlur={() => buscaTxt.trim() !== f.busca && mudar({ busca: buscaTxt.trim() })} />
+            </form>
+          </Campo>
+        </div>
+        <div className="flex" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+          <button className="botao claro pequeno" disabled={!q.data?.itens.length} onClick={exportar}>Exportar esta página (CSV)</button>
+        </div>
+      </div>
+      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : !q.data!.itens.length ? <div className="cartao vazio">Nada no período.</div> : (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tabela">
+            <thead><tr><th>Quando</th><th>O que aconteceu</th><th>Peça</th><th className="num">Qtd.</th><th>De</th><th>Para</th><th>Detalhe</th><th>Quem</th></tr></thead>
+            <tbody>
+              {q.data!.itens.map((h) => (
+                <tr key={h.id}>
+                  <td style={{ whiteSpace: 'nowrap' }}>{dataHora(h.criadoEm)}</td>
+                  <td>
+                    {TIPO_MOV[h.tipo] ?? h.tipo}
+                    {h.referenciaTipo === 'venda' && h.referenciaId && <> · <Link to={`/vendas/${h.referenciaId}`}>venda{h.numero ? ` nº ${h.numero}` : ''}</Link></>}
+                    {h.referenciaTipo === 'maleta' && h.referenciaId && <> · <Link to={`/maletas/${h.referenciaId}`}>pedido{h.numero ? ` nº ${h.numero}` : ''}</Link></>}
+                  </td>
+                  <td><Link to={`/estoque?rastreio=${encodeURIComponent(h.codigoBarras)}`}>{h.codigoBarras}</Link> · {h.descricao}<div className="muted">ref. {h.referencia}</div></td>
+                  <td className="num">{h.quantidade ?? '—'}</td>
+                  <td>{h.origem ?? '—'}</td>
+                  <td>{h.destino ?? (h.tipo === 'venda' ? 'Cliente' : '—')}</td>
+                  <td className="muted">{[h.motivo, h.mudou && `Mudou: ${h.mudou}`].filter(Boolean).join(' · ') || '—'}</td>
+                  <td>{h.usuario ?? 'Sistema'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex" style={{ justifyContent: 'center', gap: 8, marginTop: 10 }}>
+            <button className="botao claro pequeno" disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Anteriores</button>
+            <span className="muted">Página {pagina}</span>
+            <button className="botao claro pequeno" disabled={!q.data!.temMais} onClick={() => setPagina(pagina + 1)}>Próximos</button>
+          </div>
+        </div>
       )}
     </div>
   );
