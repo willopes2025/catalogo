@@ -245,7 +245,7 @@ export class VendasService {
       .where(eq(vendas.id, id));
     if (!v) throw new NotFoundException('Venda não encontrada.');
     const itens = await this.db
-      .select({ id: vendaItens.id, produtoId: vendaItens.produtoId, codigoBarras: produtos.codigoBarras, referencia: produtos.referencia, descricao: produtos.descricao, quantidade: vendaItens.quantidade, preco: vendaItens.preco, desconto: vendaItens.desconto, total: vendaItens.total, devolvida: vendaItens.devolvida })
+      .select({ id: vendaItens.id, produtoId: vendaItens.produtoId, codigoBarras: produtos.codigoBarras, referencia: produtos.referencia, descricao: produtos.descricao, foto: sql<string | null>`${produtos.fotos}->>0`, quantidade: vendaItens.quantidade, preco: vendaItens.preco, desconto: vendaItens.desconto, total: vendaItens.total, devolvida: vendaItens.devolvida })
       .from(vendaItens)
       .innerJoin(produtos, eq(produtos.id, vendaItens.produtoId))
       .where(eq(vendaItens.vendaId, id));

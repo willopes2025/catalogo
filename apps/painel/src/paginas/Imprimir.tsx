@@ -173,7 +173,13 @@ export function ImprimirVenda() {
         <div style={{ textAlign: 'center' }}><img src="/logo-marrom.png" alt="Aritana" style={{ width: 120 }} /><div>{v.local}</div><div>Recibo da venda nº {v.numero}</div><div>{dataHora(v.criadoEm)}</div>{v.cliente && <div>Cliente: {v.cliente}</div>}</div>
         <table>
           <tbody>
-            {v.itens.map((i: any) => <tr key={i.id}><td>{i.quantidade}x {i.descricao}<div style={{ color: '#777' }}>ref. {i.referencia}</div></td><td className="num">{reais(i.total)}</td></tr>)}
+            {v.itens.map((i: any) => (
+              <tr key={i.id}>
+                <td style={{ width: 52, verticalAlign: 'top' }}>{i.foto ? <img src={i.foto} alt="" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 4, display: 'block' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}</td>
+                <td style={{ verticalAlign: 'top' }}>{i.quantidade}x {i.descricao}<div style={{ color: '#777' }}>ref. {i.referencia}</div></td>
+                <td className="num" style={{ verticalAlign: 'top' }}>{reais(i.total)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         <table><tbody>
