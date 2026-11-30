@@ -52,7 +52,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   }, [itens, falta, troco, dinheiro, tipo, cliente, pags, acimaLimite, limitePct]);
 
   const vender = useMutation({
-    mutationFn: () =>
+    mutationFn: (semEstoque?: boolean) =>
       api<any>('/vendas', {
         corpo: {
           localId,
@@ -61,6 +61,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })),
           descontoTotal: desconto || undefined,
           pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null })),
+          semEstoque: semEstoque === true || undefined,
         },
       }),
     onSuccess: (v) => {
@@ -131,7 +132,11 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
         </div>
         {problemas.length > 0 && itens.length > 0 && <div className="aviso alerta"><ul style={{ margin: 0 }}>{problemas.map((p) => <li key={p}>{p}</li>)}</ul></div>}
         {vender.error && <Erro erro={vender.error} />}
-        <button className="botao" style={{ padding: 14, fontSize: 17 }} disabled={problemas.length > 0 || vender.isPending} onClick={() => vender.mutate()}>{vender.isPending ? 'Registrando…' : `Finalizar venda · ${reais(total)}`}</button>
+        {/* Peça sem saldo no sistema (cadastro atrasado, inventário a acertar): vende mesmo assim e o estoque fica negativo. */}
+        {vender.error && /Estoque insuficiente/.test((vender.error as Error).message) && (
+          <button className="botao claro" disabled={vender.isPending} onClick={() => vender.mutate(true)}>Vender mesmo sem estoque (o saldo fica negativo até o inventário)</button>
+        )}
+        <button className="botao" style={{ padding: 14, fontSize: 17 }} disabled={problemas.length > 0 || vender.isPending} onClick={() => vender.mutate(undefined)}>{vender.isPending ? 'Registrando…' : `Finalizar venda · ${reais(total)}`}</button>
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ export interface DadosVenda {
   descontoTotal?: number;
   pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null }[];
   observacao?: string | null;
+  semEstoque?: boolean;
 }
 
 @Injectable()
@@ -189,7 +190,7 @@ export class VendasService {
 
       for (const l of linhas) {
         await tx.insert(vendaItens).values({ vendaId: venda.id, produtoId: l.produto.id, quantidade: l.quantidade, preco: l.preco, custo: l.produto.custo, desconto: l.desconto, total: l.total });
-        await this.estoque.mover(tx, { produtoId: l.produto.id, origemId: local.id, quantidade: l.quantidade, tipo: 'venda', motivo: `Venda nº ${venda.numero}`, referenciaTipo: 'venda', referenciaId: venda.id, usuarioId });
+        await this.estoque.mover(tx, { produtoId: l.produto.id, origemId: local.id, quantidade: l.quantidade, tipo: 'venda', motivo: `Venda nº ${venda.numero}${d.semEstoque ? ' · vendida sem estoque (acertar no inventário)' : ''}`, referenciaTipo: 'venda', referenciaId: venda.id, usuarioId, permitirNegativo: !!d.semEstoque });
       }
 
       const h = hoje();

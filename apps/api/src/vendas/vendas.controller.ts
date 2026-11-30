@@ -16,6 +16,8 @@ const vendaSchema = z.object({
   descontoTotal: centavos.optional(),
   pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.refine((v) => v > 0, 'Valor do pagamento'), parcelas: z.number().int().min(1).max(12).optional(), maquininha: z.string().max(40).nullable().optional(), autorizacao: z.string().max(40).nullable().optional() })).min(1, 'Informe o pagamento'),
   observacao: z.string().max(500).nullable().optional(),
+  /** Vender mesmo sem saldo no local: o estoque fica negativo e é acertado no inventário. */
+  semEstoque: z.boolean().optional(),
 });
 
 @Controller()

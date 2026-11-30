@@ -432,6 +432,11 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   assert.match(falta.dados.mensagem, /Falta receber/);
   const troco = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'debito', valor: a.preco + 500 }] });
   assert.match(troco.dados.mensagem, /troco/);
+  // Sem saldo: recusa, a não ser que confirme "vender mesmo sem estoque" (o saldo fica negativo até o inventário).
+  const semSaldo = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 999 }], pagamentos: [{ forma: 'pix', valor: a.preco * 999 }] });
+  assert.match(semSaldo.dados.mensagem, /Estoque insuficiente/);
+  const forcada = await ok('POST', '/vendas', { localId: ctx.loja.id, semEstoque: true, itens: [{ codigoBarras: a.codigoBarras, quantidade: 999 }], pagamentos: [{ forma: 'pix', valor: a.preco * 999 }] });
+  await ok('POST', `/vendas/${forcada.id}/cancelar`, { motivo: 'teste de venda sem estoque' });
   const grupos = await ok('GET', '/grupos');
   const u = await ok('POST', '/usuarios', { nome: 'Vendedora Loja', email: 'loja.teste@aritana.local', grupoId: grupos.find((g) => g.nome === 'Loja').id });
   const salvo = token;
