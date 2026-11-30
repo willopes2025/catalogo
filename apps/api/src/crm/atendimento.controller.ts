@@ -327,18 +327,24 @@ export class AtendimentoController {
         etiquetas: etiquetas.optional(),
         camposExtras: campos.optional(),
         etapaId: uuid.optional(),
+        /** Levar o card para outro funil (na etapa escolhida ou na primeira). */
+        funilId: uuid.optional(),
         motivoPerda: opcional(300),
       }),
       body,
     );
     const [atual] = await this.db.select().from(crmLeads).where(eq(crmLeads.id, id));
     if (!atual) throw new NotFoundException('Card não encontrado.');
-    if (d.etapaId && d.etapaId !== atual.etapaId) {
+    if (d.funilId && d.funilId !== atual.funilId) {
+      const [f] = await this.db.select().from(crmFunis).where(eq(crmFunis.id, d.funilId));
+      if (!f || !f.ativo) throw new BadRequestException('Funil não encontrado.');
+      await this.crm.mudarFunil(id, d.funilId, d.etapaId ?? null, { usuarioId: u.id, motivo: d.motivoPerda });
+    } else if (d.etapaId && d.etapaId !== atual.etapaId) {
       const [e] = await this.db.select().from(crmEtapas).where(eq(crmEtapas.id, d.etapaId));
       if (atual.candidaturaId && e?.chave === 'aprovada') throw new BadRequestException('Para aprovar a candidata, use "Aprovar e criar revendedora" no card.');
       await this.crm.moverLead(id, d.etapaId, { usuarioId: u.id, motivo: d.motivoPerda });
     }
-    const { etapaId: _e, motivoPerda: _m, ...resto } = d;
+    const { etapaId: _e, motivoPerda: _m, funilId: _f, ...resto } = d;
     const mudou = Object.fromEntries(Object.entries(resto).filter(([, v]) => v !== undefined));
     if (Object.keys(mudou).length) {
       await this.db.update(crmLeads).set({ ...mudou, atualizadoEm: new Date() }).where(eq(crmLeads.id, id));

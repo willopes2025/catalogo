@@ -55,6 +55,8 @@ export function LeadCard() {
     qc.invalidateQueries({ queryKey: ['crm', 'funis'] });
   };
   const patch = useMutation({ mutationFn: (corpo: Record<string, unknown>) => api(`/crm/leads/${id}`, { metodo: 'PATCH', corpo }), onSuccess: atualizar });
+  // Levar o card para outro funil: escolhe o funil e a etapa, e confirma.
+  const [novoFunil, setNovoFunil] = useState<{ funilId: string; etapaId: string } | null>(null);
   const patchContato = useMutation({ mutationFn: (corpo: Record<string, unknown>) => api(`/crm/contatos/${l.contatoId}`, { metodo: 'PATCH', corpo }), onSuccess: atualizar });
   const anotar = useMutation({ mutationFn: () => api(`/crm/leads/${id}/notas`, { corpo: { texto: nota } }), onSuccess: () => { setNota(''); atualizar(); } });
   const criarTarefa = useMutation({
@@ -122,6 +124,25 @@ export function LeadCard() {
         <div className="coluna" style={{ gap: 12 }}>
           <div className="bloco">
             <h3>Negócio (card)</h3>
+            <div className="par">
+              <span>Funil</span>
+              <select value={novoFunil?.funilId ?? l.funilId} disabled={!editar} onChange={(e) => { const f = funis.data?.find((x) => x.id === e.target.value); setNovoFunil(e.target.value === l.funilId || !f ? null : { funilId: f.id, etapaId: (f.etapas.find((x) => x.tipo === 'aberta') ?? f.etapas[0])?.id ?? '' }); }}>
+                {funis.data?.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+              </select>
+            </div>
+            {novoFunil && (
+              <div className="aviso info" style={{ display: 'grid', gap: 8 }}>
+                <span>Levar este card para <b>{funis.data?.find((f) => f.id === novoFunil.funilId)?.nome}</b>, na etapa:</span>
+                <select value={novoFunil.etapaId} onChange={(e) => setNovoFunil({ ...novoFunil, etapaId: e.target.value })}>
+                  {funis.data?.find((f) => f.id === novoFunil.funilId)?.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                </select>
+                <span className="flex" style={{ gap: 8 }}>
+                  <button className="botao pequeno" disabled={patch.isPending} onClick={() => patch.mutate({ funilId: novoFunil.funilId, etapaId: novoFunil.etapaId }, { onSuccess: () => { setNovoFunil(null); qc.invalidateQueries({ queryKey: ['crm'] }); } })}>{patch.isPending ? 'Movendo…' : 'Mover card'}</button>
+                  <button className="botao claro pequeno" onClick={() => setNovoFunil(null)}>Cancelar</button>
+                </span>
+                <span className="muted" style={{ fontSize: 12 }}>Conversa, histórico e tarefas vão junto. Fica registrado no histórico do card.</span>
+              </div>
+            )}
             <div className="par"><span>Etapa</span><span style={{ color: etapa?.cor, fontWeight: 700 }}>{etapa?.nome}</span></div>
             <div className="par">
               <span>Responsável</span>

@@ -5474,3 +5474,16 @@ test('tarefas na agenda: temas (e tema novo), filtro por usuário e cada um vê 
   token = admin;
   assert.equal((await ok('GET', '/agenda/tipos')).equipe, true);
 });
+
+test('card: levar para outro funil (com etapa) fica no histórico', async () => {
+  const funis = await ok('GET', '/crm/funis');
+  const rec = funis.find((f) => f.tipo === 'recrutamento');
+  const cli = funis.find((f) => f.tipo === 'clientes');
+  const card = await ok('POST', '/crm/leads', { funilId: rec.id, nome: 'Troca de Funil', telefone: '27999001122', titulo: 'Troca de funil' });
+  const etapa = cli.etapas[1] ?? cli.etapas[0];
+  await ok('PATCH', `/crm/leads/${card.id}`, { funilId: cli.id, etapaId: etapa.id });
+  const d = await ok('GET', `/crm/leads/${card.id}`);
+  assert.deepEqual([d.funilId, d.etapaId], [cli.id, etapa.id]);
+  assert.ok(d.eventos.some((e) => e.tipo === 'etapa' && e.texto.startsWith(`Mudou do funil "${rec.nome}" para "${cli.nome}"`)));
+  await ok('DELETE', `/crm/leads/${card.id}`);
+});
