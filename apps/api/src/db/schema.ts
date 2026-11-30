@@ -165,6 +165,8 @@ export const pessoas = pgTable(
     redesSociais: text('redes_sociais'),
     /** Campos personalizados que não têm coluna própria (ex.: os do Jueri). */
     camposExtras: jsonb('campos_extras').$type<Record<string, string>>().notNull().default({}),
+    /** Pastas e arquivos fora do sistema (ex.: Google Drive: contrato, documentos, BO, negativação). */
+    links: jsonb('links').$type<{ titulo: string; url: string; criadoEm?: string; criadoPor?: string | null }[]>().notNull().default([]),
     limiteCredito: integer('limite_credito').notNull().default(0),
     bloqueado: boolean('bloqueado').notNull().default(false),
     motivoBloqueio: text('motivo_bloqueio'),

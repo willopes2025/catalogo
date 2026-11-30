@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LinksPessoa } from '../componentes/LinksPessoa';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ErroApi, pode } from '../api';
@@ -63,7 +64,7 @@ export function FichaCadastro() {
   useEffect(() => { if (q.data) setF(q.data); }, [q.data]);
   const salvar = useMutation({
     mutationFn: () => {
-      const { maletas, titulos, rede, nivel, lider, saldoCredito, documentos, criadoEm, atualizadoEm, id: _i, slug, referencias, ...c } = f;
+      const { maletas, titulos, rede, nivel, lider, saldoCredito, documentos, criadoEm, atualizadoEm, id: _i, slug, referencias, links: _l, ...c } = f;
       return novo ? api<any>('/pessoas', { corpo: c }) : api<any>(`/pessoas/${id}`, { metodo: 'PATCH', corpo: c });
     },
     onSuccess: (p) => { qc.invalidateQueries({ queryKey: ['cadastros'] }); if (novo) navegar(`/cadastros/${p.id}`, { replace: true }); },
@@ -121,6 +122,7 @@ export function FichaCadastro() {
         <Campo rotulo="Situação"><select value={f.status} onChange={set('status')} disabled={!editavel}><option value="ativo">Ativo</option><option value="inativo">Inativo</option></select></Campo>
         <Campo rotulo="Observação" className="l2"><input value={f.observacao ?? ''} onChange={set('observacao')} disabled={!editavel} /></Campo>
       </div>
+      {!novo && id && q.data && <LinksPessoa pessoaId={id} links={q.data.links ?? []} editavel={editavel} />}
       {!novo && id && q.data?.titulos?.some((t: any) => t.cobrancaUrl) && <div className="cartao"><BoletosPessoa pessoaId={id} titulos={q.data.titulos} /></div>}
     </>
   );

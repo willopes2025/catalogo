@@ -60,14 +60,18 @@ function Regras() {
   const q = useQuery({ queryKey: ['regras'], queryFn: () => api<Regras>('/configuracoes/regras-consignado') });
   const [t, setT] = useState<Record<string, string>>({});
   const [perdida, setPerdida] = useState(true);
+  // Faixas de comissão pelo valor vendido na maleta: [até R$, %]; a última linha sem "até" = sem teto.
+  const [faixas, setFaixas] = useState<{ ate: string; pct: string }[]>([]);
   useEffect(() => {
     if (!q.data) return;
+    setFaixas(((q.data.faixasComissao as unknown as { ateCentavos: number | null; pb: number }[]) ?? []).map((f) => ({ ate: f.ateCentavos == null ? '' : centavosParaTexto(f.ateCentavos), pct: String(f.pb / 100).replace('.', ',') })));
     setT(Object.fromEntries(CAMPOS.map(([k]) => [k, PCT.includes(k) ? String((q.data![k] as number) / 100).replace('.', ',') : DIN.includes(k) ? centavosParaTexto(q.data![k] as number) : String(q.data![k])])));
     setPerdida(!!q.data.perdidaPeloCusto);
   }, [q.data]);
   const salvar = useMutation({
     mutationFn: () => {
       const corpo: Regras = { perdidaPeloCusto: perdida };
+      (corpo as Record<string, unknown>).faixasComissao = faixas.filter((f) => f.pct.trim()).map((f) => ({ ateCentavos: f.ate.trim() ? paraCentavos(f.ate) : null, pb: Math.round(Number(f.pct.replace(',', '.')) * 100) }));
       for (const [k] of CAMPOS) corpo[k] = PCT.includes(k) ? Math.round(Number(t[k].replace(',', '.')) * 100) : DIN.includes(k) ? paraCentavos(t[k]) : Number(t[k]);
       return api('/configuracoes/regras-consignado', { metodo: 'PUT', corpo });
     },
@@ -92,7 +96,30 @@ function Regras() {
           <Campo key={k} rotulo={r} ajuda={a}><input value={t[k] ?? ''} onChange={(e) => setT({ ...t, [k]: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>
         ))}
         <div className="campo"><label>Peça perdida ou quebrada</label><select value={perdida ? 'custo' : 'preco'} onChange={(e) => setPerdida(e.target.value === 'custo')} disabled={!editavel}><option value="custo">Cobrada pelo custo</option><option value="preco">Cobrada pelo preço de venda</option></select></div>
-        <p className="muted l4">A comissão pode ser trocada por nível (Rede › Níveis e metas) ou por pessoa, no cadastro dela (ex.: representantes do Jueri com 10%). A do cadastro vale primeiro, depois a do nível, depois esta.</p>
+        <p className="muted l4">A comissão pode ser trocada por nível (Rede › Níveis e metas) ou por pessoa, no cadastro dela (ex.: representantes do Jueri com 10%). A do cadastro vale primeiro, depois as faixas abaixo, depois a do nível, depois esta.</p>
+      </div>
+      <div className="cartao" style={{ marginTop: 14 }}>
+        <div className="secao">Comissão por faixa de valor vendido</div>
+        <p className="muted">Com faixas, o sistema escolhe a comissão sozinho no acerto, pelo total vendido na maleta (somando acertos parciais), à vista ou a prazo. Quem tem comissão própria no cadastro (exceção, ex.: 40% fixo) não usa as faixas. Sem faixas, vale a comissão fixa acima.</p>
+        <table className="tabela" style={{ maxWidth: 520 }}>
+          <thead><tr><th>Vendido até (R$)</th><th>Comissão (%)</th><th /></tr></thead>
+          <tbody>
+            {faixas.map((f, i) => (
+              <tr key={i}>
+                <td>{i > 0 && <span className="muted" style={{ fontSize: 12 }}>acima de R$ {faixas[i - 1].ate || '…'} · </span>}<input value={f.ate} placeholder="sem teto" inputMode="decimal" disabled={!editavel} onChange={(e) => setFaixas(faixas.map((x, j) => (j === i ? { ...x, ate: e.target.value } : x)))} style={{ width: 120 }} /></td>
+                <td><input value={f.pct} inputMode="decimal" disabled={!editavel} onChange={(e) => setFaixas(faixas.map((x, j) => (j === i ? { ...x, pct: e.target.value } : x)))} style={{ width: 80 }} /></td>
+                <td>{editavel && <button className="botao claro pequeno" onClick={() => setFaixas(faixas.filter((_, j) => j !== i))}>Tirar</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {editavel && (
+          <div className="flex" style={{ gap: 8, marginTop: 8 }}>
+            <button className="botao claro pequeno" onClick={() => setFaixas([...faixas, { ate: '', pct: '' }])}>+ Faixa</button>
+            {!faixas.length && <button className="botao claro pequeno" onClick={() => setFaixas([{ ate: '100,00', pct: '10' }, { ate: '500,00', pct: '20' }, { ate: '1.000,00', pct: '30' }, { ate: '', pct: '40' }])}>Começar com um exemplo</button>}
+          </div>
+        )}
+        <p className="muted" style={{ fontSize: 12 }}>Clique em "Salvar regras" (no alto) para gravar as faixas.</p>
       </div>
       <RegrasVenda />
     </>

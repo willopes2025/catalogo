@@ -1,0 +1,1 @@
+ALTER TABLE "pessoas" ADD COLUMN "links" jsonb DEFAULT '[]'::jsonb NOT NULL;

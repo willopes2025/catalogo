@@ -198,6 +198,20 @@ export class PessoasController {
     });
   }
 
+  /** Pastas e arquivos fora do sistema (Google Drive etc.) ligados ao cadastro. */
+  @Post(':id/links')
+  async salvarLinks(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const [atual] = await this.db.select().from(pessoas).where(eq(pessoas.id, id));
+    if (!atual) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, atual.tipo, 'editar');
+    const d = validar(z.object({ links: z.array(z.object({ titulo: z.string().trim().min(1, 'Dê um nome ao link').max(120), url: z.string().trim().url('Link inválido').max(1000).refine((x) => /^https:\/\//i.test(x), 'Use um link https'), criadoEm: z.string().max(40).optional(), criadoPor: z.string().max(120).nullable().optional() })).max(50) }), body);
+    const antes = new Set(atual.links.map((l) => l.url));
+    const links = d.links.map((l) => (antes.has(l.url) ? l : { ...l, criadoEm: new Date().toISOString(), criadoPor: u.nome }));
+    const [r] = await this.db.update(pessoas).set({ links, atualizadoEm: new Date() }).where(eq(pessoas.id, id)).returning({ links: pessoas.links });
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'links', entidade: 'pessoa', entidadeId: id, dados: { links: links.map((l) => l.titulo) } });
+    return r;
+  }
+
   @Patch(':id')
   async atualizar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const [atual] = await this.db.select().from(pessoas).where(eq(pessoas.id, id));

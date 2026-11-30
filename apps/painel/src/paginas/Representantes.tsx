@@ -9,6 +9,7 @@ import { Abas, Campo, Carregando, Erro, StatusMaleta, StatusPessoa, Topo } from 
 import { useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { DocumentosPessoa } from '../componentes/DocumentosPessoa';
+import { LinksPessoa } from '../componentes/LinksPessoa';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
 
 interface Linha {
@@ -31,7 +32,7 @@ export function Representantes() {
 
   return (
     <>
-      <Topo eb="Rede" titulo="Representantes" sub={q.data ? `${q.data.total} cadastros` : undefined} acoes={<><Link className="botao claro" to="/rede/niveis">Níveis e metas</Link>{pode('rede', 'criar') && <Link className="botao" to="/rede/nova">Nova representante</Link>}</>} />
+      <Topo eb="Rede" titulo="Representantes" sub={q.data ? `${q.data.total} cadastros` : undefined} acoes={<><a className="botao claro" href={`https://wa.me/?text=${encodeURIComponent(`Instale o app da Aritana no seu celular (maleta, vendas, catálogo e comissão): ${window.location.origin}/app`)}`} target="_blank" rel="noreferrer" title={`${window.location.origin}/app`}>Mandar link do app</a><Link className="botao claro" to="/rede/niveis">Níveis e metas</Link>{pode('rede', 'criar') && <Link className="botao" to="/rede/nova">Nova representante</Link>}</>} />
       <form
         className="busca"
         onSubmit={(e) => {
@@ -271,7 +272,12 @@ export function FichaRepresentante() {
           ) : <p className="muted">Nenhuma maleta ainda.</p>
         )}
         {aba === 'documentos' && !nova && busca.get('contrato') === 'novo' && <div className="aviso ok" style={{ marginBottom: 10 }}>Contrato gerado. Clique em <b>Enviar pelo WhatsApp</b> para a consultora assinar pelo celular. Ele vale para todas as próximas maletas.</div>}
-        {aba === 'documentos' && !nova && <DocumentosPessoa pessoa={f} />}
+        {aba === 'documentos' && !nova && (
+          <>
+            <LinksPessoa pessoaId={f.id} links={f.links ?? []} editavel={pode('rede', 'editar')} />
+            <DocumentosPessoa pessoa={f} />
+          </>
+        )}
         {aba === 'financeiro' && (
           f.titulos?.length ? (
             <table className="tabela">

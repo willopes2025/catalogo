@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   REGRAS_PADRAO,
+  comissaoPorFaixa,
   calcularAcerto,
   ErroAcerto,
   gerarParcelas,
@@ -147,5 +148,18 @@ describe('padrão Jueri (sem bloqueio, sem encargos)', () => {
     const r = calcularAcerto({ itens, forma: 'prazo', dataLimite: '2026-12-10', dataAcerto: '2027-01-30', creditoDisponivel: 0, parcial: false, regras: REGRAS_PADRAO });
     expect(r.comissao).toBe(3000);
     expect(r.multa + r.juros).toBe(0);
+  });
+});
+
+describe('comissão por faixas', () => {
+  const faixas = [{ ateCentavos: 10_000, pb: 1000 }, { ateCentavos: 50_000, pb: 3000 }, { ateCentavos: null, pb: 4000 }];
+  it('escolhe a faixa pelo vendido (com parciais anteriores)', () => {
+    expect(comissaoPorFaixa(faixas, 10_000)).toBe(1000);
+    expect(comissaoPorFaixa(faixas, 10_001)).toBe(3000);
+    expect(comissaoPorFaixa(faixas, 900_000)).toBe(4000);
+    const itens = [{ produtoId: 'a', preco: 20_000, custo: 5_000, emMaleta: 2, vendida: 2, devolvida: 0, perdida: 0 }];
+    const base = { forma: 'avista' as const, dataLimite: '2026-12-10', dataAcerto: '2026-12-10', creditoDisponivel: 0, parcial: false };
+    expect(calcularAcerto({ ...base, itens, regras: { ...REGRAS_PADRAO, faixasComissao: faixas } }).comissaoPb).toBe(3000);
+    expect(calcularAcerto({ ...base, itens, vendidoAnterior: 20_000, regras: { ...REGRAS_PADRAO, faixasComissao: faixas } }).comissaoPb).toBe(4000);
   });
 });

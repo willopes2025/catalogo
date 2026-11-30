@@ -1,12 +1,12 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
-import { somarDias } from '@aritana/regras';
+import { and, desc, eq } from 'drizzle-orm';
+import { aplicarPercentual, formatarReais, somarDias } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
 import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
-import { empresas, locaisEstoque, maletaItens, maletas, ordensServico, produtos, titulos, vendaItens, vendas } from '../db/schema';
+import { acertos, creditos, empresas, locaisEstoque, maletaItens, maletas, ordensServico, produtos, titulos, vendaItens, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
@@ -132,8 +132,35 @@ export class GarantiaService {
     return os;
   }
 
-  /** Decisão sobre a peça: troca, conserto, devolução ao fornecedor ou recusa. */
-  async decidir(id: string, d: { decisao: 'troca' | 'conserto' | 'devolucao_fornecedor' | 'recusada'; motivo?: string | null; codigoTroca?: string | null; localId?: string | null; receberPeca: boolean }, usuarioId: string) {
+  /**
+   * Quanto a representante pagou pela peça (preço de etiqueta menos a comissão dela): é o crédito da garantia
+   * quando não há peça para trocar, e a base da diferença quando a troca é por uma peça mais cara.
+   * Comissão: a do acerto da maleta de onde a peça saiu; sem acerto, a regra atual dela.
+   */
+  async valorPagoPelaRepresentante(id: string, tx?: Tx, precoOutro?: number) {
+    const db = tx ?? this.db;
+    const [os] = await db.select().from(ordensServico).where(eq(ordensServico.id, id));
+    if (!os) throw new NotFoundException('Ordem não encontrada.');
+    let preco = precoOutro ?? 0;
+    if (precoOutro == null && os.produtoId) {
+      const [item] = os.maletaId ? await db.select({ preco: maletaItens.preco }).from(maletaItens).where(and(eq(maletaItens.maletaId, os.maletaId), eq(maletaItens.produtoId, os.produtoId))).limit(1) : [];
+      const [p] = await db.select({ preco: produtos.preco }).from(produtos).where(eq(produtos.id, os.produtoId));
+      preco = item?.preco ?? p?.preco ?? 0;
+    }
+    let comissaoPb = 0;
+    let deOnde = 'sem representante';
+    if (os.representanteId) {
+      const [a] = os.maletaId ? await db.select({ resultado: acertos.resultado }).from(acertos).where(eq(acertos.maletaId, os.maletaId)).orderBy(desc(acertos.criadoEm)).limit(1) : [];
+      const pbAcerto = (a?.resultado as { comissaoPb?: number } | undefined)?.comissaoPb;
+      if (pbAcerto != null) { comissaoPb = pbAcerto; deOnde = 'comissão do acerto da maleta'; }
+      else { comissaoPb = (await this.config.regrasDaRepresentante(os.representanteId, tx)).comissaoAvistaPb; deOnde = 'comissão atual da representante'; }
+    }
+    const valor = preco - aplicarPercentual(preco, comissaoPb);
+    return { preco, comissaoPb, valor, explicacao: `${formatarReais(preco)} de etiqueta − ${comissaoPb / 100}% (${deOnde}) = ${formatarReais(valor)}` };
+  }
+
+  /** Decisão sobre a peça: troca, crédito, conserto, devolução ao fornecedor ou recusa. */
+  async decidir(id: string, d: { decisao: 'troca' | 'credito' | 'conserto' | 'devolucao_fornecedor' | 'recusada'; motivo?: string | null; codigoTroca?: string | null; localId?: string | null; receberPeca: boolean; valorCredito?: number | null; diferenca?: number | null }, usuarioId: string) {
     return this.db.transaction(async (tx) => {
       const [os] = await tx.select().from(ordensServico).where(eq(ordensServico.id, id)).for('update');
       if (!os) throw new NotFoundException('Ordem não encontrada.');
@@ -143,7 +170,7 @@ export class GarantiaService {
       let produtoTrocaId: string | null = null;
 
       // A peça com defeito fica com a matriz (troca ou devolução ao fornecedor).
-      if (d.receberPeca && os.produtoId && (d.decisao === 'troca' || d.decisao === 'devolucao_fornecedor')) {
+      if (d.receberPeca && os.produtoId && (d.decisao === 'troca' || d.decisao === 'devolucao_fornecedor' || d.decisao === 'credito')) {
         const avarias = await this.localAvarias(tx);
         await this.estoque.mover(tx, { produtoId: os.produtoId, destinoId: avarias.id, quantidade: 1, tipo: 'garantia', ...ref, motivo: `${ref.motivo}: peça com defeito recebida` });
       }
@@ -153,14 +180,39 @@ export class GarantiaService {
         if (!p) throw new NotFoundException(`Código ${d.codigoTroca} não cadastrado.`);
         await this.estoque.mover(tx, { produtoId: p.id, origemId: d.localId, quantidade: 1, tipo: 'garantia', ...ref, motivo: `${ref.motivo}: peça entregue na troca` });
         produtoTrocaId = p.id;
+        // Peça nova mais cara: a diferença (já sem a comissão, para a representante) vira conta a receber.
+        if (d.diferenca && d.diferenca > 0) {
+          const [matriz] = await tx.select().from(empresas).where(eq(empresas.tipo, 'matriz')).limit(1);
+          await tx.insert(titulos).values({
+            empresaId: matriz.id,
+            tipo: 'receber',
+            pessoaId: os.representanteId ?? os.clienteId,
+            descricao: `Diferença da troca em garantia · OS nº ${os.numero}`,
+            categoria: 'Garantia',
+            ...(await this.plano.daChave('consertos')),
+            valor: d.diferenca,
+            vencimento: hoje(),
+            status: 'aberto',
+            origemTipo: 'ordem_servico',
+            origemId: os.id,
+          });
+        }
+      }
+      let motivo = d.motivo ?? null;
+      if (d.decisao === 'credito') {
+        // Sem peça para trocar: a representante recebe crédito do que pagou pela peça, que abate no próximo acerto.
+        if (!os.representanteId) throw new BadRequestException('Crédito de garantia é para representante. Para cliente da loja, use troca ou devolução.');
+        if (!d.valorCredito || d.valorCredito <= 0) throw new BadRequestException('Informe o valor do crédito.');
+        await tx.insert(creditos).values({ pessoaId: os.representanteId, valor: d.valorCredito, descricao: `Garantia · OS nº ${os.numero}`, origemTipo: 'ordem_servico', origemId: os.id, usuarioId });
+        motivo = [`Crédito de ${formatarReais(d.valorCredito)} para abater no acerto`, d.motivo].filter(Boolean).join(' · ');
       }
       const status = d.decisao === 'conserto' ? (os.prestadorId ? 'na_assistencia' : 'aberta') : 'concluida';
       const [r] = await tx
         .update(ordensServico)
-        .set({ decisao: d.decisao, motivoDecisao: d.motivo ?? null, produtoTrocaId, status, concluidaEm: status === 'concluida' ? new Date() : null })
+        .set({ decisao: d.decisao, motivoDecisao: motivo, produtoTrocaId, status, concluidaEm: status === 'concluida' ? new Date() : null })
         .where(eq(ordensServico.id, id))
         .returning();
-      await this.auditoria.registrar({ usuarioId, acao: 'decidir', entidade: 'ordem_servico', entidadeId: id, dados: { decisao: d.decisao } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'decidir', entidade: 'ordem_servico', entidadeId: id, dados: { decisao: d.decisao, valorCredito: d.valorCredito ?? null, diferenca: d.diferenca ?? null } }, tx);
       return r;
     });
   }

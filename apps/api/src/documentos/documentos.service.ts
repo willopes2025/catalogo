@@ -71,7 +71,9 @@ export class DocumentosService {
       data: dataBR(hoje),
       data_extenso: `${hoje.getUTCDate()} de ${MESES[hoje.getUTCMonth()]} de ${hoje.getUTCFullYear()}`,
       prazo_acerto: String(regras.prazoAcertoDias),
-      comissao: regras.comissaoAvistaPb === regras.comissaoPrazoPb
+      comissao: regras.faixasComissao?.length
+        ? `conforme o total vendido na maleta: ${[...regras.faixasComissao].sort((a, b) => (a.ateCentavos ?? Infinity) - (b.ateCentavos ?? Infinity)).map((f, i, l) => (f.ateCentavos == null ? `${pctTexto(f.pb)} acima de ${formatarReais(l[i - 1]?.ateCentavos ?? 0)}` : `${pctTexto(f.pb)} até ${formatarReais(f.ateCentavos)}`)).join('; ')}`
+        : regras.comissaoAvistaPb === regras.comissaoPrazoPb
         ? `${pctTexto(regras.comissaoAvistaPb)} sobre o valor vendido`
         : `${pctTexto(regras.comissaoAvistaPb)} sobre o valor vendido quando o acerto for pago à vista, e de ${pctTexto(regras.comissaoPrazoPb)} quando for pago a prazo`,
       comissao_avista: pctTexto(regras.comissaoAvistaPb),

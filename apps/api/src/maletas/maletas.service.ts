@@ -419,6 +419,7 @@ export class MaletasService {
       creditoDisponivel: d.usarCredito ? Math.max(0, sit.saldoCredito) : 0,
       parcial: d.parcial,
       regras,
+      vendidoAnterior: doBanco.reduce((a, b) => a + b.preco * b.vendida, 0),
     });
     if (d.parcelas > regras.parcelasMaximas) throw new BadRequestException(`Máximo de ${regras.parcelasMaximas} parcelas.`);
     if (d.forma === 'avista' && d.parcelas > 1) throw new BadRequestException('Pagamento à vista não pode ser parcelado.');

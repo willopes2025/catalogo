@@ -1,4 +1,4 @@
-import type { RegrasConsignado } from './configuracao';
+import { comissaoPorFaixa, type RegrasConsignado } from './configuracao';
 import { aplicarPercentual, somar, type Centavos } from './dinheiro';
 import { diasEntre, type DataISO } from './datas';
 
@@ -26,6 +26,8 @@ export interface EntradaAcerto {
   /** Acerto parcial: aceita peças que continuam na maleta. */
   parcial: boolean;
   regras: RegrasConsignado;
+  /** Já vendido nesta maleta em acertos parciais anteriores (conta para a faixa de comissão). */
+  vendidoAnterior?: Centavos;
 }
 
 export interface ResultadoAcerto {
@@ -73,7 +75,12 @@ export function calcularAcerto(e: EntradaAcerto): ResultadoAcerto {
 
   const totalVendido = somar(e.itens.map((i) => i.preco * i.vendida));
   const valorMaleta = somar(e.itens.map((i) => i.preco * i.emMaleta));
-  const comissaoPb = e.forma === 'avista' ? regras.comissaoAvistaPb : regras.comissaoPrazoPb;
+  // Com faixas configuradas, o percentual sai do total vendido na maleta (este acerto + parciais anteriores).
+  const comissaoPb = regras.faixasComissao?.length
+    ? comissaoPorFaixa(regras.faixasComissao, (e.vendidoAnterior ?? 0) + totalVendido)
+    : e.forma === 'avista'
+      ? regras.comissaoAvistaPb
+      : regras.comissaoPrazoPb;
   const comissao = aplicarPercentual(totalVendido, comissaoPb);
   const liquidoVendas = totalVendido - comissao;
   const perdidas = somar(e.itens.map((i) => (regras.perdidaPeloCusto ? i.custo : i.preco) * i.perdida));

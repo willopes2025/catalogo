@@ -22,6 +22,7 @@ export const regrasSchema = z.object({
   metaMinimaVendidaPb: pb,
   maletasSimultaneas: z.number().int().min(1).max(10),
   parcelasMaximas: z.number().int().min(1).max(12),
+  faixasComissao: z.array(z.object({ ateCentavos: z.number().int().min(0).nullable(), pb })).max(10).default([]),
 });
 
 @Controller('configuracoes')

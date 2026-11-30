@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { InstalarApp } from '../paginas/InstalarApp';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { data, reais } from '../formato';
@@ -39,6 +40,7 @@ export function Portal() {
       <Routes>
         <Route path="entrar" element={<Entrar />} />
         <Route path="entrar/:token" element={<EntrarPorLink />} />
+        <Route path="app" element={<InstalarApp dentroDoPortal />} />
         <Route path="*" element={sessaoPortal() ? <Area /> : <Navigate to="/portal/entrar" replace />} />
       </Routes>
     </div>

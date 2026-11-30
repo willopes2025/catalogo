@@ -5250,6 +5250,17 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   const os = (await ok('GET', '/garantia/ordens?status=abertas')).find((o) => o.numero === garantia.numero);
   assert.equal(os.origem, 'portal');
   assert.equal(os.fotos.length, 1);
+  // Sem peça para trocar: crédito do que ela pagou (etiqueta − comissão), que abate no próximo acerto.
+  const val = await ok('GET', `/garantia/ordens/${os.id}/valores`);
+  assert.ok(val.credito.valor >= 0 && /etiqueta/.test(val.credito.explicacao), 'peça sem cadastro: sugere 0 e a equipe digita');
+  val.credito.valor = 3000;
+  const repOs = (await ok('GET', `/garantia/ordens/${os.id}`)).representanteId;
+  const antes = (await ok('GET', `/maletas/situacao/${repOs}`)).saldoCredito;
+  await ok('POST', `/garantia/ordens/${os.id}/decisao`, { decisao: 'credito', valorCredito: val.credito.valor, receberPeca: false });
+  assert.equal((await ok('GET', `/maletas/situacao/${repOs}`)).saldoCredito, antes + val.credito.valor);
+  const fim = await ok('GET', `/garantia/ordens/${os.id}`);
+  assert.deepEqual([fim.decisao, fim.status], ['credito', 'concluida']);
+  assert.match(fim.motivoDecisao, /Crédito de/);
 });
 
 test('número: horário da equipe e especialistas; pedidos por período; boleto da pré-baixa; churn, renovações e pedidos ativos', async () => {
@@ -5511,4 +5522,15 @@ test('card: levar para outro funil (com etapa) fica no histórico', async () => 
   assert.deepEqual([d.funilId, d.etapaId], [cli.id, etapa.id]);
   assert.ok(d.eventos.some((e) => e.tipo === 'etapa' && e.texto.startsWith(`Mudou do funil "${rec.nome}" para "${cli.nome}"`)));
   await ok('DELETE', `/crm/leads/${card.id}`);
+});
+
+test('cadastro: links de documentos (Google Drive) com quem adicionou', async () => {
+  const pessoa = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Cliente Links Drive' });
+  ctx.rep = { ...ctx.rep, id: pessoa.id };
+  const r = await ok('POST', `/pessoas/${ctx.rep.id}/links`, { links: [{ titulo: 'Pasta no Drive', url: 'https://drive.google.com/drive/folders/abc123' }] });
+  assert.equal(r.links[0].titulo, 'Pasta no Drive');
+  assert.ok(r.links[0].criadoEm && r.links[0].criadoPor);
+  assert.equal((await chamar('POST', `/pessoas/${ctx.rep.id}/links`, { links: [{ titulo: 'x', url: 'javascript:alert(1)' }] })).status, 400);
+  assert.equal((await ok('GET', `/pessoas/${ctx.rep.id}`)).links.length, 1);
+  await ok('POST', `/pessoas/${ctx.rep.id}/links`, { links: [] });
 });

@@ -111,8 +111,20 @@ export class GarantiaController {
   @Post('ordens/:id/decisao')
   @Permissao('garantia', 'editar')
   decidir(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ decisao: z.enum(['troca', 'conserto', 'devolucao_fornecedor', 'recusada']), motivo: z.string().max(500).nullable().optional(), codigoTroca: z.string().max(40).nullable().optional(), localId: z.string().uuid().nullable().optional(), receberPeca: z.boolean().default(true) }), body);
+    const d = validar(z.object({ decisao: z.enum(['troca', 'credito', 'conserto', 'devolucao_fornecedor', 'recusada']), motivo: z.string().max(500).nullable().optional(), codigoTroca: z.string().max(40).nullable().optional(), localId: z.string().uuid().nullable().optional(), receberPeca: z.boolean().default(true), valorCredito: centavos.nullable().optional(), diferenca: centavos.nullable().optional() }), body);
     return this.svc.decidir(id, d, u.id);
+  }
+
+  /** Sugestão do crédito (preço − comissão) e, com ?codigo=, da diferença para trocar por outra peça. */
+  @Get('ordens/:id/valores')
+  @Permissao('garantia', 'ver')
+  async valores(@Param('id', ParseUUIDPipe) id: string, @Query('codigo') codigo?: string) {
+    const credito = await this.svc.valorPagoPelaRepresentante(id);
+    if (!codigo) return { credito };
+    const [p] = await this.db.select({ preco: produtos.preco, descricao: produtos.descricao }).from(produtos).where(eq(produtos.codigoBarras, codigo.trim()));
+    if (!p) return { credito, troca: null };
+    const nova = await this.svc.valorPagoPelaRepresentante(id, undefined, p.preco);
+    return { credito, troca: { descricao: p.descricao, preco: p.preco, valorPago: nova.valor, diferenca: Math.max(0, nova.valor - credito.valor) } };
   }
 
   @Post('ordens/:id/concluir')

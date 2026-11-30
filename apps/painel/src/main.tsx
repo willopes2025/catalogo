@@ -55,6 +55,7 @@ import { Pontos } from './paginas/Pontos';
 import { Formularios } from './paginas/Formularios';
 import { FormularioPublico } from './paginas/FormularioPublico';
 import { PedidoAvulso } from './paginas/PedidoAvulso';
+import { InstalarApp } from './paginas/InstalarApp';
 import { Marketing } from './paginas/Marketing';
 import { Cadastro } from './paginas/Cadastro';
 import { Cobranca } from './paginas/cobranca/Cobranca';
@@ -93,6 +94,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
           <Route path="/i/:codigo" element={<LinkIndicacao />} />
           <Route path="/f/:slug" element={<FormularioPublico />} />
           <Route path="/pedido-pecas" element={<PedidoAvulso />} />
+          <Route path="/app" element={<InstalarApp />} />
           <Route path="/imprimir/maleta/:id" element={<Protegido><ImprimirMaleta /></Protegido>} />
           <Route path="/imprimir/documento/:id" element={<Protegido><ImprimirDocumento /></Protegido>} />
           <Route path="/imprimir/venda/:id" element={<Protegido><ImprimirVenda /></Protegido>} />

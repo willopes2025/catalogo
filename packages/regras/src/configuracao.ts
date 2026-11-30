@@ -35,6 +35,24 @@ export interface RegrasConsignado {
   maletasSimultaneas: number;
   /** Número máximo de parcelas no acerto. */
   parcelasMaximas: number;
+  /**
+   * Comissão por faixa do valor vendido na maleta (vale à vista e a prazo). Vazio = usa a comissão fixa acima (ou a do nível).
+   * Cada faixa vale até `ateCentavos` (inclusive); a última pode ter `ateCentavos: null` (sem teto).
+   * A comissão própria no cadastro da representante (exceção) sempre vence as faixas.
+   */
+  faixasComissao?: FaixaComissao[];
+}
+
+export interface FaixaComissao {
+  ateCentavos: Centavos | null;
+  pb: PontosBase;
+}
+
+/** Percentual da faixa em que o valor vendido cai (faixas em ordem crescente; acima da última, vale a última). */
+export function comissaoPorFaixa(faixas: FaixaComissao[], vendido: Centavos): PontosBase {
+  const ordenadas = [...faixas].sort((a, b) => (a.ateCentavos ?? Infinity) - (b.ateCentavos ?? Infinity));
+  for (const f of ordenadas) if (f.ateCentavos == null || vendido <= f.ateCentavos) return f.pb;
+  return ordenadas[ordenadas.length - 1].pb;
 }
 
 export const REGRAS_PADRAO: RegrasConsignado = {
@@ -52,4 +70,5 @@ export const REGRAS_PADRAO: RegrasConsignado = {
   metaMinimaVendidaPb: 3000,
   maletasSimultaneas: 1,
   parcelasMaximas: 3,
+  faixasComissao: [],
 };

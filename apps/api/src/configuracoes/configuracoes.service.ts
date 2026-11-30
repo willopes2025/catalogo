@@ -17,7 +17,7 @@ export class ConfiguracoesService {
 
   /**
    * Regras com a comissão que vale para esta representante:
-   * a comissão própria dela (cadastro) > a do nível > a padrão.
+   * a comissão própria dela (cadastro, a exceção) > as faixas por valor vendido > a do nível > a padrão.
    */
   async regrasDaRepresentante(representanteId: string, tx?: Tx): Promise<RegrasConsignado> {
     const base = await this.regras(tx);
@@ -26,7 +26,7 @@ export class ConfiguracoesService {
       .from(pessoas)
       .leftJoin(niveis, eq(niveis.id, pessoas.nivelId))
       .where(eq(pessoas.id, representanteId));
-    if (n?.propria != null) return { ...base, comissaoAvistaPb: n.propria, comissaoPrazoPb: n.propria };
+    if (n?.propria != null) return { ...base, comissaoAvistaPb: n.propria, comissaoPrazoPb: n.propria, faixasComissao: [] };
     return { ...base, comissaoAvistaPb: n?.a ?? base.comissaoAvistaPb, comissaoPrazoPb: n?.p ?? base.comissaoPrazoPb };
   }
 

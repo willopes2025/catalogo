@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, lerSessao, pode } from '../api';
-import { data, dataHora, paraCentavos, reais, telefone } from '../formato';
+import { centavosParaTexto, data, dataHora, paraCentavos, reais, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
 
 const STATUS: Record<string, [string, string]> = {
@@ -10,7 +10,7 @@ const STATUS: Record<string, [string, string]> = {
   concluida: ['ok', 'Concluída'],
   cancelada: ['neutra', 'Cancelada'],
 };
-const DECISAO: Record<string, string> = { troca: 'Troca', conserto: 'Conserto', devolucao_fornecedor: 'Devolvida ao fornecedor', recusada: 'Recusada' };
+const DECISAO: Record<string, string> = { troca: 'Troca', credito: 'Crédito para a representante', conserto: 'Conserto', devolucao_fornecedor: 'Devolvida ao fornecedor', recusada: 'Recusada' };
 
 export function Garantia() {
   const [aba, setAba] = useState<'abertas' | 'todas' | 'nova' | 'servicos'>('abertas');
@@ -140,11 +140,19 @@ function DetalheOS({ id, voltar }: { id: string; voltar: () => void }) {
   const q = useQuery({ queryKey: ['os-detalhe', id], queryFn: () => api<any>(`/garantia/ordens/${id}`) });
   const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
   const assist = useQuery({ queryKey: ['assistencias'], queryFn: () => api<any>('/pessoas?tipo=assistencia').then((r) => r.itens as any[]) });
-  const [dec, setDec] = useState({ decisao: 'troca', motivo: '', codigoTroca: '', localId: '', receberPeca: true });
+  const [dec, setDec] = useState({ decisao: 'troca', motivo: '', codigoTroca: '', localId: '', receberPeca: true, valorCredito: '', diferenca: '' });
+  // Sugestões: crédito = o que a representante pagou (etiqueta − comissão); na troca, a diferença da peça nova.
+  const codigoTroca = dec.decisao === 'troca' ? dec.codigoTroca.trim() : '';
+  const valores = useQuery({ queryKey: ['os-valores', id, codigoTroca], queryFn: () => api<{ credito: { valor: number; explicacao: string }; troca?: { descricao: string; preco: number; valorPago: number; diferenca: number } | null }>(`/garantia/ordens/${id}/valores${codigoTroca ? `?codigo=${encodeURIComponent(codigoTroca)}` : ''}`) });
+  useEffect(() => {
+    if (!valores.data) return;
+    if (dec.decisao === 'credito' && !dec.valorCredito) setDec((d) => ({ ...d, valorCredito: centavosParaTexto(valores.data!.credito.valor) }));
+    if (dec.decisao === 'troca' && valores.data.troca) setDec((d) => ({ ...d, diferenca: centavosParaTexto(valores.data!.troca!.diferenca) }));
+  }, [valores.data, dec.decisao]); // eslint-disable-line react-hooks/exhaustive-deps
   const [envio, setEnvio] = useState({ prestadorId: '', previsao: '' });
   const [pago, setPago] = useState({ valor: '', forma: 'pix' });
   const pronto = () => { qc.invalidateQueries({ queryKey: ['os'] }); qc.invalidateQueries({ queryKey: ['os-detalhe', id] }); };
-  const decidir = useMutation({ mutationFn: () => api(`/garantia/ordens/${id}/decisao`, { corpo: { ...dec, motivo: dec.motivo || null, codigoTroca: dec.codigoTroca || null, localId: dec.localId || null } }), onSuccess: pronto });
+  const decidir = useMutation({ mutationFn: () => api(`/garantia/ordens/${id}/decisao`, { corpo: { decisao: dec.decisao, receberPeca: dec.receberPeca, motivo: dec.motivo || null, codigoTroca: dec.codigoTroca || null, localId: dec.localId || null, valorCredito: dec.decisao === 'credito' && dec.valorCredito ? paraCentavos(dec.valorCredito) : null, diferenca: dec.decisao === 'troca' && dec.diferenca ? paraCentavos(dec.diferenca) : null } }), onSuccess: pronto });
   const enviar = useMutation({ mutationFn: () => api(`/garantia/ordens/${id}/assistencia`, { corpo: { prestadorId: envio.prestadorId, previsao: envio.previsao || null } }), onSuccess: pronto });
   const concluir = useMutation({ mutationFn: () => api(`/garantia/ordens/${id}/concluir`, { corpo: { valorPago: pago.valor ? paraCentavos(pago.valor) : q.data.valor, formaPagamento: pago.forma } }), onSuccess: pronto });
   const cancelar = useMutation({ mutationFn: (motivo: string) => api(`/garantia/ordens/${id}/cancelar`, { corpo: { motivo } }), onSuccess: pronto });
@@ -195,6 +203,7 @@ function DetalheOS({ id, voltar }: { id: string; voltar: () => void }) {
               <Campo rotulo="Decisão">
                 <select value={dec.decisao} onChange={(e) => setDec({ ...dec, decisao: e.target.value })}>
                   <option value="troca">Trocar por peça nova</option>
+                  {o.representanteId && <option value="credito">Gerar crédito (não tem a peça para trocar)</option>}
                   <option value="conserto">Consertar</option>
                   <option value="devolucao_fornecedor">Devolver ao fornecedor</option>
                   <option value="recusada">Recusar (mau uso, fora do prazo)</option>
@@ -204,10 +213,24 @@ function DetalheOS({ id, voltar }: { id: string; voltar: () => void }) {
                 <>
                   <Campo rotulo="Código da peça nova"><input value={dec.codigoTroca} onChange={(e) => setDec({ ...dec, codigoTroca: e.target.value })} placeholder="Bipe a etiqueta" /></Campo>
                   <Campo rotulo="Sai de onde"><select value={dec.localId} onChange={(e) => setDec({ ...dec, localId: e.target.value })}><option value="">Escolha</option>{locais.data?.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
+                  {valores.data?.troca && (
+                    <Campo rotulo="Diferença a cobrar (R$)" ajuda={`Peça nova: ${valores.data.troca.descricao}, ${reais(valores.data.troca.preco)}. Se for mais cara, a diferença vira conta a receber de quem trouxe a peça.`}>
+                      <input value={dec.diferenca} inputMode="decimal" onChange={(e) => setDec({ ...dec, diferenca: e.target.value })} />
+                    </Campo>
+                  )}
+                  {codigoTroca && valores.data && valores.data.troca === null && <div className="muted l2">Código não encontrado.</div>}
+                </>
+              )}
+              {dec.decisao === 'credito' && (
+                <>
+                  <Campo rotulo="Valor do crédito (R$)" ajuda={valores.data?.credito.explicacao ?? 'O que a representante pagou pela peça, já sem a comissão.'}>
+                    <input value={dec.valorCredito} inputMode="decimal" onChange={(e) => setDec({ ...dec, valorCredito: e.target.value })} />
+                  </Campo>
+                  <div className="muted l2">O crédito fica no cadastro dela e abate no próximo acerto. Ela pode usar para dar outra peça à cliente.</div>
                 </>
               )}
               {(dec.decisao === 'recusada' || dec.decisao === 'devolucao_fornecedor') && <Campo rotulo="Motivo" className="l2"><input value={dec.motivo} onChange={(e) => setDec({ ...dec, motivo: e.target.value })} /></Campo>}
-              {(dec.decisao === 'troca' || dec.decisao === 'devolucao_fornecedor') && o.produtoId && (
+              {(dec.decisao === 'troca' || dec.decisao === 'devolucao_fornecedor' || dec.decisao === 'credito') && o.produtoId && (
                 <label className="check l2"><input type="checkbox" checked={dec.receberPeca} onChange={(e) => setDec({ ...dec, receberPeca: e.target.checked })} /> A peça com defeito ficou conosco (entra em "Avarias e garantia")</label>
               )}
               <div className="campo"><label>&nbsp;</label><button className="botao" disabled={decidir.isPending} onClick={() => decidir.mutate()}>Registrar decisão</button></div>

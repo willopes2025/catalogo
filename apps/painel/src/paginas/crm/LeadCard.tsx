@@ -106,6 +106,7 @@ export function LeadCard() {
         </div>
         <div className="flex" style={{ gap: 6 }}>
           <button className="botao" onClick={() => ligar(l.contato.telefone, l.id, l.contato.nome)}>📞 Ligar</button>
+          {pode('formularios', 'ver') && <PreencherFormulario leadId={l.id} />}
           {pode('crm', 'excluir') && <button className="botao perigo" onClick={() => window.confirm(`Apagar o card "${l.titulo}"? O contato e as conversas continuam.`) && apagar.mutate()}>Apagar</button>}
         </div>
       </div>
@@ -355,6 +356,30 @@ function ExtraSemCampo({ nome, valor, editar, gestor, mudar, tirar, fixar }: { n
         {gestor && <button className="botao claro pequeno" title="Cadastrar como campo (aparece em todos os cards)" onClick={fixar}>fixar</button>}
         {editar && <button className="botao claro pequeno" title="Apagar esta informação" onClick={() => window.confirm(`Apagar "${nome}" deste cadastro?`) && tirar()}>×</button>}
       </span>
+    </div>
+  );
+}
+
+/**
+ * Abre um formulário (ex.: o roteiro de entrevista) para a equipe preencher durante a conversa com a pessoa:
+ * o link leva o card (?l=), então as respostas caem no histórico deste card.
+ */
+function PreencherFormulario({ leadId }: { leadId: string }) {
+  const [aberto, setAberto] = useState(false);
+  const forms = useQuery({ queryKey: ['formularios-card'], queryFn: () => api<{ id: string; slug: string; titulo: string; ativo: boolean }[]>('/formularios'), enabled: aberto, staleTime: 60_000 });
+  const lista = (forms.data ?? []).filter((f) => f.ativo).sort((a, b) => Number(/entrevista/i.test(b.titulo)) - Number(/entrevista/i.test(a.titulo)));
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="botao claro" aria-expanded={aberto} onClick={() => setAberto(!aberto)} title="Preencher um formulário aqui (ex.: entrevista); as respostas vão para este card">📋 Entrevista / formulário</button>
+      {aberto && (
+        <div className="cartao" style={{ position: 'absolute', right: 0, top: '110%', zIndex: 20, minWidth: 280, display: 'grid', gap: 4, padding: 8 }}>
+          {forms.isLoading && <span className="muted">Carregando…</span>}
+          {lista.map((f) => (
+            <a key={f.id} className="botao claro pequeno" style={{ justifyContent: 'flex-start' }} href={`/f/${f.slug}?l=${leadId}&utm_source=equipe`} target="_blank" rel="noreferrer" onClick={() => setAberto(false)}>{f.titulo}</a>
+          ))}
+          {forms.data && !lista.length && <span className="muted">Nenhum formulário ativo. Crie em Formulários (há o modelo "Entrevista de candidata").</span>}
+        </div>
+      )}
     </div>
   );
 }

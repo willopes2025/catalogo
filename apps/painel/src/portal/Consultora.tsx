@@ -479,7 +479,7 @@ export function Garantia() {
       {q.data?.map((g) => (
         <div key={g.id} className="p-cartao p-col">
           <div className="p-linha"><b>Nº {g.numero}</b><span className="p-selo">{({ aberta: 'Aberta', na_assistencia: 'Na assistência', pronta: 'Pronta', concluida: 'Concluída', cancelada: 'Cancelada' } as Record<string, string>)[g.status] ?? g.status}</span></div>
-          <span className="p-suave">{g.produto ?? ''} · {data(g.criadoEm.slice(0, 10))}{g.decisao ? ` · ${g.decisao}` : ''}</span>
+          <span className="p-suave">{g.produto ?? ''} · {data(g.criadoEm.slice(0, 10))}{g.decisao ? ` · ${g.decisao === 'credito' ? 'crédito gerado' : g.decisao}` : ''}</span>
         </div>
       ))}
     </>
