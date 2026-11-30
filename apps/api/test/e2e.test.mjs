@@ -856,6 +856,21 @@ test('portal da representante: entra por CPF e código, vê só o que é dela', 
   await ok('POST', `/portal/admin/pedidos/${ped.id}/separado`, { todos: true, separado: false });
   assert.equal((await ok('GET', `/portal/admin/pedidos/${ped.id}/pecas?separadas=1`)).pecas.length, 0);
   await ok('POST', `/portal/admin/pedidos/${ped.id}`, { status: 'atendido', resposta: 'Vai na próxima maleta' });
+  // Link avulso (sem login): nome + CPF têm que bater com o cadastro; o pedido cai nas solicitações.
+  {
+    const salvoAv = token;
+    token = '';
+    const catAv = await ok('GET', '/portal/pedido-avulso/catalogo');
+    assert.ok(catAv.itens.length > 0 && !('custo' in catAv.itens[0]));
+    const errado = await chamar('POST', '/portal/pedido-avulso', { nome: 'Outra Pessoa', cpf: '390.533.447-05', itens: [{ produtoId: catAv.itens[0].id, quantidade: 1 }] });
+    assert.equal(errado.status, 400);
+    const certo = await ok('POST', '/portal/pedido-avulso', { nome: 'representante teste', cpf: '390.533.447-05', itens: [{ produtoId: catAv.itens[0].id, quantidade: 2 }] });
+    assert.equal(certo.pecas, 2);
+    token = salvoAv;
+    const av = (await ok('GET', '/portal/admin/pedidos')).find((p) => p.numero === certo.numero);
+    assert.ok(av && av.pessoaId === ctx.rep.id && /link avulso/.test(av.observacao));
+    await ok('POST', `/portal/admin/pedidos/${av.id}`, { status: 'recusado', resposta: 'teste' });
+  }
   const link = await ok('POST', `/portal/gerar-link/${ctx.rep.id}`);
   token = '';
   const s2 = await ok('POST', `/portal/link/${link.token}`);

@@ -132,6 +132,21 @@ export function Maletas() {
 }
 
 /** Peças que as representantes pediram pelo portal. */
+/** Link para a representante que ainda não usa o portal pedir peças (com nome e CPF). */
+function LinkAvulso() {
+  const [copiado, setCopiado] = useState(false);
+  const url = `${window.location.origin}/pedido-pecas`;
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(url); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { window.prompt('Copie o link:', url); }
+  };
+  return (
+    <span className="flex" style={{ gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+      <button className="botao claro pequeno" onClick={() => void copiar()} title={url}>{copiado ? 'Link copiado!' : 'Copiar link de pedido avulso'}</button>
+      <a className="botao claro pequeno" href={`https://wa.me/?text=${encodeURIComponent(`Oi! Para pedir as peças da sua próxima maleta, escolha aqui e informe seu nome e CPF: ${url}`)}`} target="_blank" rel="noreferrer">Mandar no WhatsApp</a>
+    </span>
+  );
+}
+
 function PedidosRepresentantes() {
   const qc = useQueryClient();
   const [status, setStatus] = useState('novo');
@@ -153,6 +168,7 @@ function PedidosRepresentantes() {
       <div className="busca">
         <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="novo">Aguardando</option><option value="atendido">Atendidos</option><option value="recusado">Recusados</option><option value="todos">Todos</option></select>
         <span className="muted" style={{ alignSelf: 'center' }}>A representante pede pelo portal; a resposta aparece para ela no celular.</span>
+        <LinkAvulso />
       </div>
       {(responder.error || atenderVenda.error) && <Erro erro={responder.error ?? atenderVenda.error} />}
       {atenderVenda.data && <div className="aviso ok">Atendido: {atenderVenda.data.como}.</div>}

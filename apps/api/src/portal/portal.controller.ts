@@ -25,6 +25,7 @@ import { acertos, catalogoEscolhas, categorias, crmContatos, crmFunis, crmLeads,
 const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
 const pedidosDeCodigo = new Limitador(5, 30 * 60_000, 'Muitos pedidos de código.');
 const tentativasPorIp = new Limitador(30, 15 * 60_000, 'Muitas tentativas.');
+const pedidosAvulsosPorIp = new Limitador(15, 60 * 60_000, 'Muitos pedidos deste aparelho. Tente de novo mais tarde ou fale com a Aritana.');
 
 /**
  * Portal da representante (abre no celular e pode ser instalado como app).
@@ -511,6 +512,81 @@ export class PortalController {
     const [ped] = await this.db.insert(pedidosPecas).values({ pessoaId: r.rep, itens, observacao: d.observacao ?? null }).returning();
     await this.auditoria.registrar({ acao: 'pedido_pecas', entidade: 'pessoa', entidadeId: r.rep, dados: { pedido: ped.numero, pecas: itens.length } });
     return ped;
+  }
+
+  // ───── Link avulso de pedido de peças (para quem ainda não usa o portal) ─────
+
+  /** Peças do estoque da matriz liberadas no catálogo, para o link avulso (sem login). */
+  @Publico()
+  @Get('pedido-avulso/catalogo')
+  async catalogoAvulso(@Query('busca') busca?: string, @Query('categoria') categoria?: string, @Query('pagina') pagina?: string) {
+    const POR_PAGINA = 60;
+    const pg = Math.max(1, Math.min(500, Number(pagina) || 1));
+    const disponivel = sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo = 'deposito' and l.nome <> 'Avarias e garantia'),0)::int`;
+    const base = [eq(produtos.ativo, true), eq(produtos.exibeCatalogo, true), sql`${disponivel} > 0`];
+    const f = [...base];
+    const b = normalizarBusca(busca ?? '');
+    if (b) f.push(sql`(busca_norm(${produtos.descricao}) like ${'%' + b + '%'} or ${produtos.referencia} ilike ${'%' + b + '%'} or ${produtos.codigoBarras} = ${b})`);
+    if (categoria === 'Sem categoria') f.push(sql`${produtos.categoriaId} is null`);
+    else if (categoria) f.push(eq(categorias.nome, categoria));
+    const linhas = await this.db
+      .select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao, categoria: categorias.nome, preco: produtos.preco, foto: sql<string | null>`${produtos.fotos}->>0` })
+      .from(produtos)
+      .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
+      .where(and(...f))
+      .orderBy(asc(categorias.nome), asc(produtos.descricao), asc(produtos.id))
+      .limit(POR_PAGINA + 1)
+      .offset((pg - 1) * POR_PAGINA);
+    const cats = await this.db
+      .select({ nome: sql<string>`coalesce(${categorias.nome}, 'Sem categoria')` })
+      .from(produtos)
+      .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
+      .where(and(...base))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`);
+    return { itens: linhas.slice(0, POR_PAGINA), temMais: linhas.length > POR_PAGINA, pagina: pg, categorias: cats.map((c) => c.nome) };
+  }
+
+  /**
+   * Pedido de peças pelo link avulso: a representante se identifica com nome e CPF (tem que bater com o cadastro dela)
+   * e o pedido cai em "Solicitações das representantes", como se fosse pelo portal.
+   */
+  @Publico()
+  @Post('pedido-avulso')
+  async pedidoAvulso(@Body() body: unknown, @Req() req: Request) {
+    const d = validar(
+      z.object({
+        nome: z.string().trim().min(3, 'Escreva seu nome completo').max(120),
+        cpf: z.string().trim().min(11).max(20),
+        itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(20) })).min(1, 'Escolha ao menos uma peça').max(100),
+        observacao: z.string().max(500).nullable().optional(),
+      }),
+      body,
+    );
+    pedidosAvulsosPorIp.usar(req.ip ?? '?');
+    const cpf = soDigitos(d.cpf);
+    if (!cpfValido(cpf)) throw new BadRequestException('CPF inválido. Confira os números.');
+    const [rep] = await this.db
+      .select({ id: pessoas.id, nome: pessoas.nome, status: pessoas.status })
+      .from(pessoas)
+      .where(and(eq(pessoas.tipo, 'representante'), sql`regexp_replace(coalesce(${pessoas.documento}, ''), '\\D', '', 'g') = ${cpf}`))
+      .limit(1);
+    // O primeiro nome tem que bater com o cadastro (resposta igual nos dois casos, para não revelar quem é consultora).
+    const primeiro = (t: string) => normalizarBusca(t).split(' ')[0];
+    if (!rep || ['inativo', 'recusado'].includes(rep.status) || primeiro(rep.nome) !== primeiro(d.nome))
+      throw new BadRequestException('Não encontramos uma representante da Aritana com esse nome e CPF. Confira os dados ou fale com a equipe.');
+    const abertos = await this.db.select({ n: sql<number>`count(*)::int` }).from(pedidosPecas).where(and(eq(pedidosPecas.pessoaId, rep.id), eq(pedidosPecas.status, 'novo')));
+    if (abertos[0].n >= 3) throw new BadRequestException('Você já tem 3 pedidos aguardando a Aritana. Espere o retorno antes de pedir de novo.');
+    const ps = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao }).from(produtos).where(and(inArray(produtos.id, d.itens.map((i) => i.produtoId)), eq(produtos.ativo, true)));
+    const itens = d.itens.map((i) => {
+      const p = ps.find((x) => x.id === i.produtoId);
+      if (!p) throw new BadRequestException('Uma das peças não está mais disponível. Atualize a página e escolha de novo.');
+      return { produtoId: p.id, referencia: p.referencia, descricao: p.descricao, quantidade: i.quantidade };
+    });
+    const obs = ['Pedido pelo link avulso.', d.observacao?.trim()].filter(Boolean).join(' ');
+    const [ped] = await this.db.insert(pedidosPecas).values({ pessoaId: rep.id, itens, observacao: obs }).returning();
+    await this.auditoria.registrar({ acao: 'pedido_pecas_link', entidade: 'pessoa', entidadeId: rep.id, dados: { pedido: ped.numero, pecas: itens.length } });
+    return { numero: ped.numero, pecas: itens.reduce((t, i) => t + i.quantidade, 0) };
   }
 
   /** Pontos, prêmios e ranking do mês (no ranking, só o primeiro nome e a cidade das outras). */
