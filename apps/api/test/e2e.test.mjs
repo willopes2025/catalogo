@@ -845,6 +845,16 @@ test('portal da representante: entra por CPF e código, vê só o que é dela', 
   token = salvo;
   const lista = await ok('GET', '/portal/admin/pedidos');
   assert.ok(lista.some((p) => p.id === ped.id));
+  // As peças escolhidas vêm prontas para a maleta nova (código, preço e quantidade).
+  const pp = await ok('GET', `/portal/admin/pedidos/${ped.id}/pecas`);
+  assert.deepEqual([pp.pecas.length, pp.pecas[0].produtoId, pp.pecas[0].quantidade, typeof pp.pecas[0].codigoBarras, typeof pp.pecas[0].preco], [1, cat.itens[0].id, 2, 'string', 'number']);
+  // Separar no estoque: marca a peça, a lista traz foto e quem separou; a maleta pode vir só com as separadas.
+  await ok('POST', `/portal/admin/pedidos/${ped.id}/separado`, { produtoId: cat.itens[0].id, separado: true });
+  const comSep = (await ok('GET', '/portal/admin/pedidos')).find((p) => p.id === ped.id);
+  assert.ok(comSep.itens[0].separado && comSep.itens[0].separadoPor && 'foto' in comSep.itens[0]);
+  assert.equal((await ok('GET', `/portal/admin/pedidos/${ped.id}/pecas?separadas=1`)).pecas.length, 1);
+  await ok('POST', `/portal/admin/pedidos/${ped.id}/separado`, { todos: true, separado: false });
+  assert.equal((await ok('GET', `/portal/admin/pedidos/${ped.id}/pecas?separadas=1`)).pecas.length, 0);
   await ok('POST', `/portal/admin/pedidos/${ped.id}`, { status: 'atendido', resposta: 'Vai na próxima maleta' });
   const link = await ok('POST', `/portal/gerar-link/${ctx.rep.id}`);
   token = '';
@@ -5361,7 +5371,7 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   const card = async () => (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Lead Gatilho`))[0];
   assert.equal((await card()).etapaId, e1.id, 'card novo na primeira etapa');
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: 'Oi! Tudo bem?' });
-  await new Promise((r) => setTimeout(r, 400));
+  for (let i = 0; i < 30 && (await card()).etapaId !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal((await card()).etapaId, e2.id, 'respondeu: foi para a segunda etapa');
   // Link do formulário mandado na conversa ganha o rastreio do card (?l=).
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: `Preencha aqui: https://aritana.wideic.com/f/${f.slug}` });
@@ -5373,7 +5383,7 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   token = '';
   await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Lead Gatilho', tel: '(27) 95555-0000' }, origem: { l } });
   token = salvo;
-  await new Promise((r) => setTimeout(r, 1000));
+  for (let i = 0; i < 30 && (await card()).etapaId !== e3.id; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal((await card()).etapaId, e3.id, 'respondeu o formulário: terceira etapa');
   const hist = await ok('GET', `/crm/leads/${l}`);
   assert.ok(hist.eventos.some((ev) => ev.texto.includes('Respondeu o formulário') && ev.texto.includes('pelo link da conversa') && /95555/.test(ev.texto.replace(/\D/g, ''))), 'as respostas ficam no card');

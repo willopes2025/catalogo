@@ -140,6 +140,10 @@ function PedidosRepresentantes() {
     mutationFn: (d: { id: string; status: 'atendido' | 'recusado'; resposta: string | null }) => api(`/portal/admin/pedidos/${d.id}`, { corpo: { status: d.status, resposta: d.resposta } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
   });
+  const separar = useMutation({
+    mutationFn: (d: { id: string; produtoId?: string; todos?: boolean; separado: boolean }) => api(`/portal/admin/pedidos/${d.id}/separado`, { corpo: { produtoId: d.produtoId, todos: d.todos, separado: d.separado } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
+  });
   const atenderVenda = useMutation({
     mutationFn: (d: { id: string; resposta: string | null }) => api<{ como: string }>(`/consultoras/pedidos-venda/${d.id}/atender`, { corpo: { resposta: d.resposta } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
@@ -156,12 +160,43 @@ function PedidosRepresentantes() {
         <div key={p.id} className="cartao coluna" style={{ gap: 8 }}>
           <div className="flex entre"><b>Pedido nº {p.numero} · <Link to={`/rede/${p.pessoaId}`}>{p.representante}</Link>{p.tipo === 'venda' && <> <span className="etiqueta alerta">Venda do catálogo</span></>}</b><span className="muted">{dataHora(p.criadoEm)}</span></div>
           {p.tipo === 'venda' && <div className="aviso" style={{ margin: 0 }}>{p.entrega === 'frete' ? <>Enviar para a cliente (frete por conta dela): <b>{p.enderecoEntrega}</b></> : 'A consultora retira na Aritana.'} Ao atender, as peças entram na maleta aberta dela já como vendidas (cobradas no acerto).</div>}
-          <table className="tabela"><tbody>{p.itens.map((i: any) => <tr key={i.produtoId}><td>{i.referencia}</td><td>{i.descricao}</td><td className="num">{i.quantidade}</td></tr>)}</tbody></table>
+          {(() => {
+            const sep = p.itens.filter((i: any) => i.separado).length;
+            const podeSeparar = p.status === 'novo' && pode('maletas', 'editar');
+            return (
+              <>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="tabela">
+                    <thead><tr><th style={{ width: 70 }}>Separada</th><th style={{ width: 70 }}>Foto</th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Qtd.</th></tr></thead>
+                    <tbody>
+                      {p.itens.map((i: any) => (
+                        <tr key={i.produtoId} style={i.separado ? { background: 'var(--ok-fundo, #eaf5ea)' } : undefined}>
+                          <td style={{ textAlign: 'center' }}>
+                            <input type="checkbox" style={{ width: 22, height: 22 }} checked={!!i.separado} disabled={!podeSeparar || separar.isPending} onChange={(e) => separar.mutate({ id: p.id, produtoId: i.produtoId, separado: e.target.checked })} aria-label={`Separada: ${i.descricao}`} />
+                          </td>
+                          <td>{i.foto ? <a href={i.foto} target="_blank" rel="noreferrer"><img src={i.foto} alt="" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6, display: 'block' }} /></a> : <span className="muted">sem foto</span>}</td>
+                          <td>{i.codigoBarras ?? '—'}</td>
+                          <td>{i.referencia}</td>
+                          <td>{i.descricao}{i.separado && i.separadoPor && <div className="muted" style={{ fontSize: 12 }}>Separada por {i.separadoPor}{i.separadoEm ? ` em ${dataHora(i.separadoEm)}` : ''}</div>}</td>
+                          <td className="num">{i.quantidade}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <b>{sep} de {p.itens.length} separada(s)</b>
+                  {podeSeparar && sep < p.itens.length && <button className="botao claro pequeno" disabled={separar.isPending} onClick={() => separar.mutate({ id: p.id, todos: true, separado: true })}>Marcar todas</button>}
+                  {podeSeparar && sep > 0 && <button className="botao claro pequeno" disabled={separar.isPending} onClick={() => separar.mutate({ id: p.id, todos: true, separado: false })}>Desmarcar todas</button>}
+                </div>
+              </>
+            );
+          })()}
           {p.observacao && <div className="muted">Obs.: {p.observacao}</div>}
           {p.resposta && <div className="muted">Resposta: {p.resposta}</div>}
           {p.status === 'novo' && pode('maletas', 'editar') && (
             <div className="flex" style={{ flexWrap: 'wrap' }}>
-              {p.tipo === 'venda' ? <button className="botao" disabled={atenderVenda.isPending} onClick={() => { const r = window.prompt('Mensagem para a consultora (opcional):', p.entrega === 'frete' ? 'Enviamos para a sua cliente.' : 'Separado para você retirar.'); if (r !== null) atenderVenda.mutate({ id: p.id, resposta: r || null }); }}>Atender (lançar na maleta)</button> : <Link className="botao" to={`/maletas/nova?representante=${p.pessoaId}`}>Montar maleta</Link>}
+              {p.tipo === 'venda' ? <button className="botao" disabled={atenderVenda.isPending} onClick={() => { const r = window.prompt('Mensagem para a consultora (opcional):', p.entrega === 'frete' ? 'Enviamos para a sua cliente.' : 'Separado para você retirar.'); if (r !== null) atenderVenda.mutate({ id: p.id, resposta: r || null }); }}>Atender (lançar na maleta)</button> : (() => { const sep = p.itens.filter((i: any) => i.separado).length; return <Link className="botao" to={`/maletas/nova?representante=${p.pessoaId}&pedido=${p.id}${sep ? '&separadas=1' : ''}`}>{sep ? `Montar maleta com as ${sep} separada(s)` : 'Montar maleta com estas peças'}</Link>; })()}
               <button className="botao claro" onClick={() => { const r = window.prompt('Mensagem para a representante (opcional):', 'Separamos para a sua próxima maleta.'); if (r !== null) responder.mutate({ id: p.id, status: 'atendido', resposta: r || null }); }}>Marcar atendido</button>
               <button className="botao claro" onClick={() => { const r = window.prompt('Motivo (aparece para a representante):'); if (r) responder.mutate({ id: p.id, status: 'recusado', resposta: r }); }}>Recusar</button>
               {p.telefone && <a className="botao claro" href={`https://wa.me/55${p.telefone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer">WhatsApp</a>}

@@ -545,14 +545,52 @@ export class PortalController {
 
   @Get('admin/pedidos')
   @Permissao('maletas', 'ver')
-  listarPedidos(@Query('status') status = 'novo') {
-    return this.db
+  async listarPedidos(@Query('status') status = 'novo') {
+    const lista = await this.db
       .select({ id: pedidosPecas.id, numero: pedidosPecas.numero, pessoaId: pedidosPecas.pessoaId, representante: pessoas.nome, telefone: pessoas.telefone1, itens: pedidosPecas.itens, observacao: pedidosPecas.observacao, status: pedidosPecas.status, resposta: pedidosPecas.resposta, criadoEm: pedidosPecas.criadoEm, atendidoEm: pedidosPecas.atendidoEm, tipo: pedidosPecas.tipo, entrega: pedidosPecas.entrega, enderecoEntrega: pedidosPecas.enderecoEntrega })
       .from(pedidosPecas)
       .innerJoin(pessoas, eq(pessoas.id, pedidosPecas.pessoaId))
       .where(status === 'todos' ? undefined : eq(pedidosPecas.status, status))
       .orderBy(desc(pedidosPecas.criadoEm))
       .limit(200);
+    // Foto de cada peça (para separar no estoque olhando a peça).
+    const ids = [...new Set(lista.flatMap((p) => p.itens.map((i) => i.produtoId)))];
+    const fotos = new Map<string, { foto: string | null; codigoBarras: string }>();
+    if (ids.length) for (const x of await this.db.select({ id: produtos.id, fotos: produtos.fotos, codigoBarras: produtos.codigoBarras }).from(produtos).where(inArray(produtos.id, ids))) fotos.set(x.id, { foto: x.fotos?.[0] ?? null, codigoBarras: x.codigoBarras });
+    return lista.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, foto: fotos.get(i.produtoId)?.foto ?? null, codigoBarras: fotos.get(i.produtoId)?.codigoBarras ?? null })) }));
+  }
+
+  /** Marca (ou desmarca) a peça do pedido como já separada fisicamente no estoque. */
+  @Post('admin/pedidos/:id/separado')
+  @Permissao('maletas', 'editar')
+  async separarPeca(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ produtoId: z.string().uuid().optional(), todos: z.boolean().optional(), separado: z.boolean() }), body);
+    return this.db.transaction(async (tx) => {
+      const [p] = await tx.select().from(pedidosPecas).where(eq(pedidosPecas.id, id)).for('update');
+      if (!p) throw new NotFoundException('Pedido não encontrado.');
+      const agora = new Date().toISOString();
+      const itens = p.itens.map((i) => (d.todos || i.produtoId === d.produtoId ? { ...i, separado: d.separado, separadoPor: d.separado ? u.nome : null, separadoEm: d.separado ? agora : null } : i));
+      await tx.update(pedidosPecas).set({ itens }).where(eq(pedidosPecas.id, id));
+      return { itens };
+    });
+  }
+
+  /** Peças que a representante escolheu no pedido, prontas para entrar na maleta nova (com preço e foto). */
+  @Get('admin/pedidos/:id/pecas')
+  @Permissao('maletas', 'ver')
+  async pecasDoPedido(@Param('id', ParseUUIDPipe) id: string, @Query('separadas') separadas?: string) {
+    const [p] = await this.db.select().from(pedidosPecas).where(eq(pedidosPecas.id, id));
+    if (!p) throw new NotFoundException('Pedido não encontrado.');
+    // separadas=1: só as já separadas no estoque.
+    const itens = (p.itens ?? []).filter((i) => !separadas || i.separado);
+    const ps = itens.length
+      ? await this.db.select({ id: produtos.id, codigoBarras: produtos.codigoBarras, referencia: produtos.referencia, descricao: produtos.descricao, preco: produtos.preco, custo: produtos.custo, precoAtacado: produtos.precoAtacado, fotos: produtos.fotos, ativo: produtos.ativo }).from(produtos).where(inArray(produtos.id, itens.map((i) => i.produtoId)))
+      : [];
+    const pecas = itens.flatMap((i) => {
+      const x = ps.find((y) => y.id === i.produtoId);
+      return x && x.ativo ? [{ produtoId: x.id, codigoBarras: x.codigoBarras, referencia: x.referencia, descricao: x.descricao, preco: x.preco, custo: x.custo, precoAtacado: x.precoAtacado, foto: x.fotos?.[0] ?? null, quantidade: i.quantidade }] : [];
+    });
+    return { id: p.id, numero: p.numero, pessoaId: p.pessoaId, status: p.status, observacao: p.observacao, pecas, indisponiveis: itens.length - pecas.length, totalPedido: p.itens.length };
   }
 
   @Post('admin/pedidos/:id')

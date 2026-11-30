@@ -27,6 +27,16 @@ export function NovaMaleta() {
   const reps = useQuery({ queryKey: ['reps-ativas', buscaRep], queryFn: () => api<{ itens: any[] }>(`/pessoas?tipo=representante&status=ativo&busca=${encodeURIComponent(buscaRep)}`) });
   const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
   const sit = useQuery({ queryKey: ['situacao', repId], queryFn: () => api<Situacao>(`/maletas/situacao/${repId}`), enabled: !!repId });
+  // Veio de "Solicitações das representantes": as peças que ela escolheu entram na lista (dá para ajustar).
+  const pedidoId = params.get('pedido');
+  const doPedido = useQuery({ queryKey: ['pedido-pecas', pedidoId, params.get('separadas')], queryFn: () => api<{ numero: number; status: string; observacao: string | null; pecas: ItemLido[]; indisponiveis: number; totalPedido: number }>(`/portal/admin/pedidos/${pedidoId}/pecas${params.get('separadas') ? '?separadas=1' : ''}`), enabled: !!pedidoId });
+  const [pedidoCarregado, setPedidoCarregado] = useState(false);
+  useEffect(() => {
+    if (doPedido.data && !pedidoCarregado) {
+      setItens(doPedido.data.pecas);
+      setPedidoCarregado(true);
+    }
+  }, [doPedido.data, pedidoCarregado]);
   useEffect(() => {
     if (!origemId && locais.data?.length) setOrigemId(locais.data.find((l) => l.tipo === 'deposito')?.id ?? locais.data[0].id);
   }, [locais.data, origemId]);
@@ -53,8 +63,13 @@ export function NovaMaleta() {
   const podeExcecao = pode('configuracoes', 'editar');
 
   const criar = useMutation({
-    mutationFn: () => api<{ id: string }>('/maletas', { corpo: { representanteId: repId, origemId, entrega, observacao: obs || null, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), liberarExcecao: excecao } }),
-    onSuccess: (m) => navegar(`/maletas/${m.id}?avisar=montagem`),
+    mutationFn: () => api<{ id: string; numero?: number }>('/maletas', { corpo: { representanteId: repId, origemId, entrega, observacao: obs || null, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), liberarExcecao: excecao } }),
+    onSuccess: async (m: { id: string; numero?: number }) => {
+      // O pedido da representante fica como atendido, com o número da maleta na resposta para ela.
+      // Só fecha o pedido dela quando todas as peças entraram (montando só as separadas, o resto continua aguardando).
+      if (pedidoId && doPedido.data?.status === 'novo' && doPedido.data.pecas.length + doPedido.data.indisponiveis >= doPedido.data.totalPedido) await api(`/portal/admin/pedidos/${pedidoId}`, { corpo: { status: 'atendido', resposta: `Suas peças entraram no pedido${m.numero ? ` nº ${m.numero}` : ''}.` } }).catch(() => undefined);
+      navegar(`/maletas/${m.id}?avisar=montagem`);
+    },
   });
 
   return (
@@ -95,6 +110,14 @@ export function NovaMaleta() {
                 )}
               </div>
             )}
+            {pedidoId && doPedido.data && (
+              <div className="aviso info" style={{ marginBottom: 12 }}>
+                {params.get('separadas') ? 'Peças já separadas' : 'Peças escolhidas pela representante'} no pedido nº {doPedido.data.numero} ({doPedido.data.pecas.length} peça(s)) já estão na lista. Confira, bipe ou tire o que precisar.
+                {doPedido.data.indisponiveis > 0 && ` ${doPedido.data.indisponiveis} peça(s) do pedido não estão mais ativas e ficaram de fora.`}
+                {doPedido.data.observacao && <div className="muted">Obs. dela: {doPedido.data.observacao}</div>}
+              </div>
+            )}
+            {doPedido.error && <Erro erro={doPedido.error} />}
             <Leitor itens={itens} mudar={setItens} localId={origemId || undefined} />
           </div>
         </div>

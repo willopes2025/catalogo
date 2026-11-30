@@ -1054,7 +1054,7 @@ export const pedidosPecas = pgTable('pedidos_pecas', {
   id: id(),
   numero: serial('numero').notNull(),
   pessoaId: uuid('pessoa_id').notNull().references(() => pessoas.id, { onDelete: 'cascade' }),
-  itens: jsonb('itens').$type<{ produtoId: string; referencia: string; descricao: string; quantidade: number }[]>().notNull(),
+  itens: jsonb('itens').$type<{ produtoId: string; referencia: string; descricao: string; quantidade: number; separado?: boolean; separadoPor?: string | null; separadoEm?: string | null }[]>().notNull(),
   observacao: text('observacao'),
   status: text('status').notNull().default('novo'), // novo | atendido | recusado
   /** reposicao (peças para a maleta) | venda (peça do catálogo vendida pela consultora, sai da matriz) */
