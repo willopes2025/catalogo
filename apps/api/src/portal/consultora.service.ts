@@ -287,7 +287,7 @@ export class ConsultoraService {
     const cfg = await this.config.ler('portal_consultora');
     const [emp] = await this.db.select({ id: empresas.id }).from(empresas).where(eq(empresas.tipo, 'matriz')).limit(1);
     const parteConsultora = 10000 - cfg.taxaCobrancaPb;
-    const split = cons.asaasWalletId && parteConsultora > 0 ? [{ walletId: cons.asaasWalletId, percentualValue: parteConsultora / 100 }] : undefined;
+    const split = this.recebeDireto(cons) && parteConsultora > 0 ? [{ walletId: cons.asaasWalletId!, percentualValue: parteConsultora / 100 }] : undefined;
     const plano = await this.plano.daChave('recebimentos');
     const novas = [...v.parcelas];
     for (const p of abertas) {
@@ -410,6 +410,9 @@ export class ConsultoraService {
       uf: p.uf,
       chavePix: p.chavePix,
       asaasWalletId: p.asaasWalletId,
+      asaasContaStatus: p.asaasContaStatus,
+      recebeDireto: this.recebeDireto(p),
+      faltaParaAbrirConta: [!p.email && 'e-mail', !p.cep && 'CEP', !p.logradouro && 'rua', !p.numero && 'número', !p.bairro && 'bairro', (p.documento ?? '').replace(/\D/g, '').length === 11 && !p.nascimento && 'data de nascimento'].filter(Boolean),
       aceiteCobrancaEm: p.aceiteCobrancaEm,
       documentos: docs,
       whatsappMatriz: cfg.whatsappMatriz || null,
@@ -418,10 +421,33 @@ export class ConsultoraService {
     };
   }
 
+  /** Split só com carteira digitada à mão (sem status) ou com a conta aberta pelo app já aprovada pelo Asaas. */
+  private recebeDireto(p: { asaasWalletId: string | null; asaasContaStatus: string | null }) {
+    return !!p.asaasWalletId && (!p.asaasContaStatus || p.asaasContaStatus === 'aprovada');
+  }
+
+  /** A consultora pede a abertura da conta Asaas dela; o Asaas manda o e-mail para ela enviar os documentos. */
+  async abrirContaAsaas(rep: string, renda: number) {
+    const r = await this.asaas.criarSubconta(rep, renda, null);
+    return { ...r, perfil: await this.perfil(rep) };
+  }
+
+  /** Ela avisa que já enviou documento e selfie ao Asaas (a aprovação, a matriz confirma no cadastro dela). */
+  async enviouDocumentosAsaas(rep: string) {
+    await this.db.update(pessoas).set({ asaasContaStatus: 'documentos_enviados', atualizadoEm: new Date() }).where(and(eq(pessoas.id, rep), eq(pessoas.asaasContaStatus, 'criada')));
+    await this.auditoria.registrar({ acao: 'asaas_documentos_enviados', entidade: 'pessoa', entidadeId: rep });
+    return this.perfil(rep);
+  }
+
   async salvarPerfil(rep: string, d: { email?: string | null; cep?: string | null; logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null; cidade?: string | null; uf?: string | null; chavePix?: string | null; asaasWalletId?: string | null }) {
     const set = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'string' ? v.trim() || null : v]));
     if ('uf' in set && set.uf) set.uf = String(set.uf).toUpperCase();
     if ('cep' in set && set.cep) set.cep = String(set.cep).replace(/\D/g, '');
+    // Trocar o Wallet ID à mão desliga o acompanhamento da conta aberta pelo app.
+    if ('asaasWalletId' in set) {
+      const [at] = await this.db.select({ w: pessoas.asaasWalletId }).from(pessoas).where(eq(pessoas.id, rep));
+      if ((at?.w ?? null) !== (set.asaasWalletId ?? null)) Object.assign(set, { asaasContaStatus: null, asaasContaId: null, asaasContaCriadaEm: null });
+    }
     await this.db.update(pessoas).set({ ...set, atualizadoEm: new Date() }).where(eq(pessoas.id, rep));
     await this.auditoria.registrar({ acao: 'editar_perfil', entidade: 'pessoa', entidadeId: rep, dados: { campos: Object.keys(set) } });
     return this.perfil(rep);

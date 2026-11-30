@@ -186,6 +186,9 @@ function Inicio() {
     <>
       <Topo titulo={`Olá, ${e.primeiroNome}!`} sub={[e.nivel, e.modeloTrabalho].filter(Boolean).join(' · ') || undefined} />
       {e.credito.bloqueado && <div className="p-aviso erro">Seu cadastro está bloqueado para novas maletas. Fale com a Aritana.</div>}
+      {(e.contaAsaas === 'sem_conta' || e.contaAsaas === 'criada') && (
+        <Link to="/portal/perfil" className="p-aviso alerta p-bloco">💳 {e.contaAsaas === 'criada' ? 'Falta enviar os documentos ao Asaas para receber direto na sua conta' : 'Abra a sua conta no Asaas para receber direto o que for cobrado das suas clientes'} · toque aqui</Link>
+      )}
       {e.documentosPendentes.map((d: any) => (
         <a key={d.id} className="p-aviso alerta p-bloco" href={`/assinar/${d.token}`}>✍️ Assinatura pendente: <b>{d.titulo}</b> · toque para assinar</a>
       ))}

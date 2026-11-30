@@ -174,6 +174,10 @@ export const pessoas = pgTable(
     representanteId: uuid('representante_id').references((): AnyPgColumn => pessoas.id),
     /** Consultora: carteira Asaas (Wallet ID) para receber o split da cobrança; chave Pix; aceite do serviço de cobrança. */
     asaasWalletId: text('asaas_wallet_id'),
+    /** Conta Asaas aberta pelo app dela (subconta): sem_conta | criada | documentos_enviados | aprovada. Nula = Wallet ID digitado à mão. */
+    asaasContaStatus: text('asaas_conta_status'),
+    asaasContaId: text('asaas_conta_id'),
+    asaasContaCriadaEm: timestamp('asaas_conta_criada_em', { withTimezone: true }),
     chavePix: text('chave_pix'),
     aceiteCobrancaEm: timestamp('aceite_cobranca_em', { withTimezone: true }),
     consentimentoLgpd: boolean('consentimento_lgpd').notNull().default(false),

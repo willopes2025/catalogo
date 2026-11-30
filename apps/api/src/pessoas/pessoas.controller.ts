@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -210,6 +210,19 @@ export class PessoasController {
     const [r] = await this.db.update(pessoas).set({ links, atualizadoEm: new Date() }).where(eq(pessoas.id, id)).returning({ links: pessoas.links });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'links', entidade: 'pessoa', entidadeId: id, dados: { links: links.map((l) => l.titulo) } });
     return r;
+  }
+
+  /** A matriz confirma no cadastro em que pé está a conta Asaas aberta pelo app (o Asaas aprova depois de analisar os documentos). */
+  @Post(':id/asaas-status')
+  async asaasStatus(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const [atual] = await this.db.select().from(pessoas).where(eq(pessoas.id, id));
+    if (!atual) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, atual.tipo, 'editar');
+    if (!atual.asaasContaStatus) throw new BadRequestException('Esta pessoa não abriu a conta Asaas pelo app.');
+    const d = validar(z.object({ status: z.enum(['criada', 'documentos_enviados', 'aprovada']) }), body);
+    await this.db.update(pessoas).set({ asaasContaStatus: d.status, atualizadoEm: new Date() }).where(eq(pessoas.id, id));
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'asaas_status', entidade: 'pessoa', entidadeId: id, dados: { de: atual.asaasContaStatus, para: d.status } });
+    return { ok: true, status: d.status };
   }
 
   @Patch(':id')

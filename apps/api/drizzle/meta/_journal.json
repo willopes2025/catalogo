@@ -449,6 +449,13 @@
       "when": 1796074414650,
       "tag": "0063_pessoa_links",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796076350139,
+      "tag": "0064_asaas_subconta",
+      "breakpoints": true
     }
   ]
 }

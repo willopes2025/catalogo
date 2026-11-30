@@ -598,8 +598,12 @@ export function Perfil() {
         <div className="p-grade2">{campo('cidade', 'Cidade')}{campo('uf', 'UF', { maxLength: 2 })}</div>
         <div className="p-rotulo" style={{ marginTop: 8 }}>Para receber</div>
         {campo('chavePix', 'Chave Pix')}
-        {campo('asaasWalletId', 'Wallet ID do Asaas (opcional)', { placeholder: 'Para receber direto as cobranças passadas à Aritana' })}
-        <span className="p-suave">O Wallet ID fica no app do Asaas em Minha conta › Integrações. Sem ele, o que a Aritana receber das suas clientes vira crédito no fechamento.</span>
+        <ContaAsaas p={p} />
+        <details>
+          <summary className="p-suave">Já tenho conta no Asaas</summary>
+          {campo('asaasWalletId', 'Wallet ID do Asaas', { placeholder: 'Para receber direto as cobranças passadas à Aritana' })}
+          <span className="p-suave">O Wallet ID fica no app do Asaas em Minha conta › Integrações. A Aritana pode precisar autorizar a sua carteira antes de o repasse funcionar.</span>
+        </details>
         <span className="p-suave">Para mudar o nome ou o WhatsApp, fale com a Aritana.</span>
         <Aviso erro={salvar.error} />
         {f && <button className="p-botao" disabled={salvar.isPending}>{salvar.isPending ? 'Salvando…' : 'Salvar'}</button>}
@@ -613,6 +617,57 @@ export function Perfil() {
         ))}
       </div>
     </>
+  );
+}
+
+const PASSOS_ASAAS: Record<string, string> = { criada: 'Falta enviar os documentos', documentos_enviados: 'Documentos em análise no Asaas', aprovada: 'Conta aprovada' };
+
+/** Abre a conta Asaas dela por aqui e acompanha: e-mail do Asaas, documentos, aprovação. */
+function ContaAsaas({ p }: { p: any }) {
+  const qc = useQueryClient();
+  const [renda, setRenda] = useState('');
+  const [aceite, setAceite] = useState(false);
+  const atualizar = () => qc.invalidateQueries({ queryKey: ['p-perfil'] });
+  const abrir = useMutation({ mutationFn: () => apiPortal('/perfil/asaas/abrir', { corpo: { aceite, renda: Number(renda.replace(/\./g, '').replace(',', '.')) } }), onSuccess: atualizar });
+  const enviei = useMutation({ mutationFn: () => apiPortal('/perfil/asaas/enviei', { corpo: {} }), onSuccess: atualizar });
+  const st: string | null = p.asaasContaStatus;
+  if (p.asaasWalletId && !st) return <div className="p-aviso">✓ Carteira do Asaas ligada ao seu cadastro.</div>;
+  if (st === 'aprovada') return <div className="p-aviso">✓ Sua conta no Asaas está aprovada. Você recebe direto o que for cobrado das suas clientes.</div>;
+  if (st) {
+    return (
+      <div className="p-cartao p-col" style={{ background: 'transparent' }}>
+        <div className="p-rotulo">Sua conta no Asaas · {PASSOS_ASAAS[st]}</div>
+        {st === 'criada' && (
+          <>
+            <ol className="p-suave" style={{ margin: 0, paddingLeft: 18 }}>
+              <li>Abra o e-mail do Asaas que chegou para {p.email} (olhe também o spam).</li>
+              <li>Crie a sua senha.</li>
+              <li>Na tela do Asaas, envie a foto do documento e a selfie.</li>
+            </ol>
+            <a className="p-botao claro" href="https://www.asaas.com/login" target="_blank" rel="noreferrer">Abrir o Asaas</a>
+            <Aviso erro={enviei.error} />
+            <button type="button" className="p-botao" disabled={enviei.isPending} onClick={() => enviei.mutate()}>Já enviei os documentos</button>
+          </>
+        )}
+        {st === 'documentos_enviados' && <span className="p-suave">O Asaas analisa em até 2 dias úteis. Quando aprovar, a Aritana confirma aqui e você passa a receber direto. Até lá, o que você tiver a receber vira crédito no fechamento.</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="p-cartao p-col" style={{ background: 'transparent' }}>
+      <div className="p-rotulo">Receber direto na sua conta</div>
+      <span className="p-suave">Abra a sua conta no Asaas por aqui para receber na hora o que a Aritana cobrar das suas clientes. É grátis para você e leva poucos minutos; depois o Asaas pede foto do documento e selfie.</span>
+      {p.faltaParaAbrirConta?.length > 0 ? (
+        <div className="p-aviso alerta">Antes, complete os seus dados acima: {p.faltaParaAbrirConta.join(', ')}. Para a data de nascimento, fale com a Aritana.</div>
+      ) : (
+        <>
+          <label>Renda mensal aproximada (R$)<input inputMode="decimal" value={renda} onChange={(e) => setRenda(e.target.value)} placeholder="Ex.: 2.500" /></label>
+          <label className="p-check"><input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} /> Autorizo a Aritana a abrir uma conta no Asaas em meu nome, com os meus dados deste cadastro.</label>
+          <Aviso erro={abrir.error} />
+          <button type="button" className="p-botao" disabled={abrir.isPending || !aceite || !renda} onClick={() => abrir.mutate()}>{abrir.isPending ? 'Abrindo…' : 'Abrir minha conta no Asaas'}</button>
+        </>
+      )}
+    </div>
   );
 }
 

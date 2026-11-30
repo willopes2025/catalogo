@@ -309,6 +309,8 @@ export class PortalController {
       maletas: abertas,
       proximasParcelas: proximas,
       documentosPendentes: docs,
+      // Aviso na tela inicial: ainda sem carteira Asaas (ou com a conta aberta pelo app, mas sem os documentos).
+      contaAsaas: p.p.asaasContaStatus ?? (p.p.asaasWalletId ? 'manual' : 'sem_conta'),
     };
   }
 

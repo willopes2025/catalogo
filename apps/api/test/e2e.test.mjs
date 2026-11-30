@@ -5202,6 +5202,27 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   assert.equal(perfil.chavePix, 'rep@pix.com');
   assert.equal(perfil.whatsappMatriz, '27999990000');
 
+  // Conta Asaas aberta pelo app (subconta, modelo padrão): precisa do aceite e do cadastro completo.
+  assert.equal((await chamar('POST', '/portal/perfil/asaas/abrir', { aceite: false, renda: 2500 })).status, 400);
+  const semDados = await chamar('POST', '/portal/perfil/asaas/abrir', { aceite: true, renda: 2500 });
+  assert.equal(semDados.status, 400);
+  assert.match(JSON.stringify(semDados.dados), /Complete o cadastro/);
+  assert.ok((await ok('GET', '/portal/perfil')).faltaParaAbrirConta.length > 0);
+  await ok('PATCH', '/portal/perfil', { email: 'consultora.vendas@exemplo.com', cep: '29166000', logradouro: 'Rua das Flores', numero: '77', bairro: 'Laranjeiras' });
+  token = gestor;
+  await ok('PATCH', `/pessoas/${rep.id}`, { nascimento: '1990-05-10' });
+  const link2 = await ok('POST', `/portal/gerar-link/${rep.id}`);
+  token = '';
+  token = (await ok('POST', `/portal/link/${link2.token}`)).token;
+  const aberta = await ok('POST', '/portal/perfil/asaas/abrir', { aceite: true, renda: 2500 });
+  assert.equal(aberta.status, 'criada');
+  assert.match(aberta.walletId, /^0000aaaa-/);
+  assert.equal(aberta.perfil.asaasContaStatus, 'criada');
+  assert.equal(aberta.perfil.recebeDireto, false, 'conta ainda sem aprovação não recebe split');
+  assert.equal(JSON.stringify(aberta).includes('chave-da-subconta-descartada'), false, 'a chave da subconta não pode ser guardada nem devolvida');
+  assert.equal((await chamar('POST', '/portal/perfil/asaas/abrir', { aceite: true, renda: 2500 })).status, 400, 'não abre duas vezes');
+  assert.equal((await ok('POST', '/portal/perfil/asaas/enviei')).asaasContaStatus, 'documentos_enviados');
+
   const cli = await ok('POST', '/portal/clientes', { nome: 'Cliente da Consultora', telefone: '27988887777', documento: '529.982.247-25', cep: '29100000', logradouro: 'Rua A', numero: '10', bairro: 'Centro', cidade: 'Vila Velha', uf: 'ES', nascimento: '1990-05-10' });
   const pecas = await ok('GET', '/portal/pecas-venda?busca=Vendas App');
   const item = pecas.maleta[0] ? { produtoId: pecas.maleta[0].produtoId, quantidade: 1, origem: 'maleta', preco: pecas.maleta[0].preco } : { produtoId: pecas.matriz[0].produtoId, quantidade: 1, origem: 'matriz', preco: pecas.matriz[0].preco };
@@ -5223,12 +5244,15 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   await ok('POST', '/portal/cobranca/aceite');
   const cob = await ok('POST', `/portal/vendas/${v.id}/cobranca`);
   assert.equal(cob.parcelas, 2);
-  assert.equal(cob.split, false, 'sem Wallet ID: vai como crédito');
+  assert.equal(cob.split, false, 'conta Asaas ainda não aprovada: vai como crédito');
   const venda = (await ok('GET', '/portal/vendas')).find((x) => x.id === v.id);
   assert.equal(venda.status, 'em_cobranca');
   const garantia = await ok('POST', '/portal/garantias', { referencia: 'peça-sem-cadastro-123', defeito: 'A pedra soltou com uma semana de uso', clienteId: cli.id, fotos: [Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex').toString('base64')] });
   assert.ok(garantia.numero);
   token = gestor;
+  assert.equal((await chamar('POST', `/pessoas/${rep.id}/asaas-status`, { status: 'valendo' })).status, 400);
+  assert.equal((await ok('POST', `/pessoas/${rep.id}/asaas-status`, { status: 'aprovada' })).status, 'aprovada');
+  assert.equal((await chamar('POST', `/pessoas/${cli.id}/asaas-status`, { status: 'aprovada' })).status, 400, 'só quem abriu a conta pelo app');
 
   // A cliente paga a 1ª parcela: a consultora ganha o crédito (menos 10% da taxa).
   const t1 = venda.parcelas.find((p) => p.numero === 1);

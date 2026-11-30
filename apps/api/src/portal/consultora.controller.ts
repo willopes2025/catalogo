@@ -127,6 +127,18 @@ export class PortalConsultoraController {
     return this.svc.salvarPerfil(r.rep, d);
   }
 
+  /** Abre a conta Asaas dela (subconta). Precisa do aceite e da renda mensal aproximada. */
+  @RotaPortal() @Post('perfil/asaas/abrir')
+  abrirContaAsaas(@Representante() r: RepresentanteLogada, @Body() body: unknown) {
+    const d = validar(z.object({ aceite: z.literal(true, { message: 'Marque a autorização para abrir a conta.' }), renda: z.number().positive('Informe a renda mensal aproximada.').max(10_000_000) }), body);
+    return this.svc.abrirContaAsaas(r.rep, d.renda);
+  }
+
+  @RotaPortal() @Post('perfil/asaas/enviei')
+  enviouDocumentosAsaas(@Representante() r: RepresentanteLogada) {
+    return this.svc.enviouDocumentosAsaas(r.rep);
+  }
+
   /** Treinamentos e divulgação, com o que ela já viu. */
   @RotaPortal() @Get('conteudos')
   async conteudosPortal(@Representante() r: RepresentanteLogada, @Query('secao') secao = 'treinamento') {

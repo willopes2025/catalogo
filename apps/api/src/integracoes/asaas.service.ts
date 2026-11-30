@@ -128,6 +128,48 @@ export class AsaasService implements OnApplicationBootstrap {
     return c.id;
   }
 
+  /**
+   * Abre uma subconta Asaas (modelo padrão) em nome da pessoa, a pedido dela. O Asaas manda um e-mail para ela definir
+   * a senha e enviar documento e selfie na tela dele. Daqui só guardamos o Wallet ID (que o split usa): a chave de API
+   * da subconta vem uma única vez na resposta e é descartada de propósito.
+   */
+  async criarSubconta(pessoaId: string, renda: number, usuarioId: string | null) {
+    const [p] = await this.db.select().from(pessoas).where(eq(pessoas.id, pessoaId));
+    if (!p) throw new BadRequestException('Pessoa não encontrada.');
+    if (p.asaasWalletId) throw new BadRequestException('Você já tem uma carteira Asaas ligada ao cadastro.');
+    const doc = (p.documento ?? '').replace(/\D/g, '');
+    const pf = doc.length === 11;
+    if (!pf && doc.length !== 14) throw new BadRequestException('O cadastro precisa ter CPF ou CNPJ. Fale com a Aritana.');
+    const falta = [
+      !p.email && 'e-mail',
+      !p.telefone1 && 'celular',
+      !p.cep && 'CEP',
+      !p.logradouro && 'rua',
+      !p.numero && 'número',
+      !p.bairro && 'bairro',
+      pf && !p.nascimento && 'data de nascimento',
+    ].filter(Boolean);
+    if (falta.length) throw new BadRequestException(`Complete o cadastro antes de abrir a conta: falta ${falta.join(', ')}.`);
+    if (!(renda > 0)) throw new BadRequestException('Informe a renda mensal aproximada.');
+    const r = await this.chamar<{ id?: string; walletId?: string }>('POST', '/accounts', {
+      name: p.nome,
+      email: p.email,
+      cpfCnpj: doc,
+      mobilePhone: (p.telefone1 ?? '').replace(/\D/g, ''),
+      incomeValue: renda,
+      address: p.logradouro,
+      addressNumber: p.numero,
+      ...(p.complemento ? { complement: p.complemento } : {}),
+      province: p.bairro,
+      postalCode: (p.cep ?? '').replace(/\D/g, ''),
+      ...(pf ? { birthDate: p.nascimento } : { companyType: 'MEI' }),
+    });
+    if (!r.walletId) throw new BadRequestException('O Asaas não devolveu a carteira da conta. Tente de novo ou fale com a Aritana.');
+    await this.db.update(pessoas).set({ asaasWalletId: r.walletId, asaasContaId: r.id ?? null, asaasContaStatus: 'criada', asaasContaCriadaEm: new Date(), atualizadoEm: new Date() }).where(eq(pessoas.id, p.id));
+    await this.auditoria.registrar({ usuarioId, acao: 'abrir_conta_asaas', entidade: 'pessoa', entidadeId: p.id, dados: { walletId: r.walletId } });
+    return { walletId: r.walletId, status: 'criada' as const };
+  }
+
   /** Apaga a cobrança no Asaas e diz se conseguiu (já apagada lá conta como apagada). */
   async apagarCobranca(cobrancaId: string): Promise<{ ok: boolean; erro?: string }> {
     if (!this.configurado) return { ok: false, erro: 'Asaas não configurado' };

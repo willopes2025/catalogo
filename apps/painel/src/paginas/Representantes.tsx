@@ -10,6 +10,7 @@ import { useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { DocumentosPessoa } from '../componentes/DocumentosPessoa';
 import { LinksPessoa } from '../componentes/LinksPessoa';
+import { AsaasPessoa } from '../componentes/AsaasPessoa';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
 
 interface Linha {
@@ -274,6 +275,7 @@ export function FichaRepresentante() {
         {aba === 'documentos' && !nova && busca.get('contrato') === 'novo' && <div className="aviso ok" style={{ marginBottom: 10 }}>Contrato gerado. Clique em <b>Enviar pelo WhatsApp</b> para a consultora assinar pelo celular. Ele vale para todas as próximas maletas.</div>}
         {aba === 'documentos' && !nova && (
           <>
+            <AsaasPessoa pessoa={f as any} editavel={pode('rede', 'editar')} />
             <LinksPessoa pessoaId={f.id} links={f.links ?? []} editavel={pode('rede', 'editar')} />
             <DocumentosPessoa pessoa={f} />
           </>

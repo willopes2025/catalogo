@@ -16,7 +16,7 @@ const wa = { n: 0, zapiConectado: true, webhookZapi: null };
 const evo = new Map();
 // Notificações recebidas pelos simuladores do Firebase e da Apple
 const pushes = [];
-const asaas = { pagamentos: new Map(), transferencias: [], webhooks: [] };
+const asaas = { pagamentos: new Map(), transferencias: [], webhooks: [], contas: [] };
 const cra = { chamadas: [], titulos: [], confirmacoes: [], retornos: [] };
 const fcmChaves = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const apnsChaves = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -658,6 +658,14 @@ http
       if (req.method === 'POST' && url.pathname === '/asaas/customers') {
         if (!corpo?.cpfCnpj) return responder(res, 400, { errors: [{ description: 'cpfCnpj obrigatório' }] });
         return responder(res, 200, { id: `cus_${++seq}`, name: corpo.name });
+      }
+      if (req.method === 'POST' && url.pathname === '/asaas/accounts') {
+        for (const k of ['name', 'email', 'cpfCnpj', 'mobilePhone', 'incomeValue', 'address', 'addressNumber', 'province', 'postalCode']) if (!corpo?.[k]) return responder(res, 400, { errors: [{ description: `O campo ${k} é obrigatório.` }] });
+        if (corpo.cpfCnpj.length === 11 && !corpo.birthDate) return responder(res, 400, { errors: [{ description: 'birthDate obrigatório para pessoa física' }] });
+        if (asaas.contas.some((c) => c.cpfCnpj === corpo.cpfCnpj)) return responder(res, 400, { errors: [{ description: 'Já existe uma conta com este CPF.' }] });
+        const c = { ...corpo, id: `acc_${++seq}`, walletId: `0000aaaa-00aa-4aaa-aaaa-${String(seq).padStart(12, '0')}` };
+        asaas.contas.push(c);
+        return responder(res, 200, { object: 'account', id: c.id, walletId: c.walletId, apiKey: 'chave-da-subconta-descartada', accountNumber: { agency: '0001', account: '123456', accountDigit: '1' } });
       }
       if (req.method === 'POST' && url.pathname === '/asaas/payments') {
         if (!corpo?.customer || !corpo?.value || !corpo?.dueDate || !corpo?.billingType) return responder(res, 400, { errors: [{ description: 'Campos obrigatórios' }] });
