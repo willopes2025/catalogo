@@ -17,7 +17,10 @@ import { ArquivosService } from '../arquivos/arquivos.service';
 import { ativo, centavos, primeiroCampo, extrairLista, umRegistro, contaEmAberto, dataISO, estrutura, inteiro, pb, pedidoAberto, pegar, qtdEmAberto, txt, type Reg } from './mapear';
 import { PlanoContasService } from '../financeiro/plano.service';
 
-export const ETAPAS = ['cadastros', 'produtos', 'pessoas', 'maletas', 'financeiro', 'historico', 'fotos'] as const;
+export const ETAPAS = ['cadastros', 'produtos', 'pessoas', 'maletas', 'financeiro', 'pagar', 'historico', 'fotos'] as const;
+
+/** Onde o Jueri pode expor as contas a pagar (o nome do caminho não é documentado publicamente): tenta na ordem. */
+const CAMINHOS_PAGAR = ['financeiro/contas_pagar', 'financeiro/contas_a_pagar', 'financeiro/conta_pagar', 'financeiro/despesas'];
 export type Etapa = (typeof ETAPAS)[number];
 
 export interface OpcoesJueri {
@@ -123,6 +126,19 @@ export class JueriService {
       if (!res.ok) throw new Error(`O Jueri respondeu ${res.status} em ${caminho}.`);
       return (await res.json()) as T;
     }
+  }
+
+  /** Primeiro caminho que o Jueri aceita (404 = não existe para este token); devolve a lista inteira dele. */
+  private async acharCaminho(caminhos: string[]): Promise<{ caminho: string; lista: Reg[] } | null> {
+    for (const c of caminhos) {
+      try {
+        return { caminho: c, lista: await this.todos(c) };
+      } catch (e) {
+        if (/respondeu (404|403|405)\b/.test((e as Error).message)) continue;
+        throw e;
+      }
+    }
+    return null;
   }
 
   /** Lista paginada inteira. */
@@ -249,6 +265,18 @@ export class JueriService {
       dados.contas = todas.filter(contaEmAberto);
       dados.contasTotal = [{ n: todas.length }];
     }
+    if (quer('pagar')) {
+      ex.fase = 'Baixando contas a pagar…';
+      const achado = await this.acharCaminho(CAMINHOS_PAGAR);
+      if (achado) {
+        ex.estruturas.contaPagar = estrutura(achado.lista, 10);
+        dados.pagar = achado.lista.filter(contaEmAberto);
+        dados.pagarTotal = [{ n: achado.lista.length, caminho: achado.caminho }];
+      } else {
+        dados.pagar = [];
+        dados.pagarTotal = [];
+      }
+    }
 
     if (quer('historico')) {
       const lista = await this.todos('pedido', { status: 2 });
@@ -274,6 +302,10 @@ export class JueriService {
         if (quer('pessoas')) await rotular('Pessoas', () => this.gravarPessoas(tx, ex, dados, op));
         if (quer('maletas')) await rotular('Maletas', () => this.gravarMaletas(tx, ex, dados.pedidos, local, usuarioId));
         if (quer('financeiro')) await rotular('Contas a receber', () => this.gravarContas(tx, ex, dados.contas, Number(dados.contasTotal?.[0]?.n ?? 0)));
+        if (quer('pagar')) {
+          if (dados.pagarTotal?.length) await rotular('Contas a pagar', () => this.gravarContas(tx, ex, dados.pagar, Number(dados.pagarTotal[0].n ?? 0), 'pagar'));
+          else this.parte(ex, 'Contas a pagar').avisos.push('O Jueri não liberou as contas a pagar pela API deste token (nenhum dos caminhos conhecidos respondeu). Peça ao suporte do Jueri o endereço da API de contas a pagar e me informe para ligar aqui.');
+        }
         if (quer('historico')) await rotular('Histórico', () => this.gravarHistorico(tx, ex, dados.historico));
         // As maletas novas continuam a numeração depois do maior pedido do Jueri.
         if (quer('maletas') || quer('historico')) {
@@ -1101,19 +1133,23 @@ export class JueriService {
 
   // ───────────── Contas a receber ─────────────
 
-  private async gravarContas(tx: Tx, ex: Execucao, contas: Reg[] = [], noJueri = 0) {
-    const pc = this.parte(ex, 'Contas a receber');
-    pc.avisos.push(`${noJueri} conta(s) a receber no Jueri; ${contas.length} em aberto.`);
+  private async gravarContas(tx: Tx, ex: Execucao, contas: Reg[] = [], noJueri = 0, tipo: 'receber' | 'pagar' = 'receber') {
+    const pagar = tipo === 'pagar';
+    const rotulo = pagar ? 'a pagar' : 'a receber';
+    const prefixo = pagar ? 'cp:' : 'cr:';
+    const pc = this.parte(ex, pagar ? 'Contas a pagar' : 'Contas a receber');
+    pc.avisos.push(`${noJueri} conta(s) ${rotulo} no Jueri; ${contas.length} em aberto.`);
     const [matriz] = await tx.select().from(empresas).where(eq(empresas.tipo, 'matriz')).limit(1);
     if (!matriz) throw new Error('Cadastre a empresa matriz antes de importar o financeiro.');
     const revs = await this.mapa(tx, pessoas, 'rev:');
     const reps = await this.mapa(tx, pessoas, 'rep:');
     const clis = await this.mapa(tx, pessoas, 'cli:');
+    const forns = await this.mapa(tx, pessoas, 'forn:');
     // Para ligar pelo "contato": documento e nome das pessoas vindas do Jueri.
     const gente = await tx
       .select({ id: pessoas.id, documento: pessoas.documento, nome: pessoas.nome })
       .from(pessoas)
-      .where(sql`${pessoas.idJueri} like 'rev:%' or ${pessoas.idJueri} like 'cli:%' or ${pessoas.idJueri} like 'rep:%'`);
+      .where(sql`${pessoas.idJueri} like 'rev:%' or ${pessoas.idJueri} like 'cli:%' or ${pessoas.idJueri} like 'rep:%' or ${pessoas.idJueri} like 'forn:%'`);
     const porDoc = new Map(gente.filter((g) => g.documento).map((g) => [g.documento!, g.id]));
     const porNome = new Map<string, string | null>();
     for (const g of gente) {
@@ -1131,26 +1167,31 @@ export class JueriService {
       const direto =
         (c.fk_revendedor_id != null ? revs.get(String(c.fk_revendedor_id)) : undefined) ??
         (c.fk_representante_id != null ? reps.get(String(c.fk_representante_id)) : undefined) ??
-        (c.fk_cliente_id != null ? clis.get(String(c.fk_cliente_id)) : undefined);
+        (c.fk_cliente_id != null ? clis.get(String(c.fk_cliente_id)) : undefined) ??
+        (c.fk_fornecedor_id != null ? forns.get(String(c.fk_fornecedor_id)) : undefined);
       if (direto) return (ligacao.campo++, direto);
-      const ct = c.contato && typeof c.contato === 'object' ? (c.contato as Reg) : null;
+      const ct = c.contato && typeof c.contato === 'object' ? (c.contato as Reg) : c.fornecedor && typeof c.fornecedor === 'object' ? (c.fornecedor as Reg) : null;
       const doc = soDigitos(txt(pegar(ct ?? {}, 'cpf', 'cnpj', 'cpf_cnpj', 'documento', 'fisico.cpf', 'juridico.cnpj')));
       if (doc && porDoc.has(doc)) return (ligacao.documento++, porDoc.get(doc)!);
       const tipo = String(pegar(ct ?? {}, 'tipo', 'type', 'tipo_contato', 'origem', 'model') ?? pegar(c, 'contato_tipo', 'tipo_contato') ?? '');
       const idC = pegar(ct ?? {}, 'id') ?? pegar(c, 'contato_id', 'fk_contato_id');
       if (idC != null && tipo) {
-        const m = /revend/i.test(tipo) ? revs : /client/i.test(tipo) ? clis : /represent/i.test(tipo) ? reps : null;
+        const m = /revend/i.test(tipo) ? revs : /client/i.test(tipo) ? clis : /represent/i.test(tipo) ? reps : /fornec/i.test(tipo) ? forns : null;
         const achado = m?.get(String(idC));
         if (achado) return (ligacao.tipo++, achado);
       }
-      const nome = txt(ct ? pegar(ct, 'nome', 'razao_social', 'nome_fantasia', 'fisico.nome') : c.contato);
+      const nome = txt(ct ? pegar(ct, 'nome', 'nome_fantasia', 'razao_social', 'fisico.nome') : (c.contato ?? c.fornecedor));
       const porN = nome ? porNome.get(normNome(nome)) : undefined;
       if (porN) return (ligacao.nome++, porN);
       ligacao.nenhuma++;
       return null;
     };
 
-    const planoRecebimentos = await this.plano.daChave('recebimentos');
+    const planoRecebimentos = pagar ? { planoContaId: null as string | null } : await this.plano.daChave('recebimentos');
+    // Contas a pagar: classifica no plano de contas quando a categoria do Jueri tem o mesmo nome de uma conta daqui.
+    const planoPorNome = new Map<string, string>();
+    if (pagar) for (const pcta of await this.plano.todas()) if (pcta.paiId && pcta.ativo && !pcta.calculada) planoPorNome.set(normNome(pcta.nome), pcta.id);
+    let classificadas = 0;
     for (const c of contas) {
       this.checar();
       pc.lidos++;
@@ -1158,7 +1199,7 @@ export class JueriService {
         // O Jueri repete o id da conta em cada parcela: a chave leva a parcela junto.
         const parcelaTxt = txt(pegar(c, 'parcela'));
         const fracao = parcelaTxt?.match(/(\d+)\s*\/\s*(\d+)/);
-        const idj = `cr:${c.id}:${txt(c.numero_parcela) ?? ''}:${parcelaTxt ?? ''}:${txt(c.ocorrencia) ?? ''}`;
+        const idj = `${prefixo}${c.id}:${txt(c.numero_parcela) ?? ''}:${parcelaTxt ?? ''}:${txt(c.ocorrencia) ?? ''}`;
         if (vistos.has(idj)) {
           repetidas++;
           pc.ignorados++;
@@ -1166,7 +1207,7 @@ export class JueriService {
         }
         vistos.add(idj);
         const cobrado =
-          centavos(pegar(c, 'valor_cobrado', 'valor', 'valor_parcela', 'valor_aberto', 'valor_receber', 'valor_a_receber', 'saldo', 'valor_original', 'valor_documento', 'valor_bruto', 'valor_total', 'total')) ??
+          centavos(pegar(c, 'valor_cobrado', 'valor', 'valor_parcela', 'valor_aberto', 'valor_receber', 'valor_a_receber', 'valor_pagar', 'valor_a_pagar', 'saldo', 'valor_original', 'valor_documento', 'valor_bruto', 'valor_total', 'total')) ??
           primeiroCampo(c, /^(?!.*(pago|desconto|juros|multa|acrescimo|taxa))(valor|vl_|saldo|total)/i, centavos, (v) => v > 0);
         const pago = centavos(pegar(c, 'valor_pago')) ?? 0;
         const valor = cobrado !== null ? cobrado - (pago > 0 && pago < cobrado ? pago : 0) : null;
@@ -1181,19 +1222,23 @@ export class JueriService {
         const pessoaId = acharPessoa(c);
         const contato = txt(c.contato && typeof c.contato === 'object' ? pegar(c.contato as Reg, 'nome', 'razao_social', 'nome_fantasia', 'fisico.nome') : c.contato);
         const protestado = pegar(c, 'status_protestado', 'protestado') === true || String(pegar(c, 'status_protestado', 'protestado')) === '1';
+        const categoriaJueri = txt(pegar(c, 'categoria.nome', 'categoria.descricao', 'categoria', 'plano_conta.nome', 'plano_contas.nome', 'centro_custo.nome'));
+        const planoAchado = pagar && categoriaJueri ? (planoPorNome.get(normNome(categoriaJueri)) ?? null) : null;
+        if (planoAchado) classificadas++;
         const valores = {
           empresaId: matriz.id,
-          tipo: 'receber',
+          tipo,
           pessoaId,
-          descricao: [txt(c.descricao) ?? `Conta a receber nº ${pegar(c, 'numero_parcela', 'id')} (Jueri)`, !pessoaId && contato ? `· ${contato}` : null, pago > 0 ? '(saldo após pagamento parcial)' : null].filter(Boolean).join(' '),
-          categoria: txt(pegar(c, 'categoria.nome', 'categoria.descricao', 'categoria')) ?? 'Migração Jueri',
+          descricao: [txt(c.descricao) ?? `Conta ${rotulo} nº ${pegar(c, 'numero_parcela', 'id')} (Jueri)`, !pessoaId && contato ? `· ${contato}` : null, pago > 0 ? '(saldo após pagamento parcial)' : null].filter(Boolean).join(' '),
+          categoria: categoriaJueri ?? 'Migração Jueri',
           ...planoRecebimentos,
+          ...(pagar ? { planoContaId: planoAchado } : {}),
           valor,
           vencimento,
           parcela: (fracao ? Number(fracao[1]) : inteiro(parcelaTxt)) ?? 1,
           totalParcelas: (fracao ? Number(fracao[2]) : inteiro(pegar(c, 'total_parcelas', 'quantidade_parcelas'))) ?? 1,
           formaPagamento: txt(pegar(c, 'forma_pagamento.nome', 'forma_pagamento.descricao', 'forma_pagamento')),
-          status: protestado ? ('protestado' as const) : ('aberto' as const),
+          status: protestado && !pagar ? ('protestado' as const) : ('aberto' as const),
           origemTipo: 'jueri',
           idJueri: idj,
         };
@@ -1213,7 +1258,8 @@ export class JueriService {
         this.erro(pc, `Conta ${c.id}`, (e as Error).message);
       }
     }
-    pc.avisos.push(`R$ ${(total / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} a receber em aberto trazidos.`);
+    pc.avisos.push(`R$ ${(total / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ${rotulo} em aberto trazidos.`);
+    if (pagar) pc.avisos.push(`${classificadas} conta(s) já classificadas no plano de contas (categoria do Jueri com o mesmo nome de uma conta daqui); as outras ficam para classificar no Financeiro.`);
     pc.avisos.push(
       `Ligação com a pessoa: ${ligacao.campo + ligacao.documento + ligacao.tipo} pelo cadastro do Jueri, ${ligacao.nome} pelo nome, ${ligacao.nenhuma} sem pessoa (entram só com a descrição e o nome do contato).`,
     );
@@ -1226,7 +1272,7 @@ export class JueriService {
       const antigas = await tx
         .select({ id: titulos.id, j: titulos.idJueri, desc: titulos.descricao, pago: titulos.valorPago, cobranca: titulos.cobrancaExternaId })
         .from(titulos)
-        .where(and(like(titulos.idJueri, 'cr:%'), eq(titulos.status, 'aberto')));
+        .where(and(like(titulos.idJueri, `${prefixo}%`), eq(titulos.status, 'aberto')));
       let baixadas = 0;
       let conferir = 0;
       for (const t of antigas) {
@@ -1241,7 +1287,7 @@ export class JueriService {
       if (baixadas) pc.avisos.push(`${baixadas} conta(s) trazidas antes foram pagas ou canceladas no Jueri desde então: encerradas aqui.`);
       if (conferir) pc.avisos.push(`${conferir} conta(s) não estão mais em aberto no Jueri, mas já têm pagamento ou cobrança aqui: confira no Financeiro.`);
     }
-    if (zeradas) pc.avisos.push(`${zeradas} conta(s) sem saldo a receber (valor zero ou já paga): não entram.`);
+    if (zeradas) pc.avisos.push(`${zeradas} conta(s) sem saldo ${rotulo} (valor zero ou já paga): não entram.`);
     if (repetidas) pc.avisos.push(`${repetidas} linha(s) repetidas na resposta do Jueri: entraram uma vez só.`);
   }
 }

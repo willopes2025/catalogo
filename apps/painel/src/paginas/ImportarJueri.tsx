@@ -11,6 +11,7 @@ const ETAPAS: [string, string, string][] = [
   ['pessoas', 'Revendedoras, representantes e clientes', 'Com líderes, referências e telefones'],
   ['maletas', 'Maletas abertas', 'Pedidos "Aberto" do Jueri, com as peças que estão com cada uma'],
   ['financeiro', 'Contas a receber em aberto', ''],
+  ['pagar', 'Contas a pagar em aberto', 'Com o fornecedor ligado (importe também os cadastros) e classificadas no plano de contas quando a categoria do Jueri tem o mesmo nome'],
   ['historico', 'Histórico de acertos já baixados', 'Só para os relatórios (venda por mês, por consultora e por produto). Não mexe em estoque, maletas nem contas. Pode demorar.'],
   ['fotos', 'Fotos dos produtos', 'Baixadas do Jueri e guardadas no servidor; na simulação só são contadas'],
 ];

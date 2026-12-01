@@ -66,6 +66,13 @@ const jueri = {
     { id: 10, contato: 'Líder API Jueri', valor_cobrado: '100.00', valor_pago: '0.00', data_vencimento: '2027-01-05', numero_parcela: '10', parcela: '2/2', data_pagamento: null, status_protestado: false },
     { id: 11, contato: 'Ninguém Conhecido', valor_cobrado: '0.00', valor_pago: '0.00', data_vencimento: '2027-01-05', data_pagamento: null },
   ],
+  // Contas a pagar: fornecedor pelo id, pelo objeto e sem cadastro; uma já paga.
+  contasPagar: [
+    { id: 70, descricao: 'Banho de ouro lote 12', valor: '1200.00', data_vencimento: '2026-12-15', fk_fornecedor_id: 1, categoria: { nome: 'Aluguel e condomínio' } },
+    { id: 71, fornecedor: { id: 1, nome_fantasia: 'Fornecedor API', tipo: 'fornecedor' }, valor_cobrado: '300.00', valor_pago: '100.00', data_vencimento: '2026-12-20', parcela: '1/3' },
+    { id: 72, contato: 'Energia ES', valor: '250.00', data_vencimento: '2026-12-08' },
+    { id: 73, descricao: 'Já paga', valor: '90.00', data_vencimento: '2026-11-01', data_pagamento: '2026-11-01' },
+  ],
 };
 let seq = 0;
 const notas = new Map();
@@ -561,6 +568,7 @@ http
       if (rota === 'pedido') return responder(res, 200, lista(J.pedidos.map((p) => ({ id: p.id, codigo_pedido: p.codigo_pedido, status: 'Aberto', itens: [{ id: 1, '...': '...' }] }))));
       const ped = rota.match(/^pedido\/(\d+)$/);
       if (ped) return responder(res, 200, { data: [...J.pedidos, ...J.baixados].find((p) => String(p.id) === ped[1]) });
+      if (rota === 'financeiro/contas_a_pagar') return responder(res, 200, lista(J.contasPagar));
       if (rota === 'financeiro/contas_receber') {
         // A primeira chamada recebe "muitas requisições": o importador deve esperar e tentar de novo.
         if (!J.limitou) {

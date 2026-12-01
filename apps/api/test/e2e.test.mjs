@@ -1179,7 +1179,7 @@ test('Jueri pela API: testa a conexão, simula sem gravar, importa tudo e repeti
     }
     throw new Error('importação não terminou');
   };
-  const todas = ['cadastros', 'produtos', 'pessoas', 'maletas', 'financeiro', 'historico', 'fotos'];
+  const todas = ['cadastros', 'produtos', 'pessoas', 'maletas', 'financeiro', 'pagar', 'historico', 'fotos'];
   await ok('POST', '/jueri/importar', { simular: true, etapas: todas, localId: local.id });
   assert.equal((await chamar('POST', '/jueri/importar', { simular: true, etapas: todas, localId: local.id })).status, 400, 'uma de cada vez');
   let ex = await esperar();
@@ -1192,6 +1192,9 @@ test('Jueri pela API: testa a conexão, simula sem gravar, importa tudo e repeti
   assert.match(ex.partes['Maletas abertas'].erros[0], /9999/);
   assert.equal(ex.partes['Contas a receber'].criados, 4, 'só as contas em aberto, inclusive com nomes de campo fora da documentação e uma por parcela');
   assert.equal(ex.partes['Contas a receber'].ignorados, 2, 'linha repetida e conta zerada');
+  // Contas a pagar: o caminho é descoberto (o primeiro dá 404), só as em aberto, saldo após pagamento parcial.
+  assert.equal(ex.partes['Contas a pagar'].criados, 3, JSON.stringify(ex.partes['Contas a pagar']));
+  assert.ok(ex.partes['Contas a pagar'].avisos.some((x) => x.startsWith('R$ 1.650,00 a pagar')), JSON.stringify(ex.partes['Contas a pagar'].avisos));
   assert.ok(ex.partes['Maletas abertas'].motivos['produto(s) não encontrados: #'] === 1, 'problemas agrupados por motivo');
   assert.ok(ex.estruturas.pedidoItem.includes('fk_produto_id'));
   assert.equal((await chamar('GET', '/produtos/codigo/7899990090010')).status, 404, 'simulação não grava');
@@ -1207,6 +1210,17 @@ test('Jueri pela API: testa a conexão, simula sem gravar, importa tudo e repeti
   await ok('POST', '/jueri/importar', { simular: false, etapas: todas, localId: local.id, comissaoRepresentantePb: 1000 });
   ex = await esperar();
   assert.equal(ex.situacao, 'concluida', ex.erro);
+  {
+    const ap = (await ok('GET', '/financeiro/titulos?tipo=pagar&busca=Jueri')).itens ?? [];
+    const todasP = (await ok('GET', '/financeiro/titulos?tipo=pagar')).itens.filter((t) => /Banho de ouro lote 12|Conta a pagar nº (71|72)/.test(t.descricao));
+    assert.equal(todasP.length, 3, JSON.stringify(todasP.map((t) => t.descricao)));
+    const banho = todasP.find((t) => t.descricao.startsWith('Banho de ouro'));
+    assert.ok(banho.pessoaId, 'fornecedor ligado pelo id do Jueri');
+    assert.ok(banho.planoContaId, 'categoria "Aluguel e condomínio" achou a conta do plano com o mesmo nome');
+    assert.ok(todasP.find((t) => t.descricao.includes('nº 71')).pessoaId, 'fornecedor ligado pelo objeto');
+    assert.match(todasP.find((t) => t.descricao.includes('nº 72')).descricao, /Energia ES/, 'sem cadastro: nome na descrição');
+    void ap;
+  }
   // Numeração: a maleta aberta que veio do Jueri fica com o número do pedido de lá (se estiver livre),
   // e as maletas novas continuam depois do maior pedido do Jueri.
   const abertasJ = await ok('GET', '/maletas?aba=abertas');
