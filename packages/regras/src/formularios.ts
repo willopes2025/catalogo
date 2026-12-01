@@ -9,6 +9,33 @@ export type TipoCampo = (typeof TIPOS_CAMPO)[number];
 export const PAPEIS = ['nome', 'telefone', 'email', 'cpf', 'cidade', 'uf'] as const;
 export type Papel = (typeof PAPEIS)[number];
 
+/**
+ * Para onde vai a resposta no CRM. `campo` é o nome de um campo personalizado do card (alvo "lead") ou do contato
+ * (alvo "contato"); se ainda não existir, o sistema cria ao salvar o formulário. Só no card há dois destinos fixos:
+ * "@titulo" (nome do card) e "@etiqueta" (acrescenta etiqueta).
+ */
+export interface DestinoCrm {
+  alvo: 'lead' | 'contato';
+  campo: string;
+}
+
+export const DESTINO_TITULO = '@titulo';
+export const DESTINO_ETIQUETA = '@etiqueta';
+
+/** Tipo do campo do CRM que combina com o tipo da pergunta (usado ao criar o campo a partir do formulário). */
+export function tipoCampoCrm(tipo: TipoCampo): 'texto' | 'textao' | 'numero' | 'data' | 'lista' | 'multipla' | 'telefone' | 'email' {
+  switch (tipo) {
+    case 'texto_longo': return 'textao';
+    case 'telefone': return 'telefone';
+    case 'email': return 'email';
+    case 'numero': case 'nota': return 'numero';
+    case 'data': return 'data';
+    case 'escolha': return 'lista';
+    case 'multipla': return 'multipla';
+    default: return 'texto';
+  }
+}
+
 export interface CampoFormulario {
   id: string;
   tipo: TipoCampo;
@@ -17,6 +44,8 @@ export interface CampoFormulario {
   opcoes?: string[];
   ajuda?: string | null;
   papel?: Papel | null;
+  /** Leva a resposta para o card/contato do lead no CRM. */
+  destino?: DestinoCrm | null;
 }
 
 export type ValorResposta = string | number | string[] | null;

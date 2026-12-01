@@ -3,13 +3,13 @@ import { BadRequestException, Body, Controller, Delete, Get, Inject, Logger, Not
 import type { Request } from 'express';
 import { and, inArray, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PAPEIS, TIPOS_CAMPO, calcularNps, gerarSlug, validarRespostas, type CampoFormulario } from '@aritana/regras';
+import { DESTINO_ETIQUETA, DESTINO_TITULO, PAPEIS, TIPOS_CAMPO, calcularNps, gerarSlug, tipoCampoCrm, validarRespostas, type CampoFormulario, type ValorResposta } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Publico, Usuario, type UsuarioLogado } from '../comum/auth';
 import { opcional, validar } from '../comum/validacao';
 import { Limitador } from '../comum/limitador';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { candidaturaNotas, candidaturas, crmLeads, formularioRascunhos, formularioRespostas, formularios, pessoas } from '../db/schema';
+import { candidaturaNotas, candidaturas, crmCampos, crmContatos, crmLeads, formularioRascunhos, formularioRespostas, formularios, pessoas } from '../db/schema';
 import { MODELOS_FORMULARIO } from './modelos';
 import { CrmService } from '../crm/crm.service';
 
@@ -25,6 +25,11 @@ const campoSchema = z
     opcoes: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
     ajuda: opcional(300),
     papel: z.enum(PAPEIS).nullable().optional(),
+    destino: z
+      .object({ alvo: z.enum(['lead', 'contato']), campo: z.string().trim().min(1, 'Dê um nome ao campo do CRM').max(60) })
+      .refine((d) => !d.campo.startsWith('@') || (d.alvo === 'lead' && [DESTINO_TITULO, DESTINO_ETIQUETA].includes(d.campo)), { message: 'Destino do CRM inválido' })
+      .nullable()
+      .optional(),
   })
   .refine((c) => !['escolha', 'multipla'].includes(c.tipo) || (c.opcoes?.length ?? 0) >= 2, { message: 'Perguntas de escolha precisam de ao menos 2 opções', path: ['opcoes'] });
 
@@ -100,7 +105,8 @@ export class FormulariosController {
   async criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(formSchema, body);
     const slug = d.slug ? await this.slugLivre(d.slug) : await this.slugLivre(d.titulo);
-    const [f] = await this.db.insert(formularios).values({ ...d, slug }).returning();
+    const campos = await this.garantirCamposCrm(d.campos as CampoFormulario[]);
+    const [f] = await this.db.insert(formularios).values({ ...d, campos, slug }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'formulario', entidadeId: f.id });
     return f;
   }
@@ -112,7 +118,8 @@ export class FormulariosController {
     if (!atual) throw new NotFoundException('Formulário não encontrado.');
     const d = validar(formSchema, { ...atual, descricao: atual.descricao ?? null, mensagemFinal: atual.mensagemFinal ?? null, consentimento: atual.consentimento ?? null, ...(body as object) });
     const slug = d.slug && d.slug !== atual.slug ? await this.slugLivre(d.slug, id) : atual.slug;
-    const [f] = await this.db.update(formularios).set({ ...d, slug, atualizadoEm: new Date() }).where(eq(formularios.id, id)).returning();
+    const campos = await this.garantirCamposCrm(d.campos as CampoFormulario[]);
+    const [f] = await this.db.update(formularios).set({ ...d, campos, slug, atualizadoEm: new Date() }).where(eq(formularios.id, id)).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'formulario', entidadeId: id });
     return f;
   }
@@ -161,13 +168,70 @@ export class FormulariosController {
 
   // ───── Público ─────
 
+  /**
+   * Perguntas ligadas a um campo do CRM que ainda não existe: cria o campo personalizado (do card ou do contato) com o
+   * tipo que combina com a pergunta. Se já existe, usa o nome exatamente como está cadastrado.
+   */
+  private async garantirCamposCrm(campos: CampoFormulario[]): Promise<CampoFormulario[]> {
+    const saida: CampoFormulario[] = [];
+    for (const c of campos) {
+      const d = c.destino;
+      if (!d || d.campo.startsWith('@')) { saida.push(c); continue; }
+      const [ja] = await this.db.select({ nome: crmCampos.nome }).from(crmCampos).where(and(eq(crmCampos.entidade, d.alvo), sql`lower(${crmCampos.nome}) = lower(${d.campo})`));
+      if (ja) { saida.push({ ...c, destino: { alvo: d.alvo, campo: ja.nome } }); continue; }
+      const [{ ordem }] = await this.db.select({ ordem: sql<number>`coalesce(max(${crmCampos.ordem}),0)+1` }).from(crmCampos).where(eq(crmCampos.entidade, d.alvo));
+      await this.db.insert(crmCampos).values({ entidade: d.alvo, nome: d.campo, tipo: tipoCampoCrm(c.tipo), opcoes: ['escolha', 'multipla'].includes(c.tipo) ? (c.opcoes ?? []) : [], ordem }).onConflictDoNothing();
+      saida.push(c);
+    }
+    return saida;
+  }
+
+  /** O que cada resposta leva para o card e para o contato (campos personalizados, título e etiquetas). */
+  private async destinosDoCrm(campos: CampoFormulario[], valores: Record<string, ValorResposta>) {
+    const lead: Record<string, string> = {};
+    const contato: Record<string, string> = {};
+    const etiquetas: string[] = [];
+    let titulo: string | null = null;
+    if (!campos.some((c) => c.destino)) return { lead, contato, etiquetas, titulo };
+    const defs = new Map((await this.db.select({ entidade: crmCampos.entidade, nome: crmCampos.nome, tipo: crmCampos.tipo }).from(crmCampos)).map((x) => [`${x.entidade}|${x.nome.toLowerCase()}`, x]));
+    for (const c of campos) {
+      const d = c.destino;
+      const v = valores[c.id];
+      if (!d || v === null || v === undefined || v === '') continue;
+      const lista = Array.isArray(v) ? v.map(String) : [String(v)];
+      if (d.campo === DESTINO_TITULO) { titulo = lista.join(' ').trim().slice(0, 200) || null; continue; }
+      if (d.campo === DESTINO_ETIQUETA) { for (const x of lista) if (x.trim()) etiquetas.push(x.trim().slice(0, 40)); continue; }
+      const def = defs.get(`${d.alvo}|${d.campo.toLowerCase()}`);
+      const texto = lista.join(def?.tipo === 'multipla' ? '; ' : ', ').slice(0, 500);
+      (d.alvo === 'lead' ? lead : contato)[def?.nome ?? d.campo] = texto;
+    }
+    return { lead, contato, etiquetas: [...new Set(etiquetas)], titulo };
+  }
+
+  private async gravarDestinosNoCrm(leadId: string | null, contatoId: string | null, x: Awaited<ReturnType<FormulariosController['destinosDoCrm']>>) {
+    if (leadId && (Object.keys(x.lead).length || x.titulo || x.etiquetas.length)) {
+      await this.db
+        .update(crmLeads)
+        .set({
+          ...(Object.keys(x.lead).length ? { camposExtras: sql`${crmLeads.camposExtras} || ${JSON.stringify(x.lead)}::jsonb` } : {}),
+          ...(x.titulo ? { titulo: x.titulo } : {}),
+          ...(x.etiquetas.length ? { etiquetas: sql`(select coalesce(jsonb_agg(distinct e), '[]'::jsonb) from jsonb_array_elements_text(${crmLeads.etiquetas} || ${JSON.stringify(x.etiquetas)}::jsonb) e)` } : {}),
+        })
+        .where(eq(crmLeads.id, leadId));
+    }
+    if (contatoId && Object.keys(x.contato).length) {
+      await this.db.update(crmContatos).set({ camposExtras: sql`${crmContatos.camposExtras} || ${JSON.stringify(x.contato)}::jsonb` }).where(eq(crmContatos.id, contatoId));
+    }
+  }
+
   @Publico()
   @Get('publico/formularios/:slug')
   async publico(@Param('slug') slug: string) {
     const [f] = await this.db.select().from(formularios).where(and(eq(formularios.slug, slug), eq(formularios.ativo, true)));
     if (!f) throw new NotFoundException('Formulário não encontrado ou encerrado.');
     const { id: _i, acao: _a, criadoEm: _c, atualizadoEm: _u, ...publico } = f;
-    return publico;
+    // Para onde a resposta vai no CRM é assunto interno: não vai para a página pública.
+    return { ...publico, campos: publico.campos.map(({ destino: _d, ...c }) => c) };
   }
 
   /** Card ligado a esta visita do formulário: pelo link rastreado (?l=card) ou pelo telefone já digitado. */
@@ -318,8 +382,13 @@ export class FormulariosController {
         .map(([rot, v]) => `• ${rot}: ${Array.isArray(v) ? v.join(', ') : String(v)}`.slice(0, 400))
         .join('\n');
       if (alvos.size) await this.db.update(formularioRascunhos).set({ enviadoEm: new Date(), valores: r.valores, tentativaErro: null }).where(and(eq(formularioRascunhos.formularioId, f.id), inArray(formularioRascunhos.leadId, [...alvos.keys()])));
+      const destinos = await this.destinosDoCrm(f.campos, r.valores);
       for (const l of alvos.values()) {
         await this.crm.evento(l.id, 'sistema', `📝 Respondeu o formulário "${f.titulo}"${rastreado === l.id ? ' (pelo link da conversa)' : ''}:\n${respostas}`);
+        // Respostas ligadas a campos do card/contato: já vão preenchidas (sem digitar de novo).
+        await this.gravarDestinosNoCrm(l.id, l.contatoId, destinos).catch((e) => this.log.warn(`Campos do CRM não gravados (${f.slug}): ${(e as Error).message}`));
+        const preenchidos = [...Object.keys(destinos.lead), ...Object.keys(destinos.contato), ...(destinos.titulo ? ['Título do card'] : []), ...(destinos.etiquetas.length ? ['Etiquetas'] : [])];
+        if (preenchidos.length) await this.crm.evento(l.id, 'sistema', `🧩 Campos preenchidos pelo formulário: ${preenchidos.join(', ')}.`);
         // A candidatura que o formulário abriu fica ligada a este card (não nasce outro card duplicado).
         if (r2.candidaturaId && !l.candidaturaId) await this.db.update(crmLeads).set({ candidaturaId: r2.candidaturaId }).where(and(eq(crmLeads.id, l.id), sql`${crmLeads.candidaturaId} is null`)).catch(() => undefined);
         // Candidata que enviou o pré-cadastro: o card do recrutamento avança para "Entrevista" (só para frente).
@@ -340,13 +409,16 @@ export class FormulariosController {
         const extras: Record<string, string> = {};
         for (const c of f.campos) {
           const v = r.valores[c.id];
-          if (v === null || v === undefined || ['nome', 'telefone', 'cpf'].includes(c.papel ?? '')) continue;
+          if (v === null || v === undefined || c.destino || ['nome', 'telefone', 'cpf'].includes(c.papel ?? '')) continue;
           const rotulo = c.papel === 'cidade' ? 'Cidade' : c.papel === 'uf' ? 'UF' : c.rotulo.slice(0, 60);
           extras[rotulo] = (Array.isArray(v) ? v.join(', ') : String(v)).slice(0, 300);
         }
         const contato = await this.crm.garantirContato({ telefone, nome, email: porPapel('email'), pessoaId: r2.pessoaId });
+        const destinos = await this.destinosDoCrm(f.campos, r.valores);
+        Object.assign(extras, destinos.lead);
+        if (Object.keys(destinos.contato).length) await this.gravarDestinosNoCrm(null, contato.id, destinos);
         if (!(await this.crm.leadAberto(contato.id, f.funilId))) {
-          await this.crm.criarLead({ funilId: f.funilId, contatoId: contato.id, titulo: nome, pessoaId: r2.pessoaId, origem: { ...origem, formulario: f.slug }, camposExtras: extras });
+          await this.crm.criarLead({ funilId: f.funilId, contatoId: contato.id, titulo: destinos.titulo ?? nome, pessoaId: r2.pessoaId, origem: { ...origem, formulario: f.slug }, camposExtras: extras, etiquetas: destinos.etiquetas });
         }
       } catch (e) {
         // Telefone que não serve para WhatsApp etc.: a resposta e o cadastro já ficaram; só o card não.

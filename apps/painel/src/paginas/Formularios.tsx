@@ -4,7 +4,7 @@ import { api, pode } from '../api';
 import { dataHora } from '../formato';
 import { Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
 
-interface CampoForm { id: string; tipo: string; rotulo: string; obrigatorio: boolean; opcoes?: string[]; ajuda?: string | null; papel?: string | null }
+interface CampoForm { id: string; tipo: string; rotulo: string; obrigatorio: boolean; opcoes?: string[]; ajuda?: string | null; papel?: string | null; destino?: { alvo: 'lead' | 'contato'; campo: string } | null }
 interface Form { id?: string; slug?: string; titulo: string; descricao: string | null; campos: CampoForm[]; acao: string; funilId?: string | null; mensagemFinal: string | null; consentimento: string | null; ativo?: boolean }
 
 const TIPOS: [string, string][] = [['texto', 'Texto curto'], ['texto_longo', 'Texto longo'], ['telefone', 'Telefone'], ['email', 'E-mail'], ['cpf', 'CPF'], ['numero', 'Número'], ['data', 'Data'], ['escolha', 'Escolha uma opção'], ['multipla', 'Várias opções'], ['nota', 'Nota de 0 a 10']];
@@ -78,10 +78,50 @@ export function Formularios() {
   );
 }
 
+const NATIVOS = [['@titulo', 'Nome (título) do card'], ['@etiqueta', 'Etiqueta do card']] as const;
+
+/** Escolhe para onde a pergunta vai no CRM: campo do card, campo do contato, título/etiqueta, ou um campo novo. */
+function SelectDestino({ c, existentes, mudar }: { c: CampoForm; existentes: { entidade: 'lead' | 'contato'; nome: string }[]; mudar: (d: CampoForm['destino']) => void }) {
+  const d = c.destino ?? null;
+  const chave = d ? `${d.alvo}|${d.campo}` : '';
+  const conhecido = !d || d.campo.startsWith('@') || existentes.some((x) => x.entidade === d.alvo && x.nome.toLowerCase() === d.campo.toLowerCase());
+  const novo = !!d && !conhecido;
+  return (
+    <div className="flex" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <select
+        value={novo ? 'novo' : conhecido ? (d && !d.campo.startsWith('@') ? `${d.alvo}|${existentes.find((x) => x.entidade === d.alvo && x.nome.toLowerCase() === d.campo.toLowerCase())?.nome ?? d.campo}` : chave) : ''}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (!v) return mudar(null);
+          if (v === 'novo-lead' || v === 'novo-contato') return mudar({ alvo: v === 'novo-lead' ? 'lead' : 'contato', campo: (c.rotulo || 'Novo campo').slice(0, 60) });
+          const [alvo, campo] = v.split('|');
+          mudar({ alvo: alvo as 'lead' | 'contato', campo });
+        }}
+      >
+        <option value="">— Não levar —</option>
+        <optgroup label="Card do lead">
+          {NATIVOS.map(([k, v]) => <option key={k} value={`lead|${k}`}>{v}</option>)}
+          {existentes.filter((x) => x.entidade === 'lead').map((x) => <option key={x.nome} value={`lead|${x.nome}`}>Campo: {x.nome}</option>)}
+          <option value="novo-lead">➕ Criar campo novo no card</option>
+        </optgroup>
+        <optgroup label="Contato">
+          {existentes.filter((x) => x.entidade === 'contato').map((x) => <option key={x.nome} value={`contato|${x.nome}`}>Campo: {x.nome}</option>)}
+          <option value="novo-contato">➕ Criar campo novo no contato</option>
+        </optgroup>
+        {novo && <option value="novo">➕ Novo campo {d!.alvo === 'lead' ? 'no card' : 'no contato'}: {d!.campo}</option>}
+      </select>
+      {novo && (
+        <input style={{ flex: 1, minWidth: 160 }} value={d!.campo} maxLength={60} onChange={(e) => mudar({ alvo: d!.alvo, campo: e.target.value })} placeholder="Nome do campo novo" title="O campo é criado quando você salva o formulário" />
+      )}
+    </div>
+  );
+}
+
 function Editor({ id, base, voltar }: { id: string | null; base?: Form; voltar: () => void }) {
   const qc = useQueryClient();
   const atual = useQuery({ queryKey: ['formulario', id], queryFn: () => api<Form>(`/formularios/${id}`), enabled: !!id });
   const funis = useQuery({ queryKey: ['crm', 'funis-simples'], queryFn: () => api<{ id: string; nome: string }[]>('/crm/funis'), enabled: pode('crm', 'ver') });
+  const camposCrm = useQuery({ queryKey: ['crm', 'campos'], queryFn: () => api<{ id: string; entidade: 'lead' | 'contato'; nome: string }[]>('/crm/campos'), enabled: pode('crm', 'ver') });
   const [f, setF] = useState<Form | null>(base ?? null);
   useEffect(() => { if (atual.data) setF(atual.data); }, [atual.data]);
   const salvar = useMutation({
@@ -134,6 +174,9 @@ function Editor({ id, base, voltar }: { id: string | null; base?: Form; voltar: 
             <Campo rotulo="Pergunta" className="l2"><input value={c.rotulo} onChange={(e) => mudarCampo(i, { rotulo: e.target.value })} /></Campo>
             <Campo rotulo="Tipo de resposta"><select value={c.tipo} onChange={(e) => mudarCampo(i, { tipo: e.target.value, opcoes: ['escolha', 'multipla'].includes(e.target.value) ? c.opcoes ?? ['', ''] : undefined })}>{TIPOS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
             <Campo rotulo="Papel no cadastro"><select value={c.papel ?? ''} onChange={(e) => mudarCampo(i, { papel: e.target.value || null })}>{PAPEIS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
+            <Campo rotulo="Levar a resposta para o CRM" className="l2" ajuda="A resposta já chega preenchida no card (ou no contato) do lead, sem digitar de novo. Escolha um campo que já existe ou crie um novo com o nome da pergunta.">
+              <SelectDestino c={c} existentes={camposCrm.data ?? []} mudar={(d) => mudarCampo(i, { destino: d })} />
+            </Campo>
             {['escolha', 'multipla'].includes(c.tipo) && (
               <Campo rotulo="Opções (uma por linha)" className="l2"><textarea rows={4} value={(c.opcoes ?? []).join('\n')} onChange={(e) => mudarCampo(i, { opcoes: e.target.value.split('\n') })} /></Campo>
             )}

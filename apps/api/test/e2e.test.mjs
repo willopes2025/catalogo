@@ -5558,3 +5558,56 @@ test('cadastro: links de documentos (Google Drive) com quem adicionou', async ()
   assert.equal((await ok('GET', `/pessoas/${ctx.rep.id}`)).links.length, 1);
   await ok('POST', `/pessoas/${ctx.rep.id}/links`, { links: [] });
 });
+
+test('formulário ligado ao CRM: a resposta já chega nos campos do card e do contato (existente ou criado pelo formulário)', async () => {
+  const funil = (await ok('GET', '/crm/funis'))[0];
+  const lead = await ok('POST', '/crm/leads', { funilId: funil.id, nome: 'Lead Campos Form', telefone: '27966660011' });
+  // Um campo que já existia no card: o formulário usa o nome como está cadastrado, mesmo digitado em minúsculas.
+  await ok('POST', '/crm/campos', { entidade: 'lead', nome: 'Cidade da cliente', tipo: 'texto' });
+  const campos = [
+    { id: 'nome', tipo: 'texto', rotulo: 'Nome', obrigatorio: true, papel: 'nome' },
+    { id: 'tel', tipo: 'telefone', rotulo: 'WhatsApp', obrigatorio: true, papel: 'telefone' },
+    { id: 'cidade', tipo: 'texto', rotulo: 'Cidade', obrigatorio: false, destino: { alvo: 'lead', campo: 'cidade da cliente' } },
+    { id: 'renda', tipo: 'numero', rotulo: 'Renda mensal aproximada', obrigatorio: false, destino: { alvo: 'lead', campo: 'Renda mensal' } },
+    { id: 'peca', tipo: 'multipla', rotulo: 'Peças que mais vende', obrigatorio: false, opcoes: ['Anéis', 'Brincos', 'Colares'], destino: { alvo: 'lead', campo: 'Peças de interesse' } },
+    { id: 'tem', tipo: 'escolha', rotulo: 'Já revende?', obrigatorio: false, opcoes: ['Sim', 'Não'], destino: { alvo: 'contato', campo: 'Já revende' } },
+    { id: 'loja', tipo: 'texto', rotulo: 'Nome do salão', obrigatorio: false, destino: { alvo: 'lead', campo: '@titulo' } },
+    { id: 'etq', tipo: 'escolha', rotulo: 'Como conheceu', obrigatorio: false, opcoes: ['Instagram', 'Indicação'], destino: { alvo: 'lead', campo: '@etiqueta' } },
+  ];
+  const f = await ok('POST', '/formularios', { titulo: 'Pré-cadastro ligado ao CRM', descricao: null, campos, acao: 'nenhuma' });
+  // O campo que não existia foi criado com o tipo da pergunta; o que existia manteve o nome cadastrado.
+  const defs = await ok('GET', '/crm/campos');
+  const def = (entidade, nome) => defs.find((x) => x.entidade === entidade && x.nome === nome);
+  assert.equal(def('lead', 'Renda mensal')?.tipo, 'numero');
+  assert.equal(def('lead', 'Peças de interesse')?.tipo, 'multipla');
+  assert.deepEqual(def('lead', 'Peças de interesse')?.opcoes, ['Anéis', 'Brincos', 'Colares']);
+  assert.equal(def('contato', 'Já revende')?.tipo, 'lista');
+  assert.equal(defs.filter((x) => x.entidade === 'lead' && x.nome.toLowerCase() === 'cidade da cliente').length, 1, 'não duplica o campo existente');
+  assert.equal(f.campos.find((c) => c.id === 'cidade').destino.campo, 'Cidade da cliente');
+  // A página pública não mostra para onde as respostas vão.
+  assert.equal(JSON.stringify(await ok('GET', `/publico/formularios/${f.slug}`)).includes('destino'), false);
+  // Destino inválido é recusado.
+  assert.equal((await chamar('POST', '/formularios', { titulo: 'Destino ruim', campos: [{ id: 'a', tipo: 'texto', rotulo: 'A', obrigatorio: false, destino: { alvo: 'contato', campo: '@titulo' } }], acao: 'nenhuma' })).status, 400);
+  // Resposta pelo link da conversa: tudo cai no card e no contato.
+  const salvo = token;
+  token = '';
+  await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Lead Campos Form', tel: '27966660011', cidade: 'Iconha', renda: 3500, peca: ['Anéis', 'Colares'], tem: 'Não', loja: 'Salão da Bia', etq: 'Indicação' }, origem: { l: lead.id } });
+  token = salvo;
+  const d = await ok('GET', `/crm/leads/${lead.id}`);
+  assert.equal(d.camposExtras['Cidade da cliente'], 'Iconha');
+  assert.equal(d.camposExtras['Renda mensal'], '3500');
+  assert.equal(d.camposExtras['Peças de interesse'], 'Anéis; Colares', 'lista de várias opções no formato do campo');
+  assert.equal(d.titulo, 'Salão da Bia');
+  assert.ok(d.etiquetas.includes('Indicação'));
+  assert.equal(d.contato.camposExtras['Já revende'], 'Não');
+  assert.ok(d.eventos.some((e) => e.texto.startsWith('🧩 Campos preenchidos pelo formulário:') && e.texto.includes('Renda mensal')));
+  // Responder de novo atualiza sem apagar o que já estava no card.
+  token = '';
+  await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Lead Campos Form', tel: '27966660011', renda: 4200 }, origem: { l: lead.id } });
+  token = salvo;
+  const d2 = await ok('GET', `/crm/leads/${lead.id}`);
+  assert.equal(d2.camposExtras['Renda mensal'], '4200');
+  assert.equal(d2.camposExtras['Cidade da cliente'], 'Iconha');
+  assert.equal(d2.etiquetas.filter((e) => e === 'Indicação').length, 1, 'etiqueta não duplica');
+  await ok('DELETE', `/formularios/${f.id}`);
+});

@@ -180,6 +180,7 @@ const SECOES: Secao[] = [
     id: 'formularios',
     titulo: 'Formulários: pesquisas, cadastros e inscrições',
     passos: [
+      { t: 'Levar as respostas para o card do lead', d: 'Em cada pergunta, "Levar a resposta para o CRM": escolha um campo que já existe no card ou no contato, o nome (título) do card, uma etiqueta, ou "Criar campo novo" (ele nasce com o nome da pergunta e o tipo certo ao salvar o formulário). Quando a pessoa responde pelo link que o sistema manda na conversa, os campos do card já ficam preenchidos, e responder de novo só atualiza.' },
       { t: 'Comece por um modelo', d: 'Formulários › escolha "Pesquisa de satisfação", "Cadastro de cliente" ou "Inscrição no evento", ou comece em branco. Ajuste as perguntas e salve.' },
       { t: 'Cadastro automático', d: 'Em "Ao receber uma resposta", escolha cadastrar cliente ou abrir candidatura. Marque a pergunta do nome e a do telefone com o papel certo; o mesmo telefone não duplica o cadastro.' },
       { t: 'Divulgue o link', d: '"Copiar link" e mande pelo WhatsApp, Instagram ou QR code no balcão. Para saber de onde veio cada resposta, gere o link em Marketing › Gerar link rastreável.' },
