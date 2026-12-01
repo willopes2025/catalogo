@@ -37,6 +37,8 @@ function Numeros() {
   const [editando, setEditando] = useState<string | null>(null);
   const [recemCriado, setRecemCriado] = useState<string | null>(null);
   const admin = pode('configuracoes', 'editar');
+  const qcN = useQueryClient();
+  const limpar = useMutation({ mutationFn: () => api<{ removidas: string[] }>('/crm/canais-limpar-sessoes', { corpo: {} }), onSuccess: () => qcN.invalidateQueries({ queryKey: ['crm'] }) });
   if (canais.isLoading) return <Carregando />;
   const qrProprio = !!opcoes.data?.qrcodeProprio;
   return (
@@ -48,6 +50,8 @@ function Numeros() {
           <button className="botao claro" onClick={() => setNovo('oficial')}>+ WhatsApp oficial (Meta)</button>
           <button className="botao claro" title="Direct do Instagram pela API oficial da Meta" onClick={() => setNovo('instagram')}>+ Instagram (Direct)</button>
           <button className="botao claro" title="Só para quem já tem conta paga na Z-API. O normal é usar o QR code (Evolution API)." onClick={() => setNovo('qrcode')}>+ Z-API (só se já tiver conta)</button>
+          {qrProprio && <button className="botao claro" title="Apaga do servidor as sessões de números que já foram excluídos (elas ficam presas ao celular e derrubam a conexão do número novo)" disabled={limpar.isPending} onClick={() => limpar.mutate()}>{limpar.isPending ? 'Limpando…' : 'Limpar sessões antigas'}</button>}
+          {limpar.data && <span className="muted" style={{ fontSize: 13 }}>{limpar.data.removidas.length ? `${limpar.data.removidas.length} sessão(ões) antiga(s) removida(s).` : 'Nenhuma sessão antiga encontrada.'}</span>}
           {opcoes.data && !qrProprio && <span className="muted" style={{ fontSize: 13 }}>A Evolution por QR code fica disponível depois de rodar o instalador da VPS de novo. Com token já funciona.</span>}
         </div>
       )}
@@ -67,6 +71,7 @@ function CartaoCanal({ canal: c, editar, destaque }: { canal: Canal; editar: () 
   const [copiado, setCopiado] = useState(false);
   const [historico, setHistorico] = useState(false);
   const excluir = useMutation({ mutationFn: () => api<{ apagado: boolean }>(`/crm/canais/${c.id}`, { metodo: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm'] }) });
+  const reconectar = useMutation({ mutationFn: () => api<{ qrcode: string | null }>(`/crm/canais/${c.id}/reconectar`, { corpo: {} }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm'] }) });
   const confirmarExclusao = () =>
     window.confirm(
       `Excluir o número "${c.nome}"?\n\n` +
@@ -92,6 +97,7 @@ function CartaoCanal({ canal: c, editar, destaque }: { canal: Canal; editar: () 
           <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
             {c.tipo === 'oficial' && pode('crm', 'excluir') && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => acao.mutate('templates')}>Sincronizar templates</button>}
             {c.tipo !== 'oficial' && c.tipo !== 'instagram' && <button className="botao claro pequeno" title="Use se as mensagens recebidas pararam de chegar: reaponta o aviso para o sistema e reinicia a conexão com o WhatsApp, sem pedir QR" disabled={acao.isPending} onClick={() => acao.mutate('webhook')}>Mensagens não chegam? Reiniciar</button>}
+            {c.tipo === 'evolution' && !c.config?.servidor && <button className="botao claro pequeno" title="Use quando o número aparece conectado mas a mensagem não sai (erro 1006 / Connection Closed): apaga a sessão antiga e gera um QR code novo. O número e as conversas continuam." disabled={reconectar.isPending} onClick={() => window.confirm(`Reconectar "${c.nome}" do zero?\n\nA sessão atual é apagada e você lê um QR code novo com o celular deste número. As conversas e o cadastro continuam.`) && reconectar.mutate()}>{reconectar.isPending ? 'Reconectando…' : 'Reconectar do zero'}</button>}
             {c.tipo !== 'oficial' && c.tipo !== 'instagram' && sit.data?.conectado && <button className="botao claro pequeno" onClick={() => window.confirm('Desconectar este celular do sistema?') && acao.mutate('desconectar')}>Desconectar</button>}
             {c.tipo === 'evolution' && <button className="botao claro pequeno" title="Trazer as conversas antigas deste número, pelo período que você escolher" onClick={() => setHistorico((v) => !v)}>{historico ? 'Fechar histórico' : 'Importar histórico'}</button>}
             <button className="botao claro pequeno" onClick={editar}>Editar</button>
@@ -101,7 +107,8 @@ function CartaoCanal({ canal: c, editar, destaque }: { canal: Canal; editar: () 
       </div>
       {historico && c.tipo === 'evolution' && <ImportarHistorico canal={c} />}
       {acao.data?.total !== undefined && <div className="aviso ok" style={{ marginTop: 8 }}>{acao.data.total} template(s) na Meta, {acao.data.aprovados} aprovado(s).</div>}
-      {(acao.error || excluir.error) && <Erro erro={acao.error ?? excluir.error} />}
+      {!!c.repetidoCom?.length && <div className="aviso" style={{ marginTop: 8 }}>⚠️ Existe outro número cadastrado com o mesmo nome ou telefone. Se for o mesmo celular, exclua o que sobrou: dois cadastros disputando o mesmo WhatsApp derrubam a conexão e as mensagens não saem.</div>}
+      {(acao.error || excluir.error || reconectar.error) && <Erro erro={acao.error ?? excluir.error ?? reconectar.error} />}
       {c.tipo !== 'oficial' && sit.data && !sit.data.conectado && sit.data.qrcode && (
         <div className="flex" style={{ gap: 18, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <img src={sit.data.qrcode} alt="QR code para conectar" style={{ width: 240, height: 240, background: '#fff', padding: 8, borderRadius: 8, border: '1px solid var(--linha)' }} />

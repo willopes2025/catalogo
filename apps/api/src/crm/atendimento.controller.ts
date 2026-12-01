@@ -1373,6 +1373,22 @@ export class AtendimentoController {
     return r;
   }
 
+  /** Apaga e recria a sessão do número no servidor (mesmo cadastro e conversas) e devolve o QR code. */
+  @Post('crm/canais/:id/reconectar')
+  @Permissao('configuracoes', 'editar')
+  async reconectar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const r = await this.canais.reconectarDoZero(id);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'reconectar', entidade: 'crm_canal', entidadeId: id });
+    return r;
+  }
+
+  /** Remove do servidor as sessões de números já excluídos (que disputam o celular com a sessão nova). */
+  @Post('crm/canais-limpar-sessoes')
+  @Permissao('configuracoes', 'editar')
+  limparSessoes() {
+    return this.canais.limparInstanciasOrfas();
+  }
+
   @Post('crm/canais/:id/desconectar')
   @Permissao('configuracoes', 'editar')
   desconectar(@Param('id', ParseUUIDPipe) id: string) {

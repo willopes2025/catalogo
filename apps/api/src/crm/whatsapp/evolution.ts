@@ -97,6 +97,18 @@ export async function apagarInstancia(instancia: string) {
   await chamar(`instance/delete/${encodeURIComponent(instancia)}`, { method: 'DELETE' }).catch(() => undefined);
 }
 
+/** Nomes de todas as instâncias que existem no servidor próprio da VPS. */
+export async function listarInstancias(): Promise<{ nome: string; estado: string }[]> {
+  const r = await chamar<unknown>('instance/fetchInstances');
+  const lista = Array.isArray(r) ? (r as Record<string, any>[]) : [];
+  return lista
+    .map((i) => ({ nome: String(i.name ?? i.instanceName ?? i.instance?.instanceName ?? ''), estado: String(i.connectionStatus ?? i.instance?.status ?? '') }))
+    .filter((i) => i.nome);
+}
+
+/** Erros de quem está "conectado" no servidor mas com a sessão do WhatsApp caída (1006 = conexão cortada). */
+export const SESSAO_CAIDA = /connection closed|1006|not connected|connection lost|stream errored|socket|closed/i;
+
 /** Número que veio do WhatsApp: "5527999990000@s.whatsapp.net" → "5527999990000". */
 const numeroDoJid = (jid?: string | null) => (jid && /@s\.whatsapp\.net$/.test(jid) ? jid.split('@')[0].split(':')[0].replace(/\D/g, '') : '');
 
@@ -112,7 +124,33 @@ export class ConexaoEvolution implements Conexao {
     return encodeURIComponent(this.instancia);
   }
 
+  /**
+   * Manda a mensagem. Se a sessão caiu (o servidor diz "conectado" mas o WhatsApp respondeu "Connection Closed" / 1006),
+   * reinicia a conexão, espera voltar e tenta de novo uma vez, sem a equipe precisar fazer nada.
+   */
   async enviar(m: MensagemSaida) {
+    try {
+      return await this.enviarUma(m);
+    } catch (e) {
+      if (!(e instanceof ErroCanal) || !SESSAO_CAIDA.test(e.message) || this.fora) throw e;
+      // Desconectado de verdade (não está "open"): não adianta reiniciar, precisa ler o QR.
+      const agora = await this.estado().catch(() => 'close');
+      if (agora !== 'open') throw new ErroCanal('Este número de WhatsApp está desconectado. Vá em CRM › Configurar › Números de WhatsApp e leia o QR code de novo.');
+      try {
+        await this.reiniciar();
+        for (let i = 0; i < 10; i++) {
+          await new Promise((ok) => setTimeout(ok, Number(process.env.EVOLUTION_ESPERA_MS ?? 2000)));
+          if ((await this.estado().catch(() => 'close')) === 'open') break;
+        }
+        return await this.enviarUma(m);
+      } catch (e2) {
+        if (e2 instanceof ErroCanal && SESSAO_CAIDA.test(e2.message)) throw new ErroCanal('O WhatsApp deste número está desconectado (a sessão caiu, mesmo aparecendo como conectado). Vá em CRM › Configurar › Números de WhatsApp e use "Reconectar do zero" para ler o QR code de novo.');
+        throw e2;
+      }
+    }
+  }
+
+  private async enviarUma(m: MensagemSaida) {
     const numero = m.para.replace(/\D/g, '');
     let r: { key?: { id?: string } };
     // Responder citando: o WhatsApp mostra a mensagem original em cima da resposta.
@@ -307,6 +345,17 @@ export class ConexaoEvolution implements Conexao {
       const total = Number(bloco?.pages ?? 0);
       if ((total && pagina >= total) || registros.length < porPagina) return;
     }
+  }
+
+  /**
+   * Reconecta do zero: apaga a sessão no servidor (chaves velhas ou quebradas, outra sessão presa) e cria de novo
+   * com o mesmo nome e webhook. O número do sistema e as conversas continuam; só precisa ler o QR code.
+   */
+  async recriar() {
+    if (this.fora) throw new ErroCanal('Esta instância é de outro servidor Evolution: reconecte por lá.');
+    await apagarInstancia(this.instancia);
+    historicoPedido.delete(this.instancia);
+    return criarInstancia(this.instancia, this.webhook);
   }
 
   /** Desliga o número do sistema (no celular, some de "Aparelhos conectados"). Ler o QR de novo reconecta. */

@@ -280,6 +280,8 @@ const SECOES: Secao[] = [
     ],
     dicas: [
       'Mensagens não chegam? Em CRM › Configurar › Números de WhatsApp, cada número mostra o "último aviso do WhatsApp para o sistema". Se estiver vazio ou antigo, clique em "Mensagens não chegam? Reiniciar" (reinicia a conexão sem pedir QR).',
+      'Aparece conectado mas a mensagem não sai (erro 1006 ou "Connection Closed")? O sistema tenta reiniciar sozinho. Se continuar, clique em "Reconectar do zero" no número: a sessão antiga é apagada e você lê um QR code novo. O número e as conversas continuam; não precisa excluir nem criar outro.',
+      'Não exclua e crie o número de novo para consertar conexão: isso deixa dois cadastros do mesmo celular, que se derrubam. Se a tela avisar "outro número com o mesmo nome ou telefone", exclua o que sobrou. O botão "Limpar sessões antigas" tira do servidor as sessões de números já excluídos (o sistema também faz isso sozinho ao reiniciar).',
       'Conversas antigas: em CRM › Configurar › Números de WhatsApp, clique em "Importar histórico" no número, escolha o período e importe. No número por QR code, a primeira vez pede para ler o QR de novo (o WhatsApp só entrega o histórico ao conectar); depois, outros períodos vêm sem QR. As conversas entram resolvidas, sem ir para a fila.',
       '"Só não lidas" filtra a lista. A conversa fixada fica sempre em primeiro.',
       'No celular, os botões de cada mensagem ficam sempre visíveis embaixo do balão.',

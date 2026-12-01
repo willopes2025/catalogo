@@ -186,6 +186,9 @@ http
       if (i) i.estado = 'open';
       return responder(res, 200, { ok: !!i });
     }
+    // Sessão que caiu mas o servidor ainda diz "open": 'reinicia' volta com um restart; 'sempre' só recriando do zero.
+    if (url.pathname === '/__evo/derrubar') { const i = evo.get(url.searchParams.get('i')); if (i) i.caida = url.searchParams.get('modo') ?? 'reinicia'; return responder(res, 200, { ok: !!i }); }
+    if (url.pathname === '/__evo/orfa') { evo.set(url.searchParams.get('i'), { estado: 'open', webhook: null }); return responder(res, 200, { ok: true }); }
     if (url.pathname === '/__evo/apagar') { evo.delete(url.searchParams.get('i')); return responder(res, 200, { ok: true }); }
     // Histórico que o servidor guardou (no real, vem do celular ao ler o QR com syncFullHistory ligado).
     if (url.pathname === '/__evo/historico') {
@@ -265,6 +268,7 @@ http
         evo.set(corpo.instanceName, { estado: 'connecting', webhook: corpo.webhook });
         return responder(res, 201, { instance: { instanceName: corpo.instanceName, status: 'connecting' }, hash: 'h', qrcode: qr });
       }
+      if (partes[0] === 'instance' && partes[1] === 'fetchInstances' && !url.searchParams.get('instanceName')) return responder(res, 200, [...evo.entries()].map(([name, v]) => ({ name, connectionStatus: v.estado })));
       if (partes[0] === 'instance' && partes[1] === 'fetchInstances') {
         const n = url.searchParams.get('instanceName');
         return responder(res, 200, evo.has(n) ? [{ name: n, connectionStatus: evo.get(n).estado, ownerJid: '5527977776666@s.whatsapp.net', profileName: 'Aritana Loja' }] : []);
@@ -275,7 +279,7 @@ http
       if (r === 'instance/connectionState') return responder(res, 200, { instance: { instanceName: partes[2], state: inst.estado } });
       if (r === 'instance/connect') return responder(res, 200, inst.estado === 'open' ? { instance: { state: 'open' } } : qr);
       if (r === 'instance/logout') { inst.estado = 'close'; return responder(res, 200, { status: 'SUCCESS' }); }
-      if (r === 'instance/restart') { inst.reiniciada = (inst.reiniciada ?? 0) + 1; return responder(res, 200, { instance: { instanceName: partes[2], state: inst.estado } }); }
+      if (r === 'instance/restart') { inst.reiniciada = (inst.reiniciada ?? 0) + 1; if (inst.caida === 'reinicia') inst.caida = null; return responder(res, 200, { instance: { instanceName: partes[2], state: inst.estado } }); }
       if (r === 'instance/delete') { evo.delete(partes[2]); return responder(res, 200, { status: 'SUCCESS' }); }
       if (url.pathname === '/evo/__existe') return responder(res, 200, { existe: evo.has(url.searchParams.get('i')) });
       if (r === 'webhook/set') { inst.webhook = corpo.webhook; return responder(res, 201, { webhook: corpo.webhook }); }
@@ -293,7 +297,7 @@ http
       if (r === 'message/sendReaction') return responder(res, 201, { key: corpo.key, status: 'PENDING' });
       if (r === 'chat/deleteMessageForEveryone') return responder(res, 201, { key: { id: corpo.id }, status: 'PENDING' });
       if (r === 'message/sendText' || r === 'message/sendMedia' || r === 'message/sendWhatsAppAudio') {
-        if (inst.estado !== 'open') return responder(res, 400, { status: 400, error: 'Bad Request', response: { message: ['Connection Closed'] } });
+        if (inst.estado !== 'open' || inst.caida) return responder(res, 400, { status: 400, error: 'Bad Request', response: { message: ['Connection Closed'] } });
         if (String(corpo.number).endsWith('0000')) return responder(res, 400, { status: 400, error: 'Bad Request', response: { message: [{ exists: false, jid: `${corpo.number}@s.whatsapp.net`, number: corpo.number }] } });
         return responder(res, 201, { key: { remoteJid: `${corpo.number}@s.whatsapp.net`, fromMe: true, id: `EVO${++wa.n}` }, status: 'PENDING' });
       }

@@ -5559,6 +5559,45 @@ test('cadastro: links de documentos (Google Drive) com quem adicionou', async ()
   await ok('POST', `/pessoas/${ctx.rep.id}/links`, { links: [] });
 });
 
+test('WhatsApp que "conecta" mas não envia (1006 / Connection Closed): recupera sozinho, reconecta do zero e limpa sessões antigas', async () => {
+  const c = await ok('POST', '/crm/canais', { nome: 'Financeiro', tipo: 'evolution' });
+  const inst = c.config.instancia;
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(inst)}`);
+  const conv = await ok('POST', '/crm/conversas/nova', { canalId: c.id, telefone: '5527955510001', nome: 'Cliente Sessão' });
+  const idConv = conv.id;
+  // Sessão caída que volta com um restart: a mensagem sai sozinha.
+  await fetch(`${SIM}/__evo/derrubar?i=${encodeURIComponent(inst)}&modo=reinicia`);
+  const m1 = await ok('POST', `/crm/conversas/${idConv}/mensagens`, { tipo: 'texto', texto: 'Teste depois de cair' });
+  assert.equal(m1.status, 'enviada', 'recuperou com reinício');
+  assert.equal((await (await fetch(`${SIM}/__evo/ver?i=${encodeURIComponent(inst)}`)).json()).reiniciada, 1);
+  // Sessão quebrada de vez: erro claro dizendo o que fazer.
+  await fetch(`${SIM}/__evo/derrubar?i=${encodeURIComponent(inst)}&modo=sempre`);
+  const falha = await chamar('POST', `/crm/conversas/${idConv}/mensagens`, { tipo: 'texto', texto: 'Esta não sai' });
+  assert.equal(falha.status, 400);
+  assert.match(JSON.stringify(falha.dados), /Reconectar do zero/);
+  // Reconectar do zero: mesmo cadastro, sessão nova (QR), e depois de ler o QR volta a enviar.
+  const r = await ok('POST', `/crm/canais/${c.id}/reconectar`, {});
+  assert.ok(r.qrcode, 'devolve o QR code');
+  const ver = await (await fetch(`${SIM}/__evo/ver?i=${encodeURIComponent(inst)}`)).json();
+  assert.deepEqual([ver.estado, !!ver.caida], ['connecting', false], 'sessão nova, sem a quebrada');
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(inst)}`);
+  const m2 = await ok('POST', `/crm/conversas/${idConv}/mensagens`, { tipo: 'texto', texto: 'Voltou' });
+  assert.equal(m2.status, 'enviada');
+  assert.ok((await ok('GET', '/crm/canais')).some((x) => x.id === c.id), 'o cadastro continua o mesmo');
+  // Sessão antiga de número excluído presa no servidor: a limpeza apaga; a do número ativo fica.
+  const orfa = 'aritana-11111111-2222-4333-8444-555555555555';
+  await fetch(`${SIM}/__evo/orfa?i=${orfa}`);
+  const limpa = await ok('POST', '/crm/canais-limpar-sessoes', {});
+  assert.deepEqual(limpa.removidas, [orfa]);
+  assert.equal((await fetch(`${SIM}/evo/instance/connectionState/${orfa}`, { headers: { apikey: 'chave-evo-teste' } })).status, 404);
+  assert.equal((await (await fetch(`${SIM}/__evo/ver?i=${encodeURIComponent(inst)}`)).json()).estado, 'open', 'a do número ativo não foi mexida');
+  // Dois cadastros com o mesmo nome: a tela avisa.
+  const dup = await ok('POST', '/crm/canais', { nome: 'financeiro', tipo: 'evolution' });
+  const lista = await ok('GET', '/crm/canais');
+  assert.ok(lista.find((x) => x.id === c.id).repetidoCom.includes(dup.id));
+  await ok('DELETE', `/crm/canais/${dup.id}`);
+});
+
 test('formulário ligado ao CRM: a resposta já chega nos campos do card e do contato (existente ou criado pelo formulário)', async () => {
   const funil = (await ok('GET', '/crm/funis'))[0];
   const lead = await ok('POST', '/crm/leads', { funilId: funil.id, nome: 'Lead Campos Form', telefone: '27966660011' });

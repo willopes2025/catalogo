@@ -11,7 +11,7 @@ import { PEDIU_SAIR, preencherTexto, primeiroNome, variaveisDosCampos } from './
 import { ConexaoOficial } from './whatsapp/oficial';
 import { ConexaoZapi } from './whatsapp/zapi';
 import { ConexaoInstagram, ehContatoInstagram } from './whatsapp/instagram';
-import { ConexaoEvolution, apagarInstancia, criarInstancia, evolutionDisponivel, nomeInstancia, validarEnderecoEvolution } from './whatsapp/evolution';
+import { ConexaoEvolution, apagarInstancia, criarInstancia, evolutionDisponivel, listarInstancias, nomeInstancia, validarEnderecoEvolution } from './whatsapp/evolution';
 import { ErroCanal, type Conexao, type MensagemEntrada, type MensagemSaida, type ReacaoEntrada, type StatusEntrada } from './whatsapp/tipos';
 import { urlPublica } from '../comum/url';
 
@@ -53,6 +53,45 @@ export class CanaisService implements OnModuleInit {
   onModuleInit() {
     if (process.env.WEBHOOKS_AO_INICIAR === '0') return;
     setTimeout(() => void this.reapontarTodos(), 20_000).unref();
+    // Depois de reapontar: tira do servidor as sessões de números que já foram excluídos (duas sessões do mesmo celular se derrubam).
+    setTimeout(() => void this.limparInstanciasOrfas().catch((e) => this.log.warn(`Limpeza de sessões antigas: ${(e as Error).message}`)), 45_000).unref();
+  }
+
+  /**
+   * Sessões de WhatsApp que existem no servidor próprio mas não pertencem a nenhum número ativo do sistema
+   * (número excluído ou que nunca chegou a ser gravado). Elas continuam presas ao celular e derrubam a sessão nova
+   * ("Connection Closed" / 1006). Só apaga instância "aritana-<id>" cujo número não existe mais ou foi excluído.
+   */
+  async limparInstanciasOrfas() {
+    if (!evolutionDisponivel()) return { removidas: [] as string[] };
+    const instancias = await listarInstancias();
+    const removidas: string[] = [];
+    for (const i of instancias) {
+      const m = /^aritana-([0-9a-f-]{36})$/.exec(i.nome);
+      if (!m) continue;
+      const [c] = await this.db.select({ id: crmCanais.id, excluidoEm: crmCanais.excluidoEm }).from(crmCanais).where(eq(crmCanais.id, m[1]));
+      if (c && !c.excluidoEm) continue;
+      await apagarInstancia(i.nome);
+      removidas.push(i.nome);
+      this.log.warn(`Sessão antiga de WhatsApp removida do servidor: ${i.nome}`);
+    }
+    return { removidas };
+  }
+
+  /**
+   * Reconecta o número do zero (mesmo cadastro, mesmas conversas): apaga a sessão no servidor e cria de novo.
+   * Resolve o número que aparece "conectado" mas não envia (sessão quebrada). Devolve o QR code para ler.
+   */
+  async reconectarDoZero(id: string) {
+    const c = await this.obter(id);
+    if (c.excluidoEm) throw new BadRequestException('Este número foi excluído.');
+    if (c.tipo !== 'evolution') throw new BadRequestException('Só números de Evolution API se reconectam por aqui.');
+    if (this.evolutionPorToken(c.config)) throw new BadRequestException('Esta instância é de outro servidor Evolution: reconecte por lá.');
+    const r = await (this.conexao(c) as ConexaoEvolution).recriar().catch((e) => {
+      throw new BadRequestException((e as Error).message);
+    });
+    await this.db.update(crmCanais).set({ config: { ...c.config, instancia: this.abrirConfig(c).instancia || nomeInstancia(c.id) } }).where(eq(crmCanais.id, id));
+    return { ok: true, qrcode: r.qrcode };
   }
 
   async reapontarTodos() {
@@ -121,7 +160,10 @@ export class CanaisService implements OnModuleInit {
   }
 
   async listar() {
-    return (await this.db.select().from(crmCanais).where(isNull(crmCanais.excluidoEm)).orderBy(crmCanais.criadoEm)).map((c) => this.publico(c));
+    const todos = await this.db.select().from(crmCanais).where(isNull(crmCanais.excluidoEm)).orderBy(crmCanais.criadoEm);
+    // Aviso de número repetido: mesmo telefone (ou mesmo nome) em mais de um cadastro ativo.
+    const repetido = (c: Canal) => todos.filter((o) => o.id !== c.id && o.ativo && c.ativo && ((c.numero && o.numero === c.numero) || o.nome.trim().toLowerCase() === c.nome.trim().toLowerCase())).map((o) => o.id);
+    return todos.map((c) => ({ ...this.publico(c), repetidoCom: repetido(c) }));
   }
 
   async obter(id: string) {
@@ -433,7 +475,7 @@ export class CanaisService implements OnModuleInit {
           r = await this.conexao(canal).enviar(saida);
           break;
         } catch (err) {
-          if (!automatica || tentativa >= 3 || !(err instanceof ErroCanal) || /janela|24 ?h|template|bloque|inválid|não existe|not exist/i.test((err as Error).message)) throw err;
+          if (!automatica || tentativa >= 3 || !(err instanceof ErroCanal) || /janela|24 ?h|template|bloque|inválid|não existe|not exist|desconectad/i.test((err as Error).message)) throw err;
           await new Promise((ok) => setTimeout(ok, Number(process.env.REENVIO_ESPERA_MS ?? 4000) * tentativa));
         }
       }
