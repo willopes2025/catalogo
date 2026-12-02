@@ -4,6 +4,7 @@ import { MODULOS } from '@aritana/regras';
 import { api } from '../api';
 import { dataHora } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
+import { TextoLinks } from '../componentes/TextoLinks';
 
 const STATUS: Record<string, [string, string]> = { aberto: ['alerta', 'Aberto'], em_analise: ['alerta', 'Em análise'], em_desenvolvimento: ['marrom', 'Em desenvolvimento'], resolvido: ['ok', 'Resolvido'] };
 const TIPO: Record<string, string> = { duvida: 'Dúvida', erro: 'Erro', melhoria: 'Melhoria' };
@@ -75,7 +76,7 @@ function Chamado({ id }: { id: string }) {
       {c.mensagens.map((m: any) => (
         <div key={m.id} style={{ background: m.daWide ? 'var(--creme-2)' : 'var(--papel)', border: '1px solid var(--linha)', borderRadius: 8, padding: 10 }}>
           <div className="muted">{m.daWide ? 'Wide' : m.autor} · {dataHora(m.criadoEm)}</div>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{m.texto}</div>
+          <div style={{ whiteSpace: 'pre-wrap' }}><TextoLinks texto={m.texto} /></div>
         </div>
       ))}
       <textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva uma mensagem" />

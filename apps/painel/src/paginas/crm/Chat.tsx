@@ -5,6 +5,7 @@ import { Campo, Carregando, Erro } from '../../componentes/ui';
 import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
 import { EscolherMensagem, MensagemDaTarefa, corpoMensagem, mensagemPronta, mensagemVazia, type TarefaComMensagem } from './TarefaMensagem';
 import { ha, ligar, meuId, telefoneBonito, useMidia, useRelogio, usarAtendentes, usarFunis, type Template } from './comum';
+import { TextoLinks } from '../../componentes/TextoLinks';
 
 interface Mensagem { id: string; direcao: 'entrada' | 'saida' | 'interna'; tipo: string; texto: string | null; midia: string | null; midiaNome: string | null; templateNome: string | null; status: string; erro: string | null; autor: string | null; automatica: boolean; criadoEm: string; ia: boolean; transcricao: string | null; transcricaoStatus: 'pendente' | 'feita' | 'falhou' | null; transcricaoErro: string | null; reacoes: { de: 'contato' | 'equipe'; emoji: string }[]; apagada: boolean; noWhatsApp: boolean; citada: { id: string; direcao: string; tipo: string; texto: string | null } | null }
 interface Dados {
@@ -113,7 +114,7 @@ function NotasTarefas({ modo, leadId, contato }: { modo: 'notas' | 'tarefas'; le
             </form>
           )}
           {!notas.length && <p className="muted">Nenhuma nota ainda.</p>}
-          {notas.map((n) => <div key={n.id} className="nota-chat"><div style={{ whiteSpace: 'pre-wrap' }}>{n.texto}</div><div className="muted" style={{ fontSize: 12 }}>{n.autor ?? 'Sistema'} · {quando(n.criadoEm)}</div></div>)}
+          {notas.map((n) => <div key={n.id} className="nota-chat"><div style={{ whiteSpace: 'pre-wrap' }}><TextoLinks texto={n.texto} /></div><div className="muted" style={{ fontSize: 12 }}>{n.autor ?? 'Sistema'} · {quando(n.criadoEm)}</div></div>)}
         </>
       ) : (
         <>
@@ -504,7 +505,7 @@ export function Chat({ conversaId, leadId, aoMudar, abas, aoSair, rascunho }: { 
                     <span>{m.citada.texto ?? resumoTipo[m.citada.tipo] ?? 'Mensagem apagada'}</span>
                   </button>
                 )}
-                {m.apagada ? <i className="muted">🚫 Mensagem apagada</i> : <><Midia m={m} /><Transcricao m={m} conversaId={conversaId} pode={q.data!.recursos.transcrever} />{m.texto}</>}
+                {m.apagada ? <i className="muted">🚫 Mensagem apagada</i> : <><Midia m={m} /><Transcricao m={m} conversaId={conversaId} pode={q.data!.recursos.transcrever} /><TextoLinks texto={m.texto} /></>}
                 {/* Ações da mensagem: aparecem ao passar o mouse ou ao focar pelo teclado. */}
                 {editar && podeEscrever && !m.apagada && m.direcao !== 'interna' && m.noWhatsApp && (
                   <div className="acoes-msg">

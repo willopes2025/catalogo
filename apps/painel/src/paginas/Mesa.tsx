@@ -9,6 +9,7 @@ import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { EtiquetaTema } from './crm/TarefaEditar';
 import './financeiro/financeiro.css';
 import './mesa.css';
+import { TextoLinks } from '../componentes/TextoLinks';
 
 interface Pessoa { id: string; nome: string; setor: string; online: boolean }
 interface Conversa { id: string; nome: string; direta: boolean; ultima: string | null; ultimaEm: string; naoLidas: number; participantes: { id: string; nome: string }[] }
@@ -324,7 +325,7 @@ function Mensagens({ conversaId, titulo, participantes, voltar }: { conversaId: 
           <div key={m.id} className={`mesa-msg ${m.usuarioId === eu ? 'minha' : ''}`}>
             {m.usuarioId !== eu && <span className="de">{m.de ?? 'Saiu da equipe'}</span>}
             {m.anexoNome && <AnexoDaMesa mensagemId={m.id} nome={m.anexoNome} mime={m.anexoMime ?? ''} tamanho={m.anexoTamanho ?? 0} />}
-            {m.texto && <span className="texto">{m.texto}</span>}
+            {m.texto && <span className="texto"><TextoLinks texto={m.texto} /></span>}
             <span className="hora">{dataHora(m.criadoEm)}</span>
           </div>
         ))}
