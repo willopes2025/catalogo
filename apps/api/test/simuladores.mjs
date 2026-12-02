@@ -72,6 +72,10 @@ const jueri = {
     { id: 71, fornecedor: { id: 1, nome_fantasia: 'Fornecedor API', tipo: 'fornecedor' }, valor_cobrado: '300.00', valor_pago: '100.00', data_vencimento: '2026-12-20', parcela: '1/3' },
     { id: 72, contato: 'Energia ES', valor: '250.00', data_vencimento: '2026-12-08' },
     { id: 73, descricao: 'Já paga', valor: '90.00', data_vencimento: '2026-11-01', data_pagamento: '2026-11-01' },
+    // Conta recorrente: mesmo id, outro mês (não é repetida). E uma linha realmente repetida, e uma sem valor.
+    { id: 70, descricao: 'Banho de ouro lote 12', valor: '1200.00', data_vencimento: '2027-01-15', fk_fornecedor_id: 1 },
+    { id: 72, contato: 'Energia ES', valor: '250.00', data_vencimento: '2026-12-08' },
+    { id: 74, descricao: 'Sem valor no Jueri', valor_cobrado: null, valor_pago: null, data_vencimento: '2026-12-20' },
   ],
 };
 let seq = 0;

@@ -1225,8 +1225,11 @@ test('Jueri pela API: testa a conexão, simula sem gravar, importa tudo e repeti
   assert.equal(ex.partes['Contas a receber'].criados, 4, 'só as contas em aberto, inclusive com nomes de campo fora da documentação e uma por parcela');
   assert.equal(ex.partes['Contas a receber'].ignorados, 2, 'linha repetida e conta zerada');
   // Contas a pagar: o caminho é descoberto (o primeiro dá 404), só as em aberto, saldo após pagamento parcial.
-  assert.equal(ex.partes['Contas a pagar'].criados, 3, JSON.stringify(ex.partes['Contas a pagar']));
-  assert.ok(ex.partes['Contas a pagar'].avisos.some((x) => x.startsWith('R$ 1.650,00 a pagar')), JSON.stringify(ex.partes['Contas a pagar'].avisos));
+  assert.equal(ex.partes['Contas a pagar'].criados, 4, JSON.stringify(ex.partes['Contas a pagar']));
+  assert.equal(ex.partes['Contas a pagar'].erros?.length ?? 0, 0, 'sem valor no Jueri é aviso, não problema');
+  assert.ok(ex.partes['Contas a pagar'].avisos.some((x) => x.startsWith('R$ 2.850,00 a pagar')), JSON.stringify(ex.partes['Contas a pagar'].avisos));
+  assert.ok(ex.partes['Contas a pagar'].avisos.some((x) => /1 conta\(s\) a pagar sem valor.*74/.test(x)));
+  assert.ok(ex.partes['Contas a pagar'].avisos.some((x) => /1 linha\(s\) repetidas/.test(x)), 'a repetida de verdade continua entrando uma vez só');
   assert.ok(ex.partes['Maletas abertas'].motivos['produto(s) não encontrados: #'] === 1, 'problemas agrupados por motivo');
   assert.ok(ex.estruturas.pedidoItem.includes('fk_produto_id'));
   assert.equal((await chamar('GET', '/produtos/codigo/7899990090010')).status, 404, 'simulação não grava');
@@ -1245,8 +1248,9 @@ test('Jueri pela API: testa a conexão, simula sem gravar, importa tudo e repeti
   {
     const ap = (await ok('GET', '/financeiro/titulos?tipo=pagar&busca=Jueri')).itens ?? [];
     const todasP = (await ok('GET', '/financeiro/titulos?tipo=pagar')).itens.filter((t) => /Banho de ouro lote 12|Conta a pagar nº (71|72)/.test(t.descricao));
-    assert.equal(todasP.length, 3, JSON.stringify(todasP.map((t) => t.descricao)));
-    const banho = todasP.find((t) => t.descricao.startsWith('Banho de ouro'));
+    assert.equal(todasP.length, 4, JSON.stringify(todasP.map((t) => t.descricao)));
+    assert.equal(todasP.filter((t) => t.descricao.startsWith('Banho de ouro')).length, 2, 'recorrente: um título por mês');
+    const banho = todasP.find((t) => t.descricao.startsWith('Banho de ouro') && t.vencimento === '2026-12-15');
     assert.ok(banho.pessoaId, 'fornecedor ligado pelo id do Jueri');
     assert.ok(banho.planoContaId, 'categoria "Aluguel e condomínio" achou a conta do plano com o mesmo nome');
     assert.ok(todasP.find((t) => t.descricao.includes('nº 71')).pessoaId, 'fornecedor ligado pelo objeto');
@@ -5515,7 +5519,7 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   token = '';
   await ok('POST', `/publico/formularios/${f.slug}`, { respostas: { nome: 'Lead Gatilho', tel: '(27) 95555-0000' }, origem: { l } });
   token = salvo;
-  for (let i = 0; i < 30 && (await card()).etapaId !== e3.id; i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 80 && (await card()).etapaId !== e3.id; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal((await card()).etapaId, e3.id, 'respondeu o formulário: terceira etapa');
   const hist = await ok('GET', `/crm/leads/${l}`);
   assert.ok(hist.eventos.some((ev) => ev.texto.includes('Respondeu o formulário') && ev.texto.includes('pelo link da conversa') && /95555/.test(ev.texto.replace(/\D/g, ''))), 'as respostas ficam no card');

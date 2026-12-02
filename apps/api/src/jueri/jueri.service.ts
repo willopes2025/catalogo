@@ -1161,6 +1161,7 @@ export class JueriService {
     const vigentes = new Set<string>();
     let total = 0;
     let zeradas = 0;
+    const semValor: string[] = [];
     let repetidas = 0;
 
     const acharPessoa = (c: Reg): string | null => {
@@ -1199,7 +1200,10 @@ export class JueriService {
         // O Jueri repete o id da conta em cada parcela: a chave leva a parcela junto.
         const parcelaTxt = txt(pegar(c, 'parcela'));
         const fracao = parcelaTxt?.match(/(\d+)\s*\/\s*(\d+)/);
-        const idj = `${prefixo}${c.id}:${txt(c.numero_parcela) ?? ''}:${parcelaTxt ?? ''}:${txt(c.ocorrencia) ?? ''}`;
+        // Contas a pagar: conta recorrente (aluguel, salário…) repete id, parcela e ocorrência em cada mês; o que muda é o
+        // vencimento. Por isso o vencimento entra na chave (só aqui: nas contas a receber a chave antiga continua valendo).
+        const vencChave = pagar ? (dataISO(pegar(c, 'data_vencimento', 'vencimento', 'dt_vencimento')) ?? '') : null;
+        const idj = `${prefixo}${c.id}:${txt(c.numero_parcela) ?? ''}:${parcelaTxt ?? ''}:${txt(c.ocorrencia) ?? ''}${vencChave !== null ? `:${vencChave}` : ''}`;
         if (vistos.has(idj)) {
           repetidas++;
           pc.ignorados++;
@@ -1212,6 +1216,11 @@ export class JueriService {
         const pago = centavos(pegar(c, 'valor_pago')) ?? 0;
         const valor = cobrado !== null ? cobrado - (pago > 0 && pago < cobrado ? pago : 0) : null;
         const vencimento = dataISO(pegar(c, 'data_vencimento', 'vencimento', 'dt_vencimento')) ?? primeiroCampo(c, /venc/i, dataISO);
+        if (valor === null && pagar) {
+          semValor.push(String(c.id));
+          pc.ignorados++;
+          continue;
+        }
         if (valor === null) throw new Error(`sem valor (campos recebidos: ${Object.keys(c).sort().join(', ')})`);
         if (valor <= 0) {
           zeradas++;
@@ -1288,6 +1297,7 @@ export class JueriService {
       if (conferir) pc.avisos.push(`${conferir} conta(s) não estão mais em aberto no Jueri, mas já têm pagamento ou cobrança aqui: confira no Financeiro.`);
     }
     if (zeradas) pc.avisos.push(`${zeradas} conta(s) sem saldo ${rotulo} (valor zero ou já paga): não entram.`);
+    if (semValor.length) pc.avisos.push(`${semValor.length} conta(s) a pagar sem valor preenchido no Jueri (valor cobrado vazio): não entram. Confira no Jueri e lance à mão se forem de verdade. Nº no Jueri: ${semValor.slice(0, 40).join(', ')}${semValor.length > 40 ? '…' : ''}.`);
     if (repetidas) pc.avisos.push(`${repetidas} linha(s) repetidas na resposta do Jueri: entraram uma vez só.`);
   }
 }
