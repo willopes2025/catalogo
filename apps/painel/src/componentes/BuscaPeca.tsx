@@ -69,6 +69,28 @@ export function BuscaPeca({
     };
   }, [termo, procurar, opcoes, localId]);
 
+  // Leitor sempre pronto: o que for digitado (ou bipado) com o cursor fora de um campo de texto vai direto para cá,
+  // sem precisar clicar no campo depois de "Registrar", "Incluir", escolher o local etc.
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => {
+      const campo = ref.current;
+      if (!campo || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.defaultPrevented) return;
+      if (!campo.offsetParent || campo.disabled) return; // escondido (outra aba) ou desligado
+      const alvo = document.activeElement as HTMLElement | null;
+      if (alvo === campo) return;
+      if (alvo && (alvo.isContentEditable || alvo.tagName === 'TEXTAREA')) return;
+      if (alvo?.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes((alvo as HTMLInputElement).type)) return;
+      // Num seletor (ex.: "Local que recebe") as letras continuam servindo para achar a opção; os números vão para o leitor.
+      if (alvo?.tagName === 'SELECT' && !/\d/.test(e.key)) return;
+      if (document.querySelector('dialog[open], .modal-fundo')) return; // janela aberta por cima
+      e.preventDefault();
+      campo.focus();
+      setTexto((t) => t + e.key);
+    };
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
+  }, [ref]);
+
   const escolher = (p: PecaSugerida) => {
     setTexto('');
     setLista([]);

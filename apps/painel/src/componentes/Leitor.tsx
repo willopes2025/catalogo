@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ErroApi } from '../api';
 import { reais } from '../formato';
 import { BuscaPeca, type PecaSugerida } from './BuscaPeca';
@@ -28,6 +28,12 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
   const [ultimo, setUltimo] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   const tabela = useFiltroColunas(itens, COLUNAS);
+  // Lista esvaziou (registrou a entrada, finalizou a venda…): cursor de volta no leitor para a próxima peça.
+  const tinha = useRef(itens.length);
+  useEffect(() => {
+    if (tinha.current > 0 && itens.length === 0) ref.current?.focus();
+    tinha.current = itens.length;
+  }, [itens.length]);
 
   async function ler(c: string) {
     if (!c) return;
