@@ -632,7 +632,7 @@ function Ramais() {
 
 interface Especialista { id: string; funcao: string; nome: string; quando: string; instrucoes: string; conhecimento: string; ativo: boolean; ordem: number; canais?: string[] }
 interface OpcaoVoz { id: string; nome: string }
-interface ConfigAgente { ativo: boolean; canais: string[]; instrucoes: string; conhecimento: string; maxRespostas: number; nome: string; maxTransferencias: number; ligada: boolean; especialistas: Especialista[]; respostaAudio: 'nunca' | 'espelhar' | 'sempre'; vozProvedor: 'automatica' | 'elevenlabs' | 'openai'; vozElevenlabs: string; vozOpenai: string; audioComTexto: boolean; ferramentas: { segundaVia: boolean; promessa: boolean; promessaMaxDias: number; estoque: boolean; candidatura: boolean; comprovante: boolean; acordo: boolean; fecharAcordo: boolean; agendar?: boolean; agendaResponsavelId?: string | null; agendaTipo?: 'entrevista' | 'reuniao' | 'outro'; card?: boolean }; memoriaClientes: boolean; esperaMinS?: number; esperaMaxS?: number; reserva?: boolean; reservaMin?: number; voz?: { disponivel: 'elevenlabs' | 'openai' | null; elevenlabs: boolean; openai: boolean; opcoes: { elevenlabs: OpcaoVoz[]; openai: OpcaoVoz[] } } }
+interface ConfigAgente { ativo: boolean; canais: string[]; instrucoes: string; conhecimento: string; maxRespostas: number; nome: string; maxTransferencias: number; ligada: boolean; especialistas: Especialista[]; respostaAudio: 'nunca' | 'espelhar' | 'sempre'; vozProvedor: 'automatica' | 'elevenlabs' | 'openai'; vozElevenlabs: string; vozOpenai: string; audioComTexto: boolean; ferramentas: { segundaVia: boolean; promessa: boolean; promessaMaxDias: number; estoque: boolean; candidatura: boolean; comprovante: boolean; acordo: boolean; fecharAcordo: boolean; agendar?: boolean; agendaResponsavelId?: string | null; agendaTipo?: 'entrevista' | 'reuniao' | 'outro'; agendaVagas?: VagasIa | null; card?: boolean }; memoriaClientes: boolean; esperaMinS?: number; esperaMaxS?: number; reserva?: boolean; reservaMin?: number; voz?: { disponivel: 'elevenlabs' | 'openai' | null; elevenlabs: boolean; openai: boolean; opcoes: { elevenlabs: OpcaoVoz[]; openai: OpcaoVoz[] } } }
 
 /** O agente que atende no WhatsApp enquanto ninguém da equipe pegou a conversa. */
 function AgenteIa() {
@@ -787,6 +787,62 @@ function AudioDoAgente({ f, setF, admin }: { f: ConfigAgente; setF: (c: ConfigAg
   );
 }
 
+interface VagasIa { dias: number[]; inicio: string; fim: string; duracaoMin: number; intervaloMin: number; pausas: { inicio: string; fim: string }[]; antecedenciaMin: number; diasAFrente: number }
+const VAGAS_INICIAIS: VagasIa = { dias: [1, 2, 3, 4, 5], inicio: '09:00', fim: '18:00', duracaoMin: 30, intervaloMin: 0, pausas: [{ inicio: '12:00', fim: '13:00' }], antecedenciaMin: 120, diasAFrente: 7 };
+const DIAS_VAGA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+/** Vagas que a IA oferece: horário de atendimento, duração, pausa entre conversas e pausas fixas (almoço). */
+function VagasDaIa({ f, setF, admin }: { f: ConfigAgente; setF: (c: ConfigAgente) => void; admin: boolean }) {
+  const v = f.ferramentas.agendaVagas;
+  const mudar = (n: Partial<VagasIa>) => setF({ ...f, ferramentas: { ...f.ferramentas, agendaVagas: { ...(v ?? VAGAS_INICIAIS), ...n } } });
+  const previa = useMutation({ mutationFn: () => api<{ total: number; proximas: { inicio: string; rotulo: string }[] }>('/crm/ia-agente/vagas-previa', { corpo: { responsavelId: f.ferramentas.agendaResponsavelId, vagas: v } }) });
+  const num = { width: 80 } as const;
+  return (
+    <div className="l4" style={{ borderTop: '1px dashed var(--linha)', paddingTop: 10 }}>
+      <label className="check"><input type="checkbox" disabled={!admin} checked={!!v} onChange={(e) => setF({ ...f, ferramentas: { ...f.ferramentas, agendaVagas: e.target.checked ? VAGAS_INICIAIS : null } })} /> <b>A IA só oferece as vagas configuradas</b> (sem isso, ela combina qualquer horário livre)</label>
+      {v && (
+        <div className="coluna" style={{ gap: 10, marginTop: 10 }}>
+          <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>Atende das</span><input type="time" disabled={!admin} value={v.inicio} onChange={(e) => mudar({ inicio: e.target.value })} />
+            <span>às</span><input type="time" disabled={!admin} value={v.fim} onChange={(e) => mudar({ fim: e.target.value })} />
+            <span className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>{DIAS_VAGA.map((d, i) => <label key={d} className="check" style={{ fontSize: 13 }}><input type="checkbox" disabled={!admin} checked={v.dias.includes(i)} onChange={(e) => mudar({ dias: e.target.checked ? [...v.dias, i].sort() : v.dias.filter((x) => x !== i) })} /> {d}</label>)}</span>
+          </div>
+          <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>Cada conversa dura</span><input type="number" min={5} disabled={!admin} style={num} value={v.duracaoMin} onChange={(e) => mudar({ duracaoMin: Number(e.target.value) })} /><span>min, com</span>
+            <input type="number" min={0} disabled={!admin} style={num} value={v.intervaloMin} onChange={(e) => mudar({ intervaloMin: Number(e.target.value) })} /><span>min de pausa entre uma e outra</span>
+          </div>
+          <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>Pausas fixas:</span>
+            {v.pausas.map((p, i) => (
+              <span key={i} className="flex" style={{ gap: 4, alignItems: 'center' }}>
+                <input type="time" disabled={!admin} value={p.inicio} onChange={(e) => mudar({ pausas: v.pausas.map((x, j) => (j === i ? { ...x, inicio: e.target.value } : x)) })} />–
+                <input type="time" disabled={!admin} value={p.fim} onChange={(e) => mudar({ pausas: v.pausas.map((x, j) => (j === i ? { ...x, fim: e.target.value } : x)) })} />
+                {admin && <button className="botao claro pequeno" onClick={() => mudar({ pausas: v.pausas.filter((_, j) => j !== i) })}>×</button>}
+              </span>
+            ))}
+            {admin && <button className="botao claro pequeno" onClick={() => mudar({ pausas: [...v.pausas, { inicio: '15:00', fim: '15:30' }] })}>+ Pausa</button>}
+          </div>
+          <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>Marcar com pelo menos</span><input type="number" min={0} disabled={!admin} style={num} value={Math.round(v.antecedenciaMin / 60)} onChange={(e) => mudar({ antecedenciaMin: Number(e.target.value) * 60 })} /><span>horas de antecedência, até</span>
+            <input type="number" min={1} max={60} disabled={!admin} style={num} value={v.diasAFrente} onChange={(e) => mudar({ diasAFrente: Number(e.target.value) })} /><span>dias à frente</span>
+          </div>
+          <div>
+            <button className="botao claro pequeno" disabled={!f.ferramentas.agendaResponsavelId || previa.isPending} onClick={() => previa.mutate()}>{previa.isPending ? 'Calculando…' : 'Ver as vagas que a IA vai oferecer'}</button>
+            {!f.ferramentas.agendaResponsavelId && <span className="muted" style={{ fontSize: 13 }}> Escolha antes "Na agenda de quem".</span>}
+            {previa.error && <Erro erro={previa.error} />}
+            {previa.data && (
+              <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+                {previa.data.total ? <>{previa.data.total} vagas livres. Próximas: {previa.data.proximas.slice(0, 12).map((x) => x.rotulo).join(' · ')}{previa.data.total > 12 ? ' …' : ''}</> : 'Nenhuma vaga livre com essas regras.'}
+              </div>
+            )}
+          </div>
+          <p className="muted" style={{ fontSize: 13, margin: 0 }}>Os horários já ocupados na agenda da pessoa escolhida não são oferecidos. Cada conversa marcada vai para a Agenda como online e, com a conta Google conectada (Agenda › Conectar conta Google), já sai com o link do Google Meet, que a pessoa recebe pelo WhatsApp junto com a confirmação e o lembrete.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Em nome de quem a IA marca as conversas na agenda, e o tipo do compromisso. */
 function AgendaDaIa({ f, setF, admin }: { f: ConfigAgente; setF: (c: ConfigAgente) => void; admin: boolean }) {
   const usuarios = usarUsuariosDoCrm();
@@ -805,6 +861,7 @@ function AgendaDaIa({ f, setF, admin }: { f: ConfigAgente; setF: (c: ConfigAgent
           <option value="outro">Outro</option>
         </select>
       </Campo>
+      <VagasDaIa f={f} setF={setF} admin={admin} />
     </>
   );
 }

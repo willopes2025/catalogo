@@ -63,7 +63,8 @@ const ACOES: Record<string, string> = {
   adicionar_etiqueta: 'Adicionar etiqueta',
   criar_tarefa: 'Criar tarefa',
 };
-interface Gatilho { id: string; nome: string; funilId: string | null; evento: string; etapaId: string | null; parametro: string | null; acoes: Record<string, any>[]; ativo: boolean; execucoes: number; agendados: number; errosSemana: number }
+interface Gatilho { id: string; nome: string; funilId: string | null; evento: string; etapaId: string | null; parametro: string | null; acoes: Record<string, any>[]; ativo: boolean; execucoes: number; agendados: number; errosSemana: number; envioInicio?: string | null; envioFim?: string | null; envioDias?: number[] }
+
 
 /** Qual formulário dispara o gatilho (vazio = qualquer um). */
 function FormularioDoGatilho({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
@@ -140,7 +141,8 @@ function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar:
     },
   });
   function corpo() {
-    return { nome: g.nome, funilId: g.funilId || null, evento: g.evento, etapaId: g.evento === 'entrou_etapa' ? g.etapaId || null : null, parametro: g.parametro || null, acoes: g.acoes, ativo: g.ativo ?? true };
+    const comJanela = !!(g.envioInicio && g.envioFim);
+    return { nome: g.nome, funilId: g.funilId || null, evento: g.evento, etapaId: g.evento === 'entrou_etapa' ? g.etapaId || null : null, parametro: g.parametro || null, acoes: g.acoes, ativo: g.ativo ?? true, envioInicio: comJanela ? g.envioInicio : null, envioFim: comJanela ? g.envioFim : null, envioDias: g.envioDias?.length ? g.envioDias : [0, 1, 2, 3, 4, 5, 6] };
   }
   const acoes = g.acoes ?? [];
   const setAcao = (i: number, a: Record<string, any>) => setG({ ...g, acoes: acoes.map((x, j) => (j === i ? a : x)) });
@@ -208,6 +210,23 @@ function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar:
         ))}
         <button className="botao claro pequeno" style={{ marginTop: 8 }} onClick={() => setG({ ...g, acoes: [...acoes, { tipo: 'esperar', minutos: 60 }] })}>+ Ação</button>
         <p className="muted" style={{ fontSize: 13 }}>Na mensagem: {'{{nome}}'}, {'{{primeiro_nome}}'}, {'{{etapa}}'}, {'{{funil}}'}. Num gatilho de etapa, se o card sair da etapa durante uma espera, o resto não acontece.</p>
+      </div>
+      <div className="l4">
+        <div className="secao">Janela de envio</div>
+        <label className="check"><input type="checkbox" checked={!!g.envioInicio} onChange={(e) => setG({ ...g, envioInicio: e.target.checked ? '08:00' : null, envioFim: e.target.checked ? '20:00' : null, envioDias: g.envioDias?.length ? g.envioDias : [1, 2, 3, 4, 5, 6] })} /> Só mandar mensagem dentro de um horário</label>
+        {g.envioInicio && (
+          <div className="flex" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
+            <span>das</span><input type="time" value={g.envioInicio ?? ''} onChange={(e) => setG({ ...g, envioInicio: e.target.value })} style={sel} />
+            <span>às</span><input type="time" value={g.envioFim ?? ''} onChange={(e) => setG({ ...g, envioFim: e.target.value })} style={sel} />
+            <span className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {DIAS_SEMANA.map((d, i) => {
+                const dias = g.envioDias ?? [0, 1, 2, 3, 4, 5, 6];
+                return <label key={d} className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={dias.includes(i)} onChange={(e) => setG({ ...g, envioDias: e.target.checked ? [...dias, i].sort() : dias.filter((x) => x !== i) })} /> {d}</label>;
+              })}
+            </span>
+          </div>
+        )}
+        <p className="muted" style={{ fontSize: 13 }}>Fora desse horário a mensagem não se perde: fica esperando e sai quando a janela abrir (horário de Brasília). As ações seguintes esperam junto.</p>
       </div>
       {salvar.error && <div className="l4"><Erro erro={salvar.error} /></div>}
       <div className="flex l4">

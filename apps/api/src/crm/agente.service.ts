@@ -599,7 +599,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       agente = lista.find((a) => a.funcao === t.agente) ?? null;
       if (!agente) return { resposta: '', passar: true, motivo: t.motivo || 'A recepção não achou um especialista para o assunto.', agente: null, passos, ferramentas: ferramentasUsadas };
     } else passos.push('Nenhum especialista ligado para este número: responde só com as instruções gerais.');
-    const SO_CONSULTA = new Set(['consultar_parcelas', 'consultar_estoque', 'simular_acordo']);
+    const SO_CONSULTA = new Set(['horarios_livres', 'consultar_parcelas', 'consultar_estoque', 'simular_acordo']);
     let transferencias = d.transferencias ?? 0;
     let usos = 0;
     for (let volta = 0; volta < 7; volta++) {

@@ -328,6 +328,7 @@ const SECOES: Secao[] = [
       { t: 'Horário ocupado', d: 'Se o responsável já tem algo no mesmo horário, o sistema avisa. Dá para escolher outro horário ou marcar mesmo assim.' },
       { t: 'Online com Meet', d: 'Com a conta Google conectada, compromisso online vai para o Google Agenda da Aritana e ganha link do Meet sozinho. Sem o Google, cole qualquer link de chamada.' },
       { t: 'Lembretes', d: 'Quem vem recebe pelo WhatsApp a confirmação na hora, um lembrete na véspera e outro uma hora antes. Remarcar ou cancelar também avisa.' },
+      { t: 'IA marcando pelo WhatsApp', d: 'CRM › Configurar › Agente de IA › ferramenta "Marcar na agenda": escolha na agenda de quem e marque "A IA só oferece as vagas configuradas". Defina o horário de atendimento, os dias, quanto dura cada conversa (ex.: 30 min), a pausa entre uma e outra e as pausas fixas (almoço). A IA oferece 2 ou 3 vagas livres, marca na Agenda como online e a pessoa recebe a confirmação com o link do Meet. Use "Ver as vagas que a IA vai oferecer" para conferir.' },
       { t: 'Depois', d: 'Abra o compromisso e marque "Realizado" ou "Não compareceu". Tudo fica no histórico do card do CRM.' },
     ],
     dicas: [

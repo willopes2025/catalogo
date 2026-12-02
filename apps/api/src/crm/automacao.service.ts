@@ -140,6 +140,17 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
         const minutos = Math.max(1, Number(a.minutos ?? 60));
         return { passo: passo + 1, executarEm: new Date(Date.now() + minutos * 60_000), status: 'pendente' };
       }
+      // Janela de envio do gatilho: fora do horário, a mensagem espera a próxima abertura (as ações seguintes também).
+      if ((a.tipo === 'enviar_mensagem' || a.tipo === 'enviar_template') && g.envioInicio && g.envioFim) {
+        const janela = { envioInicio: g.envioInicio, envioFim: g.envioFim, envioDias: g.envioDias?.length ? g.envioDias : [0, 1, 2, 3, 4, 5, 6], envioIntervaloMinS: 0, envioIntervaloMaxS: 0 };
+        const agora = new Date();
+        if (!dentroDaJanela(janela, agora)) {
+          const abre = proximaAbertura(janela, agora);
+          if (!abre) return { status: 'cancelado', erro: 'janela de envio sem nenhum dia marcado' };
+          await this.crm.evento(lead.id, 'gatilho', `${g.nome}: fora da janela de envio (${g.envioInicio}–${g.envioFim}); a mensagem sai em ${abre.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.`).catch(() => undefined);
+          return { passo, executarEm: abre, status: 'pendente' };
+        }
+      }
       await this.acao(g, lead.id, a);
     }
     if (passo === 0 || f.passo === 0) await this.db.update(crmGatilhos).set({ execucoes: sql`${crmGatilhos.execucoes} + 1` }).where(eq(crmGatilhos.id, g.id));

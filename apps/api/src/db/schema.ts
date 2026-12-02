@@ -1465,6 +1465,11 @@ export const crmGatilhos = pgTable('crm_gatilhos', {
   acoes: jsonb('acoes').$type<Record<string, unknown>[]>().notNull().default([]),
   ativo: boolean('ativo').notNull().default(true),
   execucoes: integer('execucoes').notNull().default(0),
+  /** Janela de envio (horário de Brasília): mensagem fora dela espera a próxima abertura. Sem início/fim = qualquer hora. */
+  envioInicio: text('envio_inicio'),
+  envioFim: text('envio_fim'),
+  /** Dias da semana em que pode enviar (0 = domingo). Vazio = todos. */
+  envioDias: integer('envio_dias').array().notNull().default(sql`'{0,1,2,3,4,5,6}'::int[]`),
   criadoEm: criadoEm(),
 });
 

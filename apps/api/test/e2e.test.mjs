@@ -1530,6 +1530,24 @@ test('CRM: funis, números de WhatsApp, fila de atendimento, chat, conversa inte
   assert.equal(lj2.tarefas.length, 0, 'tarefa só depois da espera');
   assert.equal((await ok('GET', '/crm/gatilhos')).find((x) => x.id === g.id).agendados, 1);
 
+  // Janela de envio do gatilho: fora do horário, a mensagem espera a abertura (não se perde, não sai na hora).
+  {
+    const hBr = (new Date(Date.now() - 3 * 3600_000).getUTCHours() + 3) % 24;
+    const hh = (n) => `${String(n).padStart(2, '0')}:00`;
+    assert.equal((await chamar('POST', '/crm/gatilhos', { nome: 'Janela torta', funilId: cli.id, evento: 'lead_criado', envioInicio: '08:00', acoes: [{ tipo: 'enviar_mensagem', texto: 'x' }] })).status, 400, 'janela só com início');
+    assert.equal((await chamar('POST', '/crm/gatilhos', { nome: 'Janela torta', funilId: cli.id, evento: 'lead_criado', envioInicio: '18:00', envioFim: '08:00', acoes: [{ tipo: 'enviar_mensagem', texto: 'x' }] })).status, 400, 'fim antes do início');
+    const gj = await ok('POST', '/crm/gatilhos', { nome: 'Boas-vindas no horário', funilId: cli.id, evento: 'lead_criado', envioInicio: hh((hBr + 2) % 24), envioFim: hh(((hBr + 2) % 24) + 1), envioDias: [0, 1, 2, 3, 4, 5, 6], acoes: [{ tipo: 'enviar_mensagem', texto: 'Mensagem só na janela', canalId: qr.id }, { tipo: 'adicionar_etiqueta', etiqueta: 'depois-da-janela' }] });
+    assert.ok(gj.envioInicio && gj.envioFim);
+    const lJ = await ok('POST', '/crm/leads', { funilId: cli.id, nome: 'Maria Janela', telefone: '(27) 93333-5555' });
+    await new Promise((r) => setTimeout(r, 300));
+    await ok('POST', '/crm/processar');
+    assert.ok(!(await sim()).some((r) => r.caminho.endsWith('/send-text') && r.corpo.message === 'Mensagem só na janela'), 'fora da janela não envia');
+    assert.equal((await ok('GET', '/crm/gatilhos')).find((x) => x.id === gj.id).agendados, 1, 'fica esperando a janela');
+    assert.ok(!(await ok('GET', `/crm/leads/${lJ.id}`)).etiquetas.includes('depois-da-janela'), 'as ações seguintes esperam junto');
+    await ok('PATCH', `/crm/gatilhos/${gj.id}`, { ativo: false });
+    assert.equal((await ok('GET', '/crm/gatilhos')).find((x) => x.id === gj.id).agendados, 0);
+  }
+
   // Respostas rápidas, templates livres, campos personalizados.
   await ok('POST', '/crm/respostas', { atalho: 'pix', texto: 'Nossa chave Pix é o CNPJ.' });
   const livre = await ok('POST', '/crm/templates', { nome: 'Lembrete de acerto', texto: 'Oi {{primeiro_nome}}, seu acerto vence em breve.' });
@@ -3918,8 +3936,21 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: dev.id, descricao: 'Parcela futura Fernanda', valor: 8000, vencimento: dia(20) });
   await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
   const cfg = await ok('GET', '/crm/ia-agente');
-  assert.deepEqual(cfg.ferramentas, { segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista', card: true });
+  assert.deepEqual({ ...cfg.ferramentas, agendaVagas: undefined }, { agendaVagas: undefined, segundaVia: true, promessa: true, promessaMaxDias: 10, estoque: true, candidatura: true, comprovante: true, acordo: true, fecharAcordo: false, agendar: false, agendaResponsavelId: null, agendaTipo: 'entrevista', card: true });
   const base = { ativo: true, canais: [c.id], instrucoes: '', conhecimento: 'Vendemos semijoias.', maxRespostas: 30, nome: '', maxTransferencias: 2 };
+  // Vagas da agenda para a IA: a cada 30 min com pausa de almoço; a prévia tira o que já está ocupado.
+  {
+    const eu = (await ok('GET', '/crm/atendentes?todos=1'))[0];
+    const vagas = { dias: [0, 1, 2, 3, 4, 5, 6], inicio: '09:00', fim: '18:00', duracaoMin: 30, intervaloMin: 0, pausas: [{ inicio: '12:00', fim: '13:00' }], antecedenciaMin: 0, diasAFrente: 3 };
+    const pv = await ok('POST', '/crm/ia-agente/vagas-previa', { responsavelId: eu.id, vagas });
+    assert.ok(pv.total > 0);
+    assert.ok(pv.proximas.every((x) => !/12:(00|30)$/.test(x.rotulo)), 'nada no almoço');
+    const primeira = new Date(pv.proximas[0].inicio);
+    await ok('POST', '/agenda', { tipo: 'entrevista', titulo: 'Ocupado', inicio: primeira.toISOString(), duracaoMin: 30, responsavelId: eu.id, online: false, avisar: false });
+    const pv2 = await ok('POST', '/crm/ia-agente/vagas-previa', { responsavelId: eu.id, vagas });
+    assert.equal(pv2.total, pv.total - 1, 'horário ocupado sai da lista');
+    assert.equal((await chamar('PUT', '/crm/ia-agente', { ...cfg, ferramentas: { ...cfg.ferramentas, agendaVagas: { ...vagas, inicio: '18:00', fim: '09:00' } } })).status, 400, 'fim antes do início');
+  }
   // Sem especialistas neste teste: o agente geral atende direto.
   const ligados = cfg.especialistas.filter((e) => e.ativo);
   for (const e of ligados) await ok('PATCH', `/crm/ia-agentes/${e.id}`, { ativo: false });

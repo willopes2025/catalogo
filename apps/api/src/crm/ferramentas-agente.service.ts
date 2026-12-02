@@ -11,6 +11,7 @@ import { CobrancaConfigService } from '../cobranca/cobranca-config.service';
 import { AsaasService } from '../integracoes/asaas.service';
 import { CrmService } from './crm.service';
 import { variantesTelefone } from './telefone';
+import { gerarVagas, isoBrasilia, rotuloVaga, vagasLivres, type VagasAgenda } from '../agenda/vagas';
 
 /** O que a empresa deixa a IA do WhatsApp fazer sozinha. */
 export interface FerramentasAgente {
@@ -36,6 +37,8 @@ export interface FerramentasAgente {
   agendaResponsavelId?: string | null;
   /** Tipo do compromisso (entrevista de candidata, reunião…). */
   agendaTipo?: 'entrevista' | 'reuniao' | 'outro';
+  /** Vagas que a IA pode oferecer (ex.: a cada 30 min, das 9h às 18h, com pausa no almoço). Null = qualquer horário livre. */
+  agendaVagas?: VagasAgenda | null;
   /** Escolher o funil do card pelo assunto, mover a etapa e escrever o resumo no histórico do card. */
   card?: boolean;
 }
@@ -109,6 +112,7 @@ export class FerramentasAgenteService {
       f.push(
         '- {"ferramenta": "organizar_card", "funil": "recrutamento", "clientes" ou "revendedoras" (ou null para manter), "etapa": "nome da etapa" ou null, "resumo": "texto para o histórico do card" ou null}: organiza o card desta pessoa no CRM (cria, muda de funil, avança a etapa e escreve no histórico). Funis: "recrutamento" = quer ser revendedora/consultora (revender, maleta, consignado, afiliada); "clientes" = quer comprar peças; "revendedoras" = já é revendedora (acerto, maleta dela, pedidos). Use assim que entender o assunto (com "etapa": "Primeiro contato" no recrutamento) e de novo se o assunto mudar. Se não der para saber o assunto, pergunte com leveza antes de usar. Ao terminar a triagem de candidata, use com "resumo" trazendo: nome, cidade, trabalho atual, experiência com vendas, modelo preferido e motivo do interesse. A etapa só avança (nunca volta). Não comente com a pessoa que mexeu no card.',
       );
+    if (cfg.agendar && cfg.agendaResponsavelId && cfg.agendaVagas) f.push(`- {"ferramenta": "horarios_livres", "dia": "AAAA-MM-DD" ou null}: lista as vagas livres na agenda (cada conversa dura ${cfg.agendaVagas.duracaoMin} minutos). Sem dia, mostra os próximos dias. Use ANTES de oferecer horário e ofereça 2 ou 3 opções da lista; nunca invente horário fora dela.`);
     if (cfg.agendar && cfg.agendaResponsavelId) f.push(`- {"ferramenta": "agendar_conversa", "inicio": "AAAA-MM-DDTHH:MM" (horário de Brasília), "assunto": "em poucas palavras"}: marca na agenda da equipe uma conversa com a pessoa (ligação ou vídeo, ${cfg.agendaTipo === 'reuniao' ? 'reunião' : cfg.agendaTipo === 'outro' ? 'conversa' : 'entrevista'}). Antes, combine o dia e a hora com ela e confirme. Se o horário bater com outro compromisso, a ferramenta avisa: ofereça outro. Hoje é ${new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)}.`);
     if (!f.length) return '';
     return [
@@ -142,6 +146,7 @@ export class FerramentasAgenteService {
       if (nome === 'aceitar_acordo' && cfg.acordo) return await this.aceitarAcordo(cfg, contato, acao);
       if (nome === 'consultar_estoque' && cfg.estoque) return await this.consultarEstoque(acao);
       if (nome === 'registrar_candidatura' && cfg.candidatura) return await this.registrarCandidatura(contato, conversaId, acao);
+      if (nome === 'horarios_livres' && cfg.agendar && cfg.agendaResponsavelId) return await this.horariosLivres(cfg, acao);
       if (nome === 'agendar_conversa' && cfg.agendar && cfg.agendaResponsavelId) return await this.agendarConversa(cfg, contato, acao);
       if (nome === 'organizar_card' && cfg.card !== false) return await this.organizarCard(contato, acao);
       return { texto: `A ferramenta "${nome}" não existe ou está desligada. Responda sem ela ou passe para a equipe.` };
@@ -151,16 +156,51 @@ export class FerramentasAgenteService {
     }
   }
 
+  /** Vagas livres de quem atende (as configuradas, tirando o que já está na agenda). */
+  async vagasDisponiveis(cfg: FerramentasAgente, dia?: string | null) {
+    const v = cfg.agendaVagas!;
+    const agora = new Date();
+    const todas = gerarVagas(v, agora);
+    const filtradas = dia ? todas.filter((d) => isoBrasilia(d).startsWith(dia)) : todas;
+    if (!filtradas.length) return [];
+    const ocupados = await this.agenda.listar({ de: filtradas[0], ate: new Date(filtradas.at(-1)!.getTime() + v.duracaoMin * 60_000), responsavelId: cfg.agendaResponsavelId! });
+    return vagasLivres(filtradas, v.duracaoMin, ocupados.filter((c) => c.status !== 'cancelado'));
+  }
+
+  private async horariosLivres(cfg: FerramentasAgente, acao: Record<string, unknown>): Promise<ResultadoFerramenta> {
+    if (!cfg.agendaVagas) return { texto: 'Combine o dia e a hora com a pessoa e use agendar_conversa.' };
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(txt(acao.dia, 10)) ? txt(acao.dia, 10) : null;
+    const livres = await this.vagasDisponiveis(cfg, dia);
+    if (!livres.length) return { texto: dia ? `Não há vaga livre em ${dataBR(dia)}. Use a ferramenta sem dia para ver os próximos dias e ofereça outra data.` : 'Não há vaga livre nos próximos dias. Diga que a equipe vai entrar em contato para combinar e passe a conversa.' };
+    // Sem dia: até 4 vagas por dia, em até 4 dias, para não virar uma lista enorme.
+    const porDia = new Map<string, Date[]>();
+    for (const d of livres) {
+      const k = isoBrasilia(d).slice(0, 10);
+      if (!porDia.has(k)) porDia.set(k, []);
+      porDia.get(k)!.push(d);
+    }
+    const dias = [...porDia.entries()].slice(0, dia ? 1 : 4);
+    const linhas = dias.map(([, l]) => (dia ? l : l.filter((_, i) => i % Math.max(1, Math.floor(l.length / 4)) === 0).slice(0, 4)).map((d) => `- ${rotuloVaga(d)} → "inicio": "${isoBrasilia(d)}"`).join('\n'));
+    return { texto: `Vagas livres (conversa de ${cfg.agendaVagas.duracaoMin} minutos, online pelo Google Meet):\n${linhas.join('\n')}\nOfereça 2 ou 3 destas opções de forma simples. Para marcar, use agendar_conversa com o "inicio" exatamente como está aqui.` };
+  }
+
   /** Marca a conversa na agenda (com lembrete e aviso pelo WhatsApp para a pessoa, como a equipe faria). */
   private async agendarConversa(cfg: FerramentasAgente, contato: Contato, acao: Record<string, unknown>): Promise<ResultadoFerramenta> {
     const quando = txt(acao.inicio, 20);
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(quando)) return { texto: 'Diga o dia e a hora no formato AAAA-MM-DDTHH:MM.' };
     const inicio = new Date(`${quando}:00-03:00`);
     if (Number.isNaN(inicio.getTime()) || inicio.getTime() < Date.now()) return { texto: 'Esse horário já passou ou é inválido. Combine outro com a pessoa.' };
+    if (cfg.agendaVagas) {
+      const livres = await this.vagasDisponiveis(cfg, quando.slice(0, 10));
+      if (!livres.some((d) => d.getTime() === inicio.getTime())) {
+        const outras = livres.slice(0, 3).map((d) => `${rotuloVaga(d)} ("inicio": "${isoBrasilia(d)}")`);
+        return { texto: `Esse horário não está nas vagas livres. ${outras.length ? `No mesmo dia há: ${outras.join('; ')}.` : 'Nesse dia não há vaga: use horarios_livres sem dia para ver outras datas.'} Ofereça uma destas.` };
+      }
+    }
     const [lead] = await this.crm.leadsAbertosDoContato(contato.id);
     const tipo = cfg.agendaTipo ?? 'entrevista';
     try {
-      const c = await this.agenda.criar({ tipo, titulo: `${txt(acao.assunto, 80) || (tipo === 'entrevista' ? 'Conversa sobre revenda' : 'Conversa')} · ${contato.nome}`, inicio, duracaoMin: 30, online: true, responsavelId: cfg.agendaResponsavelId!, pessoaId: contato.pessoaId ?? null, leadId: lead?.id ?? null, convidadoNome: contato.nome, convidadoTelefone: contato.telefone, observacao: 'Marcado pela IA no WhatsApp.', avisar: true }, cfg.agendaResponsavelId!);
+      const c = await this.agenda.criar({ tipo, titulo: `${txt(acao.assunto, 80) || (tipo === 'entrevista' ? 'Conversa sobre revenda' : 'Conversa')} · ${contato.nome}`, inicio, duracaoMin: cfg.agendaVagas?.duracaoMin ?? 30, online: true, responsavelId: cfg.agendaResponsavelId!, pessoaId: contato.pessoaId ?? null, leadId: lead?.id ?? null, convidadoNome: contato.nome, convidadoTelefone: contato.telefone, observacao: 'Marcado pela IA no WhatsApp.', avisar: true }, cfg.agendaResponsavelId!);
       const dia = inicio.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       return { texto: `Marcado: ${dia}${c.link ? `, link da chamada ${c.link}` : ''}. A pessoa recebe a confirmação e o lembrete pelo WhatsApp. Confirme com ela de forma simples.`, nota: `🤖 A IA marcou na agenda: ${c.titulo} (${dia}).` };
     } catch (e) {

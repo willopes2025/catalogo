@@ -47,6 +47,8 @@ import { ErroIa, IaService } from '../ia/ia.service';
 import { VOZES_ELEVENLABS, VOZES_OPENAI } from '../ia/vozes';
 import { AutomacaoService } from './automacao.service';
 import { buscaNome } from '../comum/busca-nome';
+import { FERRAMENTAS_PADRAO, FerramentasAgenteService } from './ferramentas-agente.service';
+import { rotuloVaga } from '../agenda/vagas';
 
 /** Lista como array do Postgres (o sql`` do Drizzle expande arrays em vários parâmetros). */
 const arr = (xs: string[], tipo = 'uuid') => sql`array[${sql.join(xs.map((x) => sql`${x}`), sql`, `)}]::${sql.raw(tipo)}[]`;
@@ -70,7 +72,7 @@ const acao = z
     if (a.tipo === 'atribuir' && !(Array.isArray(r.usuarios) && r.usuarios.length)) falta('Escolha quem recebe');
     if (a.tipo === 'adicionar_etiqueta' && !String(r.etiqueta ?? '').trim()) falta('Escreva a etiqueta');
   });
-const gatilhoSchema = z.object({
+const gatilhoBase = z.object({
   nome: z.string().trim().min(2).max(120),
   funilId: uuid.nullable().optional(),
   evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido']),
@@ -78,7 +80,13 @@ const gatilhoSchema = z.object({
   parametro: opcional(120),
   acoes: z.array(acao).min(1, 'Adicione ao menos uma ação').max(20),
   ativo: z.boolean().default(true),
+  /** Janela de envio: mensagens deste gatilho só saem entre envioInicio e envioFim, nos dias marcados. */
+  envioInicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM').nullable().optional(),
+  envioFim: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Hora no formato HH:MM').nullable().optional(),
+  envioDias: z.array(z.number().int().min(0).max(6)).min(1, 'Marque ao menos um dia').max(7).optional(),
 });
+const janelaOk = <T extends { envioInicio?: string | null; envioFim?: string | null }>(s: z.ZodType<T>) => s.refine((g) => !g.envioInicio === !g.envioFim, 'Preencha o início e o fim da janela de envio (ou deixe os dois vazios).').refine((g) => !g.envioInicio || !g.envioFim || g.envioInicio < g.envioFim, 'O fim da janela de envio precisa ser depois do início.');
+const gatilhoSchema = janelaOk(gatilhoBase);
 
 /**
  * CRM no padrão Kommo/Widezap: funis, cards, conversas com fila de atendimento, vários números de WhatsApp,
@@ -100,6 +108,7 @@ export class AtendimentoController {
     private readonly transcricao: TranscricaoService,
     private readonly historico: HistoricoWhatsappService,
     private readonly tarefasMensagem: TarefasMensagemService,
+    private readonly ferramentas: FerramentasAgenteService,
   ) {}
 
   // ───────────── Funis e etapas ─────────────
@@ -810,9 +819,23 @@ export class AtendimentoController {
             agendar: z.boolean().default(atual.ferramentas.agendar ?? false),
             agendaResponsavelId: uuid.nullable().default(atual.ferramentas.agendaResponsavelId ?? null),
             agendaTipo: z.enum(['entrevista', 'reuniao', 'outro']).default(atual.ferramentas.agendaTipo ?? 'entrevista'),
+            agendaVagas: z
+              .object({
+                dias: z.array(z.number().int().min(0).max(6)).min(1, 'Marque ao menos um dia de atendimento'),
+                inicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM'),
+                fim: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM'),
+                duracaoMin: z.number().int().min(5).max(480),
+                intervaloMin: z.number().int().min(0).max(240).default(0),
+                pausas: z.array(z.object({ inicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM'), fim: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM') }).refine((p) => p.inicio < p.fim, 'A pausa precisa terminar depois de começar')).max(6).default([]),
+                antecedenciaMin: z.number().int().min(0).max(10080).default(120),
+                diasAFrente: z.number().int().min(1).max(60).default(7),
+              })
+              .refine((v) => v.inicio < v.fim, 'O fim do atendimento precisa ser depois do início')
+              .nullable()
+              .default(atual.ferramentas.agendaVagas ?? null),
             card: z.boolean().default(atual.ferramentas.card ?? true),
           })
-          .default({ ...atual.ferramentas, agendar: atual.ferramentas.agendar ?? false, agendaResponsavelId: atual.ferramentas.agendaResponsavelId ?? null, agendaTipo: atual.ferramentas.agendaTipo ?? 'entrevista', card: atual.ferramentas.card ?? true }),
+          .default({ ...atual.ferramentas, agendar: atual.ferramentas.agendar ?? false, agendaResponsavelId: atual.ferramentas.agendaResponsavelId ?? null, agendaTipo: atual.ferramentas.agendaTipo ?? 'entrevista', agendaVagas: atual.ferramentas.agendaVagas ?? null, card: atual.ferramentas.card ?? true }),
         memoriaClientes: z.boolean().default(atual.memoriaClientes),
       }),
       body,
@@ -827,6 +850,16 @@ export class AtendimentoController {
   }
 
   /** Exemplo da voz do agente (para escolher antes de salvar). */
+  /** Prévia das vagas que a IA vai oferecer com estas regras (já tirando a agenda ocupada da pessoa escolhida). */
+  @Post('crm/ia-agente/vagas-previa')
+  @Permissao('configuracoes', 'ver')
+  async vagasPrevia(@Body() body: unknown) {
+    const hh = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+    const d = validar(z.object({ responsavelId: uuid, vagas: z.object({ dias: z.array(z.number().int().min(0).max(6)), inicio: hh, fim: hh, duracaoMin: z.number().int().min(5).max(480), intervaloMin: z.number().int().min(0).max(240), pausas: z.array(z.object({ inicio: hh, fim: hh })), antecedenciaMin: z.number().int().min(0), diasAFrente: z.number().int().min(1).max(60) }) }), body);
+    const livres = await this.ferramentas.vagasDisponiveis({ ...FERRAMENTAS_PADRAO, agendar: true, agendaResponsavelId: d.responsavelId, agendaVagas: d.vagas });
+    return { total: livres.length, proximas: livres.slice(0, 40).map((x) => ({ inicio: x.toISOString(), rotulo: rotuloVaga(x) })) };
+  }
+
   @Post('crm/ia-agente/ouvir')
   @Permissao('crm', 'ver')
   async ouvirVoz(@Usuario() u: UsuarioLogado, @Body() body: unknown, @Res() res: Response) {
@@ -1546,7 +1579,7 @@ export class AtendimentoController {
   @Patch('crm/gatilhos/:id')
   @Permissao('crm', 'excluir')
   async editarGatilho(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(gatilhoSchema.partial(), body);
+    const d = validar(janelaOk(gatilhoBase.partial()), body);
     const [g] = await this.db.update(crmGatilhos).set({ ...d, acoes: d.acoes as Record<string, unknown>[] | undefined }).where(eq(crmGatilhos.id, id)).returning();
     if (!g) throw new NotFoundException('Gatilho não encontrado.');
     // Desligado: o que estava esperando não acontece mais.
