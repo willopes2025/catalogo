@@ -15,6 +15,7 @@ import './financeiro/financeiro.css';
 import { comVisao, usarVisao } from '../visao';
 import { ConversaCobranca, EmitirCobranca } from '../componentes/CobrancaPessoa';
 import { PixRecebidos } from './financeiro/PixRecebidos';
+import { ComprovantePagamento } from '../componentes/Comprovante';
 
 /** Eventos cadastrados (cada um é um centro de custo). */
 export const usarEventos = () => useQuery({ queryKey: ['eventos'], queryFn: () => api<{ id: string; nome: string; ativo: boolean; inicio: string | null }[]>('/eventos'), staleTime: 60_000 });
@@ -81,9 +82,10 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   const [cobranca, setCobranca] = useState<any | null>(null);
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
   const [baixa, setBaixa] = useState<{ id: string; valor: string; pagoEm: string; desconto: boolean; total: number } | null>(null);
+  const [comprovante, setComprovante] = useState<string | null>(null);
   const baixar = useMutation({
     mutationFn: () => api(`/financeiro/titulos/${baixa!.id}/baixar`, { corpo: { contaId: contaId || null, valorPago: baixa!.valor ? paraCentavos(baixa!.valor) : undefined, pagoEm: baixa!.pagoEm || undefined, quitarComDesconto: baixa!.desconto } }),
-    onSuccess: () => { setBaixa(null); qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
+    onSuccess: () => { setComprovante(baixa!.id); setBaixa(null); qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
   });
   const acao = useMutation({
     mutationFn: ({ id, tipo, motivo }: { id: string; tipo: 'cancelar' | 'estornar'; motivo: string }) => api(`/financeiro/titulos/${id}/${tipo}`, { corpo: { motivo } }),
@@ -160,6 +162,7 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
         </div>
       )}
       {(baixar.error || acao.error) && <Erro erro={baixar.error ?? acao.error} />}
+      {comprovante && <ComprovantePagamento key={comprovante} tituloId={comprovante} titulo="Baixa feita. Comprovante de pagamento" fechar={() => setComprovante(null)} />}
       {baixa && (
         <div className="cartao form" style={{ marginBottom: 14 }}>
           <div className="secao">Baixar título de {reais(baixa.total)}</div>
@@ -221,6 +224,7 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
                     )}
                     {t.status === 'aberto' && pode('financeiro', 'editar') && <button className="botao claro pequeno" onClick={() => { setBaixa({ id: t.id, valor: '', pagoEm: '', desconto: false, total: t.valor }); window.scrollTo(0, 0); }}>Baixar</button>}
                     {t.status === 'aberto' && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'cancelar')}>Cancelar</button>}
+                    {t.status === 'pago' && <button className="botao claro pequeno" onClick={() => { setComprovante(t.id); window.scrollTo(0, 0); }}>Comprovante</button>}
                     {t.status === 'pago' && pode('financeiro', 'excluir') && !(t.cobrancaUrl && ['pix', 'boleto'].includes(t.formaPagamento)) && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'estornar')}>Estornar</button>}
                   </div>
                 </td>

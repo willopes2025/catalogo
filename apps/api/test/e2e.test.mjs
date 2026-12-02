@@ -783,6 +783,26 @@ test('revisão: baixa parcial abre o saldo; cancelamento e estorno', async () =>
 });
 
 
+test('comprovante de pagamento: dados, PDF e envio por WhatsApp/e-mail depois da baixa', async () => {
+  const emp = (await ok('GET', '/empresas'))[0];
+  const p = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Janaina Comprovante', telefone1: '27997720099', email: 'janaina.comprovante@exemplo.com' });
+  const [t] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: p.id, descricao: 'Pedido Nº 959', valor: 30310, vencimento: '2026-11-23' });
+  assert.equal((await chamar('GET', `/financeiro/titulos/${t.id}/comprovante`)).status, 400, 'sem baixa não tem comprovante');
+  await ok('POST', `/financeiro/titulos/${t.id}/baixar`, { valorPago: 30000, pagoEm: '2026-12-01', quitarComDesconto: true });
+  const d = await ok('GET', `/financeiro/titulos/${t.id}/comprovante`);
+  assert.deepEqual([d.vencimento, d.pagoEm, d.parcela, d.descricao, d.pessoa.nome, d.valorCobrado, d.desconto, d.acrescimo, d.total], ['2026-11-23', '2026-12-01', '1/1', 'Pedido Nº 959', 'Janaina Comprovante', 30310, 310, 0, 30000]);
+  const r = await fetch(`${API}/financeiro/titulos/${t.id}/comprovante.pdf`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'application/pdf');
+  const pdf = Buffer.from(await r.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  if (process.env.COMPROVANTE_SAIDA) (await import('node:fs')).writeFileSync(process.env.COMPROVANTE_SAIDA, pdf);
+  const env = await ok('POST', `/financeiro/titulos/${t.id}/comprovante/enviar`, { whatsapp: true, email: true });
+  assert.equal(env.email, 'enviado');
+  assert.ok(env.whatsapp, 'responde o que aconteceu no WhatsApp');
+  assert.equal((await chamar('POST', `/financeiro/titulos/${t.id}/comprovante/enviar`, {})).status, 400, 'precisa escolher por onde');
+});
+
 test('integrações: senha salva pela tela nunca volta; teste de conexão do Asaas', async () => {
   await ok('PUT', '/integracoes/assertiva', { valores: { ASSERTIVA_CLIENT_ID: 'id-teste', ASSERTIVA_CLIENT_SECRET: 'segredo-muito-secreto-1234' } });
   const lista = await ok('GET', '/integracoes');

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, BadRequestException, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import { AsaasService } from '../integracoes/asaas.service';
 import { PlanoContasService } from './plano.service';
 import { LancamentosService, tituloSchema } from './lancamentos.service';
 import { baixarTitulo } from './baixa';
+import { ComprovanteService } from './comprovante.service';
 import { buscaNome } from '../comum/busca-nome';
 
 
@@ -26,7 +28,7 @@ const baixaSchema = z.object({
 
 @Controller('financeiro')
 export class FinanceiroController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly plano: PlanoContasService, private readonly lancamentos: LancamentosService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly plano: PlanoContasService, private readonly lancamentos: LancamentosService, private readonly comprovante: ComprovanteService) {}
 
   @Get('titulos')
   @Permissao('financeiro', 'ver')
@@ -215,6 +217,32 @@ export class FinanceiroController {
       else await this.asaas.informarPagamentoManual(r.cobrancaAnterior, pagoEm, r.valorPago ?? r.valor);
     }
     return r;
+  }
+
+  /** Comprovante de pagamento (não fiscal) de um título pago: dados para a tela. */
+  @Get('titulos/:id/comprovante')
+  @Permissao('financeiro', 'ver')
+  dadosComprovante(@Param('id', ParseUUIDPipe) id: string) {
+    return this.comprovante.dados(id);
+  }
+
+  /** O mesmo comprovante em PDF (formato cupom), para baixar ou mandar por fora. */
+  @Get('titulos/:id/comprovante.pdf')
+  @Permissao('financeiro', 'ver')
+  async pdfComprovante(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { arquivo, nome } = await this.comprovante.pdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nome}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(arquivo);
+  }
+
+  /** Manda o comprovante em PDF para a pessoa pelo WhatsApp do sistema e/ou por e-mail. */
+  @Post('titulos/:id/comprovante/enviar')
+  @Permissao('financeiro', 'editar')
+  enviarComprovante(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ whatsapp: z.boolean().default(false), email: z.boolean().default(false) }).refine((x) => x.whatsapp || x.email, 'Escolha WhatsApp e/ou e-mail'), body);
+    return this.comprovante.enviar(id, d, u.id);
   }
 
   /** Liga um título em aberto à pessoa certa (ex.: contas do Jueri que vieram só com o nome do contato). */

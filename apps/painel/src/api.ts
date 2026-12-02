@@ -49,6 +49,21 @@ export async function api<T = unknown>(rota: string, opcoes: { metodo?: string; 
   return dados as T;
 }
 
+/** Baixa um arquivo da API com a sessão (PDF, planilha…) e abre em outra aba. */
+export async function abrirArquivo(rota: string) {
+  const aba = window.open('', '_blank');
+  const r = await fetch(BASE + rota, { headers: memoria ? { authorization: `Bearer ${memoria.token}` } : {} });
+  if (!r.ok) {
+    aba?.close();
+    const dados = await r.json().catch(() => ({}));
+    throw new ErroApi(r.status, dados);
+  }
+  const url = URL.createObjectURL(await r.blob());
+  if (aba) aba.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Atualiza nome, grupo e permissões guardados (mudam quando a gerência edita o usuário ou o grupo). */
 export function atualizarUsuario(u: Sessao['usuario']) {
   if (!memoria) return;

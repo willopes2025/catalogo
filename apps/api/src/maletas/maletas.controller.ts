@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { and, asc, desc, eq, gte, lte, lt, sql, type SQL, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
@@ -10,6 +11,7 @@ import { BoletoPrebaixaService } from './boleto-prebaixa.service';
 import { AvisarMaletaService } from './avisar-maleta.service';
 import { AsaasService } from '../integracoes/asaas.service';
 import { AuditoriaService } from '../comum/auditoria.service';
+import { ComprovanteService } from '../financeiro/comprovante.service';
 import { Limitador } from '../comum/limitador';
 
 const acessosLink = new Limitador(120, 10 * 60_000, 'Muitos acessos a este link.');
@@ -47,7 +49,7 @@ const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string(
 
 @Controller('maletas')
 export class MaletasController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService, private readonly comprovante: ComprovanteService) {}
 
   @Get()
   @Permissao('maletas', 'ver')
@@ -279,6 +281,27 @@ export class MaletasController {
     const r = await this.svc.receberParcela(id, d, u.id);
     if (r.cobrancaAnterior) await this.asaas.informarPagamentoManual(r.cobrancaAnterior, r.pagoEm, r.valor);
     return { ok: true };
+  }
+
+  /** Comprovante de pagamento (PDF) de uma parcela do acerto já paga, pela própria maleta. */
+  @Get(':id/parcelas/:tituloId/comprovante.pdf')
+  @Permissao('maletas', 'ver')
+  async pdfComprovante(@Param('id', ParseUUIDPipe) id: string, @Param('tituloId', ParseUUIDPipe) tituloId: string, @Res() res: Response) {
+    await this.db.transaction((tx) => this.svc.parcelaDoAcerto(tx, id, tituloId));
+    const { arquivo, nome } = await this.comprovante.pdf(tituloId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nome}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(arquivo);
+  }
+
+  /** Manda o comprovante da parcela para a consultora pelo WhatsApp do sistema e/ou por e-mail. */
+  @Post(':id/parcelas/:tituloId/comprovante/enviar')
+  @Permissao('maletas', 'editar')
+  async enviarComprovante(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Param('tituloId', ParseUUIDPipe) tituloId: string, @Body() body: unknown) {
+    const d = validar(z.object({ whatsapp: z.boolean().default(false), email: z.boolean().default(false) }).refine((x) => x.whatsapp || x.email, 'Escolha WhatsApp e/ou e-mail'), body);
+    await this.db.transaction((tx) => this.svc.parcelaDoAcerto(tx, id, tituloId));
+    return this.comprovante.enviar(tituloId, d, u.id);
   }
 
   /** Gera Pix ou boleto (Asaas) de uma parcela do acerto. */

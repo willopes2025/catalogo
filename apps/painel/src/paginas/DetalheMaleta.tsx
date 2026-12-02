@@ -7,6 +7,7 @@ import { Carregando, ETAPAS_MALETA, Erro, StatusMaleta, Topo } from '../componen
 import { Leitor, type ItemLido } from '../componentes/Leitor';
 import { type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { ComprovantePagamento } from '../componentes/Comprovante';
 
 const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referencia}`, descricao: (i: any) => i.descricao };
 
@@ -373,9 +374,10 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
   const abertas = parcelas.filter((p) => p.status === 'aberto' || p.status === 'protestado');
   const contas = useQuery({ queryKey: ['maletas', 'contas-recebimento'], queryFn: () => api<{ id: string; nome: string }[]>('/maletas/recebimento/contas'), enabled: abertas.length > 0 && pode('maletas', 'editar') });
   const [escolha, setEscolha] = useState<Record<string, { forma: string; contaId: string }>>({});
+  const [comprovante, setComprovante] = useState<string | null>(null);
   const receber = useMutation({
     mutationFn: (p: { tituloId: string; formaPagamento: string; contaId: string | null }) => api(`/maletas/${maletaId}/receber`, { corpo: p }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['maleta', maletaId] }),
+    onSuccess: (_r, p) => { setComprovante(p.tituloId); qc.invalidateQueries({ queryKey: ['maleta', maletaId] }); },
   });
   const cobrar = useMutation({
     mutationFn: (p: { tituloId: string; tipo: 'PIX' | 'BOLETO' }) => api(`/maletas/${maletaId}/cobrar`, { corpo: p }),
@@ -385,6 +387,7 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
   return (
     <div className={`cartao coluna ${destacar && abertas.length ? 'destaque-receber' : ''}`} style={{ marginBottom: 14, ...(destacar && abertas.length ? { outline: '2px solid var(--dourado)' } : {}) }}>
       <h3 style={{ margin: 0 }}>Pagamento do acerto</h3>
+      {comprovante && <ComprovantePagamento key={comprovante} tituloId={comprovante} maletaId={maletaId} titulo="Baixa feita. Comprovante de pagamento" fechar={() => setComprovante(null)} />}
       {destacar && abertas.length > 0 && <div className="aviso">Acerto fechado. Agora registre o pagamento: escolha como ela pagou e clique em <b>Dar baixa</b>, ou gere o Pix/boleto para ela pagar.</div>}
       <table className="tabela">
         <thead><tr><th>Parcela</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th><th></th></tr></thead>
@@ -397,7 +400,7 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
                 <td>{p.descricao}</td>
                 <td>{data(p.vencimento)}</td>
                 <td className="num"><b>{reais(p.valor)}</b></td>
-                <td>{aberta ? <span className="etiqueta alerta">Em aberto</span> : p.status === 'pago' ? <span className="etiqueta ok">Pago {data(p.pagoEm)}{p.formaPagamento ? ` · ${NOME_FORMA[p.formaPagamento] ?? p.formaPagamento}` : ''}</span> : <span className="etiqueta neutra">{p.status}</span>}</td>
+                <td>{aberta ? <span className="etiqueta alerta">Em aberto</span> : p.status === 'pago' ? <><span className="etiqueta ok">Pago {data(p.pagoEm)}{p.formaPagamento ? ` · ${NOME_FORMA[p.formaPagamento] ?? p.formaPagamento}` : ''}</span> <button className="link" onClick={() => setComprovante(p.id)}>Comprovante</button></> : <span className="etiqueta neutra">{p.status}</span>}</td>
                 <td>
                   {aberta && pode('maletas', 'editar') && (
                     <div className="coluna" style={{ gap: 6 }}>
