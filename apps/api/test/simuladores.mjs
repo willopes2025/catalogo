@@ -55,6 +55,8 @@ const jueri = {
     { id: 2001, codigo_pedido: 30, status: 'Baixado', fk_revendedor_id: 502, data_criacao: '2026-08-01 10:00', data_baixa: '2026-09-02 15:00', valor_comissao: '35.94', itens: [{ id: 21, fk_produto_id: 9001, quantidade: 3, quantidade_vendida: 2, quantidade_devolvida: 1, valor_unitario: 59.9 }, { id: 22, fk_produto_id: 9002, quantidade: 2, quantidade_vendida: 0, quantidade_devolvida: 2, valor_unitario: 30 }] },
     { id: 2002, codigo_pedido: 31, status: 'Baixado', fk_revendedor_id: 502, data_criacao: '2026-09-03 10:00', data_baixa: '2026-10-05 11:00', itens: [{ id: 23, fk_produto_id: 9002, quantidade: 4, quantidade_vendida: 3, quantidade_devolvida: 1, valor_unitario: 30 }] },
     { id: 2003, codigo_pedido: 12, status: 'Baixado', fk_revendedor_id: 99999, data_baixa: '2026-10-10', itens: [{ id: 24, fk_produto_id: 8888, quantidade: 1, quantidade_vendida: 1, valor_unitario: 10 }] },
+    // Como o Jueri da Aritana manda de verdade: sem quantidade_vendida no item; o valor_total do pedido é o vendido (a comissão confirma).
+    { id: 2004, codigo_pedido: 33, status: 'Baixado', fk_revendedor_id: 502, data_baixa: '2026-11-05', quantidade: 2, valor_total: '100.00', valor_comissao: '30.00', comissao_porcentagem: '30.00', itens: [{ id: 25, produto: { id: 9001 }, quantidade: 5, valor_unitario: 59.9, valor_total: 299.5 }] },
   ],
   contas: [
     { id: 1, descricao: 'Parcela acerto 1/2', valor: '150.00', data_vencimento: '2026-12-10', fk_revendedor_id: 502, numero_parcela: 1 },

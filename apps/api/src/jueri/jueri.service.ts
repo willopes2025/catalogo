@@ -353,6 +353,8 @@ export class JueriService {
     // Só as que tiveram acerto AQUI; maleta encerrada porque o acerto foi feito no Jueri continua valendo pelo histórico.
     const naPlataforma = new Set((await tx.select({ idJueri: maletas.idJueri }).from(maletas).where(sql`${maletas.idJueri} is not null and exists (select 1 from ${acertos} a where a.maleta_id = ${maletas.id})`)).map((m) => m.idJueri!));
     let vendido = 0;
+    let pelaComissao = 0;
+    let semVendido = 0;
     let semPessoa = 0;
     let menor: string | null = null;
     let maior: string | null = null;
@@ -391,6 +393,19 @@ export class JueriService {
         }
         // Sem itens detalhados: usa o total do próprio pedido, se vier.
         if (!itens.length) t.valorVendido = centavos(pegar(ped, 'valor_vendido', 'total_vendido', 'valor_venda', 'total_venda')) ?? 0;
+        // O Jueri da Aritana não manda "quantidade vendida" no item do pedido baixado. Nesse caso o valor vendido é o
+        // valor_total do pedido, mas só quando a comissão confirma (comissão = % × valor_total): aí é a base da venda.
+        const itensBrutos = extrairLista(ped.itens).itens;
+        if (itensBrutos.length && itensBrutos.every((it) => pegar(it, 'quantidade_vendida') === undefined)) {
+          const vt = centavos(pegar(ped, 'valor_total'));
+          const vc = centavos(pegar(ped, 'valor_comissao'));
+          const pct = num(pegar(ped, 'comissao_porcentagem'));
+          if (vt && vt > 0 && vc != null && pct != null && pct > 0 && Math.abs((vt * pct) / 100 - vc) <= Math.max(100, vt * 0.02)) {
+            t.valorVendido = vt;
+            t.vendidas = inteiro(pegar(ped, 'quantidade')) ?? itens.reduce((a, i) => a + (i.enviadas ?? 0), 0);
+            pelaComissao++;
+          } else semVendido++;
+        }
         const valores = {
           idJueri: `ped:${ped.id}`,
           pessoaId,
@@ -424,6 +439,8 @@ export class JueriService {
         this.erro(ph, `Pedido ${numero ?? ped.id}`, (e as Error).message);
       }
     }
+    if (pelaComissao) ph.avisos.push(`${pelaComissao} acerto(s) sem a quantidade vendida por peça no Jueri: o valor vendido veio do total do pedido (conferido pela comissão).`);
+    if (semVendido) ph.avisos.push(`${semVendido} acerto(s) sem a quantidade vendida e sem comissão que confirme o total: entram com venda R$ 0,00 no histórico.`);
     if (ph.lidos) ph.avisos.push(`Histórico de ${menor ?? '?'} a ${maior ?? '?'}: ${(vendido / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} vendidos pela rede. Só entra nos relatórios; estoque, maletas e financeiro não mudam.`);
     if (ph.ignorados && naPlataforma.size) {
       ph.avisos.push(`${ph.ignorados} acerto(s) de maletas que vieram abertas e foram acertadas na plataforma ficaram fora do histórico, para não contar a venda duas vezes.`);
