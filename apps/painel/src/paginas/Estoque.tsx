@@ -115,7 +115,7 @@ function Movimentar({ tipo, locais }: { tipo: 'entrada' | 'transferencia'; locai
           </div>
         )}
       </div>
-      <div className="cartao"><Leitor itens={itens} mudar={setItens} localId={tipo === 'transferencia' && origemId && !semSaldo ? origemId : undefined} /></div>
+      <div className="cartao"><Leitor itens={itens} mudar={setItens} exigirSaldo localId={tipo === 'transferencia' && origemId && !semSaldo ? origemId : undefined} /></div>
       {m.error && <Erro erro={m.error} />}
       {m.isSuccess && <div className="aviso ok">{tipo === 'entrada' ? 'Entrada registrada.' : 'Transferência registrada.'}</div>}
       <div><button className="botao" disabled={!itens.length || !destinoId || (tipo === 'transferencia' && !origemId) || m.isPending} onClick={() => m.mutate()}>{tipo === 'entrada' ? 'Registrar entrada' : 'Transferir'}</button></div>

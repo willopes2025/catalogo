@@ -161,6 +161,13 @@ test('acerto com 10 dias de atraso, parcelado em 2, com peça perdida', async ()
   assert.equal(sim.resultado.multa, Math.round(base * 0.02));
   assert.equal(sim.resultado.juros, Math.round((base * 100 * 10) / 300000));
   assert.equal(sim.limiteNovo, 100000, 'com atraso de 10 dias o limite cai para o inicial (R$ 1.500) ou mantém o menor');
+  // Atraso combinado: sem multa, sem juros e sem baixar o limite; comissão combinada só para este acerto.
+  const simCombinado = await ok('POST', `/maletas/${ctx.maleta.id}/simular-acerto`, { ...dados, dispensarAtraso: true, comissaoPb: 3500 });
+  assert.deepEqual([simCombinado.resultado.diasAtraso, simCombinado.resultado.multa, simCombinado.resultado.juros], [0, 0, 0]);
+  assert.equal(simCombinado.resultado.comissaoPb, 3500);
+  assert.equal(simCombinado.resultado.comissao, Math.round(vendido * 0.35));
+  assert.equal(simCombinado.resultado.totalAPagar, vendido - Math.round(vendido * 0.35) + c.custo);
+  assert.ok(simCombinado.limiteNovo >= sim.limiteNovo, 'atraso perdoado não derruba o limite');
 
   // a simulação não grava nada
   const aindaAberta = await ok('GET', `/maletas/${ctx.maleta.id}`);
@@ -604,6 +611,11 @@ test('importação do Jueri: simula sem gravar, importa, e reimportar só atuali
   const real = await ok('POST', '/importacao/produtos', { linhas: planilha, localId: ctx.deposito.id, simular: false, arquivo: 'produtos-jueri.xlsx' });
   assert.equal(real.criados, 2);
   const p = await ok('GET', '/produtos/codigo/7899990000011');
+  {
+    const loc = (await ok('GET', '/estoque/locais'))[0];
+    const comSaldo = await ok('GET', `/produtos/codigo/7899990000011?localId=${loc.id}`);
+    assert.equal(typeof comSaldo.saldo, 'number', 'com o local, diz quanto tem lá (o leitor recusa peça sem estoque)');
+  }
   assert.equal(p.preco, 8990);
   assert.equal(p.ncm, '71171900');
   const rast = await ok('GET', '/estoque/rastreio/7899990000011');
@@ -5019,9 +5031,14 @@ test('estornar acerto: peças voltam para a maleta, parcelas canceladas (paga de
   const parc = det2.parcelasAcerto.find((p) => p.status === 'aberto');
   assert.ok(parc, 'parcela do acerto em aberto, esperando o pagamento');
   assert.equal((await chamar('POST', `/maletas/${m.id}/receber`, { tituloId: tit.itens[0].id, formaPagamento: 'pix' })).status, 400, 'parcela de outro acerto (estornado) não');
-  await ok('POST', `/maletas/${m.id}/receber`, { tituloId: parc.id, formaPagamento: 'dinheiro' });
+  assert.equal((await chamar('POST', `/maletas/${m.id}/receber`, { tituloId: parc.id, formaPagamento: 'dinheiro', valorRecebido: parc.valor + 1 })).status, 400, 'não recebe mais que a parcela');
+  // Recebeu menos (multa e juros perdoados): quita e a diferença vira desconto.
+  await ok('POST', `/maletas/${m.id}/receber`, { tituloId: parc.id, formaPagamento: 'dinheiro', valorRecebido: parc.valor - 100 });
   const pago = (await ok('GET', `/maletas/${m.id}`)).parcelasAcerto.find((p) => p.id === parc.id);
   assert.deepEqual([pago.status, pago.formaPagamento], ['pago', 'dinheiro']);
+  const cp = await ok('GET', `/financeiro/titulos/${parc.id}/comprovante`);
+  assert.deepEqual([cp.total, cp.desconto], [parc.valor - 100, 100]);
+  assert.ok(cp.acerto && cp.acerto.qtdInicial > 0 && cp.acerto.valorVendido > 0 && cp.acerto.pedido === det2.numero, JSON.stringify(cp.acerto));
   assert.equal((await chamar('POST', `/maletas/${m.id}/receber`, { tituloId: parc.id, formaPagamento: 'pix' })).status, 400, 'não recebe duas vezes');
 });
 

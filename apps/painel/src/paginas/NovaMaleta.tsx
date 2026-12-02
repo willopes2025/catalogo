@@ -118,7 +118,7 @@ export function NovaMaleta() {
               </div>
             )}
             {doPedido.error && <Erro erro={doPedido.error} />}
-            <Leitor itens={itens} mudar={setItens} localId={origemId || undefined} />
+            <Leitor itens={itens} mudar={setItens} localId={origemId || undefined} exigirSaldo />
           </div>
         </div>
         <div className="coluna" style={{ position: 'sticky', top: 20 }}>

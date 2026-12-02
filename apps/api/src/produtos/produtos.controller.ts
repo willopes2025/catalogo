@@ -95,7 +95,17 @@ export class ProdutosController {
   /** Busca pelo código lido no leitor. Usado na montagem da maleta e no caixa. */
   @Get('codigo/:codigo')
   @Permissao('produtos', 'ver')
-  async porCodigo(@Param('codigo') codigo: string) {
+  async porCodigo(@Param('codigo') codigo: string, @Query('localId') localId?: string) {
+    const p = await this.acharPorCodigo(codigo);
+    // Com o local: devolve quanto tem lá, para o leitor avisar na hora quando a peça não tem estoque.
+    if (localId && /^[0-9a-f-]{36}$/i.test(localId)) {
+      const [sd] = await this.db.select({ q: saldos.quantidade }).from(saldos).where(and(eq(saldos.produtoId, p.id), eq(saldos.localId, localId)));
+      return { ...p, saldo: sd?.q ?? 0 };
+    }
+    return p;
+  }
+
+  private async acharPorCodigo(codigo: string) {
     // Primeiro o código de barras (único). A referência pode se repetir entre variações (cor, tamanho).
     const [p] = await this.db.select().from(produtos).where(eq(produtos.codigoBarras, codigo));
     if (p) return p;

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ErroApi } from '../api';
-import { data, pct, reais } from '../formato';
+import { data, pct, reais, telefone } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
 
 interface Linha { produtoId: string; codigoBarras: string; referencia: string; descricao: string; foto?: string | null; preco: number; custo: number; naMaleta: number; vendida: number; devolvida: number; perdida: number }
 
@@ -19,7 +20,8 @@ export function Acerto() {
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [bipagem, setBipagem] = useState(true);
   const [avisoBip, setAvisoBip] = useState<string | null>(null);
-  const [op, setOp] = useState({ forma: 'avista' as 'avista' | 'prazo', modalidade: 'presencial', parcial: false, parcelas: 1, primeiroVencimento: '', formaPagamento: 'pix', usarCredito: true });
+  const [op, setOp] = useState({ forma: 'avista' as 'avista' | 'prazo', modalidade: 'presencial', parcial: false, parcelas: 1, primeiroVencimento: '', formaPagamento: 'pix', usarCredito: true, dispensarAtraso: false });
+  const [comissaoTexto, setComissaoTexto] = useState('');
   const leitor = useRef<HTMLInputElement>(null);
 
   // Conferência de volta feita depois do último acerto: o acerto começa com ela.
@@ -94,8 +96,8 @@ export function Acerto() {
   }
 
   const corpo = useMemo(
-    () => ({ ...op, primeiroVencimento: op.primeiroVencimento || undefined, pagoAgora: false, itens: linhas.map(({ produtoId, vendida, devolvida, perdida }) => ({ produtoId, vendida, devolvida, perdida })) }),
-    [op, linhas],
+    () => ({ ...op, comissaoPb: comissaoTexto.trim() && !Number.isNaN(Number(comissaoTexto.replace(',', '.'))) ? Math.round(Number(comissaoTexto.replace(',', '.')) * 100) : null, primeiroVencimento: op.primeiroVencimento || undefined, pagoAgora: false, itens: linhas.map(({ produtoId, vendida, devolvida, perdida }) => ({ produtoId, vendida, devolvida, perdida })) }),
+    [op, linhas, comissaoTexto],
   );
   const sim = useQuery({ queryKey: ['simular', id, corpo], queryFn: () => api<any>(`/maletas/${id}/simular-acerto`, { corpo }), enabled: linhas.length > 0, placeholderData: (p) => p, retry: false });
   const fechar = useMutation({
@@ -118,7 +120,7 @@ export function Acerto() {
 
   return (
     <>
-      <Topo eb={`Acerto · Maleta nº ${m.numero}`} titulo={m.representante} sub={<>Acerto até {data(m.dataLimite)}{m.diasAtraso > 0 && <> · <span className="etiqueta erro">{m.diasAtraso} dias de atraso</span></>}</>} />
+      <Topo eb={`Acerto · Maleta nº ${m.numero}`} titulo={m.representante} sub={<>{m.telefone && <>{telefone(m.telefone)} <FalarNoWhatsapp nome={m.representante} telefone={m.telefone} /> · </>}Acerto até {data(m.dataLimite)}{m.diasAtraso > 0 && <> · <span className="etiqueta erro">{m.diasAtraso} dias de atraso</span></>}</>} />
       <div className="grade" style={{ gridTemplateColumns: '1fr 380px', alignItems: 'start' }}>
         <div className="coluna">
           <div className="cartao coluna">
@@ -171,6 +173,12 @@ export function Acerto() {
                 <label className="check"><input type="checkbox" checked={op.parcial} onChange={(e) => setOp({ ...op, parcial: e.target.checked })} /> Acerto parcial</label>
               </div>
             </div>
+            <Campo rotulo="Comissão combinada (%)" ajuda={`Só para este acerto. Vazio = a da ficha/regra${sim.data?.resultado ? ` (${pct(sim.data.resultado.comissaoPb)})` : ''}`}><input value={comissaoTexto} onChange={(e) => setComissaoTexto(e.target.value)} inputMode="decimal" placeholder="Ex.: 35" /></Campo>
+            {m.diasAtraso > 0 && (
+              <div className="campo l2"><label>&nbsp;</label>
+                <label className="check"><input type="checkbox" checked={op.dispensarAtraso} onChange={(e) => setOp({ ...op, dispensarAtraso: e.target.checked })} /> Atraso combinado: não cobrar multa e juros (e não baixar o limite)</label>
+              </div>
+            )}
           </div>
         </div>
 

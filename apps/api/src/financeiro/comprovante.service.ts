@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { CanaisService } from '../crm/canais.service';
 import { CrmService } from '../crm/crm.service';
-import { crmCanais, empresas, pessoas, titulos } from '../db/schema';
+import { acertos, crmCanais, empresas, maletaItens, maletas, pessoas, titulos } from '../db/schema';
 import { EmailService } from '../integracoes/email.service';
 import { LOGO_PNG_BASE64 } from './logo-comprovante';
 
@@ -33,6 +33,8 @@ export interface DadosComprovante {
   acrescimo: number;
   total: number;
   forma: string;
+  /** Parcela de acerto de maleta: o resumo do acerto, como o Jueri mostra. */
+  acerto?: { pedido: number; qtdInicial: number; valorInicial: number; qtdVendida: number; valorVendido: number; comissaoPb: number; comissao: number; dataPrevista: string; dataAcerto: string } | null;
 }
 
 /** Comprovante de pagamento (não fiscal) de um título baixado: dados, PDF e envio por WhatsApp ou e-mail. */
@@ -59,7 +61,27 @@ export class ComprovanteService {
     const pago = t.valorPago ?? t.valor;
     // Contas do Jueri sem cadastro trazem o nome na descrição ("… · Fulana").
     const nomeDescricao = /·\s*([^·(]+?)\s*(\(|$)/.exec(t.descricao)?.[1] ?? null;
+    let acerto: DadosComprovante['acerto'] = null;
+    if (t.origemTipo === 'acerto' && t.origemId) {
+      const [a] = await this.db.select({ a: acertos, m: maletas }).from(acertos).innerJoin(maletas, eq(maletas.id, acertos.maletaId)).where(eq(acertos.id, t.origemId));
+      if (a) {
+        const itens = await this.db.select({ enviada: maletaItens.enviada, preco: maletaItens.preco }).from(maletaItens).where(eq(maletaItens.maletaId, a.m.id));
+        const r = a.a.resultado as { totalVendido: number; comissao: number; comissaoPb: number; pecas: { vendidas: number } };
+        acerto = {
+          pedido: a.m.numero,
+          qtdInicial: itens.reduce((x, i) => x + i.enviada, 0),
+          valorInicial: itens.reduce((x, i) => x + i.enviada * i.preco, 0),
+          qtdVendida: r.pecas?.vendidas ?? 0,
+          valorVendido: r.totalVendido ?? 0,
+          comissaoPb: r.comissaoPb ?? 0,
+          comissao: r.comissao ?? 0,
+          dataPrevista: a.m.dataLimite,
+          dataAcerto: a.a.data,
+        };
+      }
+    }
     return {
+      acerto,
       id: t.id,
       empresa: { nome: r.e.razaoSocial || r.e.nome, cnpj: formatarDoc(r.e.cnpj), ie: r.e.inscricaoEstadual ?? '', endereco: [r.e.endereco, !r.e.endereco && r.e.cidade ? `${r.e.cidade}${r.e.uf ? ` - ${r.e.uf}` : ''}` : null].filter(Boolean).join(''), telefone: r.e.telefone ?? '', email: r.e.email ?? '' },
       pessoa: { id: r.p?.id ?? null, nome: r.p?.nome ?? nomeDescricao ?? '—', telefone: r.p?.telefone ?? null, email: r.p?.email ?? null },
@@ -86,8 +108,8 @@ export class ComprovanteService {
     const negrito = await doc.embedFont(StandardFonts.HelveticaBold);
     const L = 300;
     const M = 16;
-    const pagina = doc.addPage([L, 560]);
-    let y = 560 - M;
+    const pagina = doc.addPage([L, 820]);
+    let y = 820 - M;
     const cor = rgb(0.12, 0.1, 0.09);
     // Helvetica padrão só tem caracteres latinos: troca o que não couber (emoji, aspas curvas) para não quebrar o PDF.
     const limpo = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
@@ -161,6 +183,20 @@ export class ComprovanteService {
     par('DESCRIÇÃO', d.descricao);
     par(d.tipo === 'pagar' ? 'FAVORECIDO' : 'CONTATO', d.pessoa.nome);
     tracejado();
+    if (d.acerto) {
+      const a = d.acerto;
+      texto(pagina, 'ACERTO DA MALETA', 0, negrito, 9.5, 'c');
+      y -= 15;
+      par('PEDIDO Nº', String(a.pedido));
+      par('QTD. PEDIDO INICIAL', `${a.qtdInicial} peças`);
+      par('VALOR PEDIDO INICIAL', reais(a.valorInicial));
+      par('QTD. VENDIDA', `${a.qtdVendida} peças`);
+      par('VALOR VENDIDO', reais(a.valorVendido), true);
+      par(`COMISSÃO (${(a.comissaoPb / 100).toLocaleString('pt-BR')}%)`, reais(a.comissao));
+      par('ACERTO PREVISTO', br(a.dataPrevista));
+      par('ACERTO REALIZADO', br(a.dataAcerto));
+      tracejado();
+    }
     par('VALOR COBRADO', reais(d.valorCobrado));
     par('DESCONTO', reais(d.desconto));
     par('ACRÉSCIMO', reais(d.acrescimo));
@@ -170,9 +206,9 @@ export class ComprovanteService {
     y -= 10;
     texto(pagina, `Emitido em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`, 0, fonte, 7, 'c');
     // Corta a página na altura usada.
-    const usado = 560 - y + M;
+    const usado = 820 - y + M;
     pagina.setSize(L, usado);
-    pagina.translateContent(0, -(560 - usado));
+    pagina.translateContent(0, -(820 - usado));
     return { arquivo: Buffer.from(await doc.save()), nome: `comprovante-${d.pagoEm}-${d.pessoa.nome.split(' ')[0].toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '') || 'pagamento'}.pdf`, dados: d };
   }
 

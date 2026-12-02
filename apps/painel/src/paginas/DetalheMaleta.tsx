@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
-import { data, dataHora, reais, telefone } from '../formato';
+import { centavosParaTexto, data, dataHora, paraCentavos, reais, telefone } from '../formato';
 import { Carregando, ETAPAS_MALETA, Erro, StatusMaleta, Topo } from '../componentes/ui';
 import { Leitor, type ItemLido } from '../componentes/Leitor';
 import { type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 import { ComprovantePagamento } from '../componentes/Comprovante';
+import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
 
 const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referencia}`, descricao: (i: any) => i.descricao };
 
@@ -55,7 +56,7 @@ export function DetalheMaleta() {
       <Topo
         eb={`Pedidos · Nº ${m.numero}`}
         titulo={m.representante}
-        sub={<><StatusMaleta status={m.status} diasAtraso={m.diasAtraso} /> {m.status === 'aberta' && <MudarEtapa id={m.id} etapa={m.etapa} />} &nbsp; Retirada {data(m.dataRetirada)} · Acerto até <b>{data(m.dataLimite)}</b> · {telefone(m.telefone)} · {m.cidade}</>}
+        sub={<><StatusMaleta status={m.status} diasAtraso={m.diasAtraso} /> {m.status === 'aberta' && <MudarEtapa id={m.id} etapa={m.etapa} />} &nbsp; Retirada {data(m.dataRetirada)} · Acerto até <b>{data(m.dataLimite)}</b> · {telefone(m.telefone)} <FalarNoWhatsapp nome={m.representante} telefone={m.telefone} /> · {m.cidade}</>}
         acoes={(
           <>
             <button className="botao claro" onClick={() => setModo(modo === 'imprimir' ? 'ver' : 'imprimir')}>Imprimir…</button>
@@ -125,7 +126,7 @@ export function DetalheMaleta() {
       {(modo === 'incluir' || modo === 'retirar') && (
         <div className="cartao coluna" style={{ marginBottom: 14 }}>
           <h3>{modo === 'incluir' ? 'Incluir peças (troca no meio do ciclo)' : 'Retirar peças que voltam para a matriz'}</h3>
-          <Leitor itens={itens} mudar={setItens} localId={modo === 'incluir' ? m.origemId ?? undefined : undefined} opcoes={modo === 'retirar' ? pecasDaMaleta : undefined} />
+          <Leitor itens={itens} mudar={setItens} exigirSaldo={modo === 'incluir'} localId={modo === 'incluir' ? m.origemId ?? undefined : undefined} opcoes={modo === 'retirar' ? pecasDaMaleta : undefined} />
           {troca.error && <Erro erro={troca.error} />}
           <div className="flex"><button className="botao" disabled={!itens.length || troca.isPending} onClick={() => troca.mutate()}>Confirmar</button><button className="botao claro" onClick={() => setModo('ver')}>Desistir</button></div>
         </div>
@@ -373,10 +374,10 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
   const destacar = qs.get('receber') === '1';
   const abertas = parcelas.filter((p) => p.status === 'aberto' || p.status === 'protestado');
   const contas = useQuery({ queryKey: ['maletas', 'contas-recebimento'], queryFn: () => api<{ id: string; nome: string }[]>('/maletas/recebimento/contas'), enabled: abertas.length > 0 && pode('maletas', 'editar') });
-  const [escolha, setEscolha] = useState<Record<string, { forma: string; contaId: string }>>({});
+  const [escolha, setEscolha] = useState<Record<string, { forma: string; contaId: string; valor?: string }>>({});
   const [comprovante, setComprovante] = useState<string | null>(null);
   const receber = useMutation({
-    mutationFn: (p: { tituloId: string; formaPagamento: string; contaId: string | null }) => api(`/maletas/${maletaId}/receber`, { corpo: p }),
+    mutationFn: (p: { tituloId: string; formaPagamento: string; contaId: string | null; valorRecebido?: number | null }) => api(`/maletas/${maletaId}/receber`, { corpo: p }),
     onSuccess: (_r, p) => { setComprovante(p.tituloId); qc.invalidateQueries({ queryKey: ['maleta', maletaId] }); },
   });
   const cobrar = useMutation({
@@ -407,7 +408,8 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
                       <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <select value={e.forma} onChange={(ev) => setEscolha({ ...escolha, [p.id]: { ...e, forma: ev.target.value } })} aria-label="Como pagou">{FORMAS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
                         <select value={e.contaId} onChange={(ev) => setEscolha({ ...escolha, [p.id]: { ...e, contaId: ev.target.value } })} aria-label="Conta"><option value="">Conta (opcional)</option>{contas.data?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>
-                        <button className="botao pequeno" disabled={receber.isPending} onClick={() => receber.mutate({ tituloId: p.id, formaPagamento: e.forma, contaId: e.contaId || null })}>Dar baixa</button>
+                        <label style={{ fontSize: 12 }} title="Recebeu menos (ex.: multa e juros perdoados)? Digite o valor: a parcela é quitada e a diferença fica como desconto.">Recebido R$ <input value={e.valor ?? centavosParaTexto(p.valor)} onChange={(ev) => setEscolha({ ...escolha, [p.id]: { ...e, valor: ev.target.value } })} inputMode="decimal" style={{ width: 90 }} /></label>
+                        <button className="botao pequeno" disabled={receber.isPending} onClick={() => { const v = e.valor != null ? paraCentavos(e.valor) : p.valor; if (v < p.valor && !window.confirm(`Quitar a parcela de ${reais(p.valor)} recebendo ${reais(v)}?\n\nA diferença de ${reais(p.valor - v)} fica como desconto (multa e juros perdoados).`)) return; receber.mutate({ tituloId: p.id, formaPagamento: e.forma, contaId: e.contaId || null, valorRecebido: v }); }}>Dar baixa</button>
                       </div>
                       <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
                         {p.cobrancaUrl ? (

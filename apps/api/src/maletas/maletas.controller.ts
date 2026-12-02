@@ -43,6 +43,8 @@ const acertoSchema = z.object({
   formaPagamento: z.enum(['pix', 'boleto', 'cartao', 'dinheiro']).default('pix'),
   pagoAgora: z.boolean().default(false),
   usarCredito: z.boolean().default(true),
+  dispensarAtraso: z.boolean().default(false),
+  comissaoPb: z.number().int().min(0).max(10000).nullable().optional(),
 });
 
 const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), vendida: qtd, devolvida: qtd })) });
@@ -277,7 +279,7 @@ export class MaletasController {
   @Post(':id/receber')
   @Permissao('maletas', 'editar')
   async receber(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ tituloId: z.string().uuid(), formaPagamento: z.enum(['pix', 'dinheiro', 'debito', 'credito', 'deposito', 'boleto']), contaId: z.string().uuid().nullable().optional() }), body);
+    const d = validar(z.object({ tituloId: z.string().uuid(), formaPagamento: z.enum(['pix', 'dinheiro', 'debito', 'credito', 'deposito', 'boleto']), contaId: z.string().uuid().nullable().optional(), valorRecebido: z.number().int().positive().nullable().optional() }), body);
     const r = await this.svc.receberParcela(id, d, u.id);
     if (r.cobrancaAnterior) await this.asaas.informarPagamentoManual(r.cobrancaAnterior, r.pagoEm, r.valor);
     return { ok: true };

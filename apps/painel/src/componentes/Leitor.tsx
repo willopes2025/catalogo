@@ -22,7 +22,30 @@ const COLUNAS = { codigo: (i: ItemLido) => `${i.codigoBarras} ${i.referencia}`, 
  * Campo do leitor de código de barras: a peça é bipada (o leitor "digita" o código e aperta Enter)
  * e entra na lista. Bipar o mesmo código de novo soma a quantidade.
  */
-export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, localId, opcoes }: { itens: ItemLido[]; mudar: (i: ItemLido[]) => void; editavelQtd?: boolean; usarAtacado?: boolean; /** Procura pela descrição só o que tem saldo neste local. */ localId?: string; /** Procura pela descrição só nesta lista (ex.: peças da maleta). */ opcoes?: PecaSugerida[] }) {
+/** Toquezinho de erro (dois bipes graves) para quem está bipando sem olhar a tela. */
+function bipeDeErro() {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    [0, 0.22].forEach((t) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'square';
+      o.frequency.value = 330;
+      g.gain.setValueAtTime(0.15, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.18);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + t);
+      o.stop(ctx.currentTime + t + 0.2);
+    });
+    setTimeout(() => void ctx.close(), 800);
+  } catch {
+    /* sem som: o aviso na tela já basta */
+  }
+}
+
+export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, localId, opcoes, exigirSaldo = false }: { itens: ItemLido[]; mudar: (i: ItemLido[]) => void; editavelQtd?: boolean; usarAtacado?: boolean; /** Procura pela descrição só o que tem saldo neste local. */ localId?: string; /** Procura pela descrição só nesta lista (ex.: peças da maleta). */ opcoes?: PecaSugerida[]; /** Recusa na hora (com aviso sonoro) a peça sem estoque no local. */ exigirSaldo?: boolean }) {
   const precoDe = (i: ItemLido) => (usarAtacado ? i.precoAtacado ?? i.preco : i.preco);
   const [erro, setErro] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<string | null>(null);
@@ -39,13 +62,18 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
     if (!c) return;
     setErro(null);
     try {
-      const p = await api<{ id: string; codigoBarras: string; referencia: string; descricao: string; preco: number; precoAtacado: number | null; custo: number; ativo: boolean; fotos?: string[] | null }>(`/produtos/codigo/${encodeURIComponent(c)}`);
+      const checar = exigirSaldo && localId;
+      const p = await api<{ id: string; codigoBarras: string; referencia: string; descricao: string; preco: number; precoAtacado: number | null; custo: number; ativo: boolean; fotos?: string[] | null; saldo?: number }>(`/produtos/codigo/${encodeURIComponent(c)}${checar ? `?localId=${localId}` : ''}`);
       if (!p.ativo) throw new Error(`${p.descricao} está inativo.`);
       const existe = itens.find((i) => i.produtoId === p.id);
+      if (checar && typeof p.saldo === 'number' && (existe?.quantidade ?? 0) + 1 > p.saldo) {
+        throw new Error(p.saldo <= 0 ? `${p.descricao} (${p.codigoBarras}) está SEM ESTOQUE neste local. Não entrou na lista.` : `${p.descricao} (${p.codigoBarras}): só tem ${p.saldo} no estoque e já está${p.saldo > 1 ? 'm' : ''} na lista. Não entrou de novo.`);
+      }
       mudar(existe ? itens.map((i) => (i.produtoId === p.id ? { ...i, quantidade: i.quantidade + 1 } : i)) : [{ produtoId: p.id, codigoBarras: p.codigoBarras, referencia: p.referencia, descricao: p.descricao, foto: p.fotos?.[0] ?? null, preco: p.preco, precoAtacado: p.precoAtacado, custo: p.custo, quantidade: 1 }, ...itens]);
       setUltimo(p.descricao);
     } catch (e) {
       setErro(e instanceof ErroApi ? e.dados.mensagem ?? 'Erro' : (e as Error).message);
+      bipeDeErro();
     } finally {
       ref.current?.focus();
     }

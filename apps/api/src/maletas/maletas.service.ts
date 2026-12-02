@@ -41,6 +41,10 @@ export interface DadosAcerto {
   formaPagamento: 'pix' | 'boleto' | 'cartao' | 'dinheiro';
   pagoAgora: boolean;
   usarCredito: boolean;
+  /** Atraso combinado com a revendedora: sem multa, sem juros e sem baixar o limite por atraso. */
+  dispensarAtraso?: boolean;
+  /** Comissão combinada só para este acerto (em pontos-base: 3000 = 30%). Vazio = a da regra/ficha. */
+  comissaoPb?: number | null;
 }
 
 @Injectable()
@@ -408,13 +412,15 @@ export class MaletasService {
         };
       })
       .filter((i) => i.emMaleta > 0);
-    const regras = await this.config.regrasDaRepresentante(m.representanteId, tx);
+    const regrasBase = await this.config.regrasDaRepresentante(m.representanteId, tx);
+    const regras = d.comissaoPb != null ? { ...regrasBase, faixasComissao: [], comissaoAvistaPb: d.comissaoPb, comissaoPrazoPb: d.comissaoPb } : regrasBase;
     const sit = await this.situacao(m.representanteId, tx);
     const dataAcerto = d.dataAcerto ?? hoje();
     const resultado = calcularAcerto({
       itens,
       forma: d.forma,
-      dataLimite: m.dataLimite,
+      // Atraso combinado: conta como acertado no dia (zera multa, juros e o efeito do atraso no limite).
+      dataLimite: d.dispensarAtraso && dataAcerto > m.dataLimite ? dataAcerto : m.dataLimite,
       dataAcerto,
       creditoDisponivel: d.usarCredito ? Math.max(0, sit.saldoCredito) : 0,
       parcial: d.parcial,
@@ -531,7 +537,7 @@ export class MaletasService {
         await tx.update(maletas).set({ prebaixaEm: null }).where(eq(maletas.id, id));
       }
 
-      await this.auditoria.registrar({ usuarioId, acao: fechou ? 'acerto' : 'acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { acertoId: acerto.id, total: resultado.totalAPagar, limite: [sit.limite, lim.limite] } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: fechou ? 'acerto' : 'acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { acertoId: acerto.id, total: resultado.totalAPagar, limite: [sit.limite, lim.limite], ...(d.dispensarAtraso ? { dispensouAtraso: true } : {}), ...(d.comissaoPb != null ? { comissaoCombinadaPb: d.comissaoPb } : {}) } }, tx);
       return { acerto, resultado, parcelas, limiteNovo: lim.limite, motivoLimite: lim.motivo, fechou };
     });
   }
@@ -710,14 +716,17 @@ export class MaletasService {
   }
 
   /** Recebe (dá baixa) uma parcela do acerto pela tela da maleta: Pix, dinheiro, cartão ou depósito. */
-  async receberParcela(maletaId: string, d: { tituloId: string; formaPagamento: string; contaId?: string | null }, usuarioId: string) {
+  async receberParcela(maletaId: string, d: { tituloId: string; formaPagamento: string; contaId?: string | null; valorRecebido?: number | null }, usuarioId: string) {
     return this.db.transaction(async (tx) => {
       const t = await this.parcelaDoAcerto(tx, maletaId, d.tituloId);
       if (t.status !== 'aberto' && t.status !== 'protestado') throw new BadRequestException(`Esta parcela está ${t.status}.`);
+      // Recebeu menos (ex.: multa e juros perdoados): quita a parcela e a diferença fica como desconto.
+      const recebido = d.valorRecebido ?? t.valor;
+      if (recebido <= 0 || recebido > t.valor) throw new BadRequestException('O valor recebido precisa ser maior que zero e no máximo o valor da parcela.');
       const pagoEm = hoje();
-      await tx.update(titulos).set({ status: 'pago', pagoEm, valorPago: t.valor, contaId: d.contaId ?? null, formaPagamento: d.formaPagamento }).where(eq(titulos.id, t.id));
-      await this.auditoria.registrar({ usuarioId, acao: 'baixar', entidade: 'titulo', entidadeId: t.id, dados: { origem: 'maleta', maletaId, formaPagamento: d.formaPagamento, contaId: d.contaId ?? null, valorPago: t.valor } }, tx);
-      return { ok: true, cobrancaAnterior: t.cobrancaExternaId, pagoEm, valor: t.valor };
+      await tx.update(titulos).set({ status: 'pago', pagoEm, valorPago: recebido, contaId: d.contaId ?? null, formaPagamento: d.formaPagamento }).where(eq(titulos.id, t.id));
+      await this.auditoria.registrar({ usuarioId, acao: 'baixar', entidade: 'titulo', entidadeId: t.id, dados: { origem: 'maleta', maletaId, formaPagamento: d.formaPagamento, contaId: d.contaId ?? null, valorPago: recebido, ...(recebido < t.valor ? { desconto: t.valor - recebido } : {}) } }, tx);
+      return { ok: true, cobrancaAnterior: t.cobrancaExternaId, pagoEm, valor: recebido };
     });
   }
 

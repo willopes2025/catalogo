@@ -252,7 +252,7 @@ export function FichaRepresentante() {
         )}
         {aba === 'credito' && (
           <div className="grade g3">
-            <div><div className="muted">Limite atual</div><div style={{ fontSize: 24, fontWeight: 700 }}>{reais(f.limiteCredito)}</div></div>
+            <div><div className="muted">Limite atual</div><div style={{ fontSize: 24, fontWeight: 700 }}>{reais(f.limiteCredito)}</div>{editavel && <button className="link" onClick={() => setAba('rede')}>Alterar o limite (aba Modelo e rede)</button>}</div>
             <div><div className="muted">Crédito disponível (devoluções)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{reais(f.saldoCredito ?? 0)}</div></div>
             <ScoreRepresentante id={id!} />
             <p className="muted" style={{ gridColumn: 'span 3' }}>O limite sobe sozinho depois de cada acerto em dia que bate a meta mínima, até o máximo definido nas Configurações. Atraso acima do prazo de bloqueio faz o limite voltar ao inicial.</p>

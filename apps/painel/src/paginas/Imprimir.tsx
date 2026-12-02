@@ -1,9 +1,47 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { data, dataHora, reais, telefone } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
+
+/**
+ * Foto da peça reduzida para a impressão (miniatura JPEG de ~220 px). A foto original pode ter vários MB;
+ * no PDF do pedido com 100 peças isso passava de 20 MB (limite do Autentique). Reduzida, o arquivo fica pequeno.
+ */
+function FotoLeve({ src }: { src: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const lado = 220;
+        const esc = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * esc));
+        c.height = Math.max(1, Math.round(img.naturalHeight * esc));
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        if (vivo) setUrl(c.toDataURL('image/jpeg', 0.72));
+      } catch {
+        if (vivo) setUrl(src); // imagem de outro site sem permissão: usa a original
+      }
+    };
+    // Foto de outro site sem permissão de leitura: tenta mostrar a original (se nem ela abrir, some).
+    img.onerror = () => vivo && setUrl(src);
+    img.src = src;
+    return () => {
+      vivo = false;
+    };
+  }, [src]);
+  if (falhou) return null;
+  return url ? <img className="foto-imp" src={url} alt="" onError={() => setFalhou(true)} /> : <span className="foto-imp" style={{ display: 'inline-block' }} />;
+}
 
 const estiloFolha = `
   @page { size: A4; margin: 14mm; }
@@ -74,7 +112,7 @@ export function ImprimirMaleta() {
         <tbody>
           {itens.map((i: any, n: number) => (
             <tr key={i.id}>
-              <td>{via === 'separacao' ? '☐' : n + 1}</td>{via === 'pedido' && <td>{i.foto ? <img className="foto-imp" src={i.foto} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : null}</td>}<td>{i.codigoBarras}</td><td>{i.referencia}</td><td>{i.descricao}</td><td className="num">{i.enviada}</td>
+              <td>{via === 'separacao' ? '☐' : n + 1}</td>{via === 'pedido' && <td>{i.foto ? <FotoLeve src={i.foto} /> : null}</td>}<td>{i.codigoBarras}</td><td>{i.referencia}</td><td>{i.descricao}</td><td className="num">{i.enviada}</td>
               {via === 'pedido' && <><td className="num">{reais(i.preco)}</td><td className="num">{reais(i.preco * i.enviada)}</td></>}
             </tr>
           ))}
