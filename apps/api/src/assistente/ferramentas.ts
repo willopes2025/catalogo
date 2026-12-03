@@ -5,7 +5,7 @@ import { calcularEncargos, formatarReais, preencherTexto } from '@aritana/regras
 import { DB, type Db } from '../comum/db.module';
 import { temPermissao, type UsuarioLogado } from '../comum/auth';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { planoContas, assistenteAnexos, assistentePedidos, assistenteRotinas, cobrancaCarteira, crmContatos, crmConversas, crmEtapas, crmLeads, crmMensagens, crmTarefas, usuarios, chamadoMensagens, iaAgentes, chamados, crmCanais, crmTemplates, crmGatilhos, crmFunis, empresas, maletas, pessoas, titulos, vendas } from '../db/schema';
+import { auditoria, grupos, planoContas, assistenteAnexos, assistentePedidos, assistenteRotinas, cobrancaCarteira, crmContatos, crmConversas, crmEtapas, crmLeads, crmMensagens, crmTarefas, usuarios, chamadoMensagens, iaAgentes, chamados, crmCanais, crmTemplates, crmGatilhos, crmFunis, empresas, maletas, pessoas, titulos, vendas } from '../db/schema';
 import { CanaisService } from '../crm/canais.service';
 import { CobrancaService } from '../cobranca/cobranca.service';
 import { CobrancaConfigService } from '../cobranca/cobranca-config.service';
@@ -122,6 +122,7 @@ export class FerramentasAssistente {
       this.buscarPessoas(),
       this.fichaPessoa(),
       this.maletasAtrasadas(),
+      this.atividadeUsuarios(),
       this.consultarDados(),
       this.resumoNegocio(),
       this.resumoVendas(),
@@ -398,6 +399,56 @@ export class FerramentasAssistente {
           .orderBy(asc(maletas.dataLimite))
           .limit(e.limite ?? 50);
         return { quantidade: r.length, maletas: r.map((m) => ({ ...m, dataLimite: dataBR(m.dataLimite), diasAtraso: diasEntre(m.dataLimite, h) })) };
+      },
+    };
+  }
+
+  private atividadeUsuarios(): Ferramenta {
+    const schema = z.object({
+      usuario: z.string().trim().max(80).optional().describe('Nome ou e-mail de um usuário do sistema (vazio = todos)'),
+      acoes: z.number().int().min(0).max(100).optional().describe('Quantas últimas ações trazer por usuário (padrão 10; com todos os usuários, padrão 3)'),
+      de: dataIso.optional().describe('Só ações a partir deste dia'),
+      ate: dataIso.optional().describe('Só ações até este dia'),
+    });
+    const quando = (d: Date | null) => (d ? d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null);
+    return {
+      nome: 'atividade_usuarios',
+      descricao: 'Atividade dos usuários do sistema (equipe interna): último login, última vez que usou o painel, se está online agora e as últimas ações registradas (o que fez, em quê e quando).',
+      schema,
+      risco: 'leitura',
+      permitido: pode('configuracoes', 'ver'),
+      executar: async (e: z.infer<typeof schema>) => {
+        const filtro = e.usuario ? or(sql`${usuarios.nome} ilike ${'%' + e.usuario + '%'}`, sql`${usuarios.email} ilike ${'%' + e.usuario + '%'}`) : undefined;
+        const us = await this.db
+          .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email, grupo: grupos.nome, ativo: usuarios.ativo, ultimoAcesso: usuarios.ultimoAcesso, ultimaAtividadeEm: usuarios.ultimaAtividadeEm })
+          .from(usuarios)
+          .innerJoin(grupos, eq(grupos.id, usuarios.grupoId))
+          .where(filtro)
+          .orderBy(desc(sql`coalesce(${usuarios.ultimaAtividadeEm}, ${usuarios.ultimoAcesso})`))
+          .limit(e.usuario ? 5 : 60);
+        if (!us.length) return { quantidade: 0, aviso: 'Nenhum usuário com esse nome ou e-mail.' };
+        const n = e.acoes ?? (us.length > 1 ? 3 : 10);
+        const agora = Date.now();
+        const saida = [];
+        for (const u of us) {
+          const conds = [eq(auditoria.usuarioId, u.id)];
+          if (e.de) conds.push(gte(auditoria.criadoEm, new Date(`${e.de}T00:00:00-03:00`)));
+          if (e.ate) conds.push(lt(auditoria.criadoEm, new Date(Date.parse(`${e.ate}T00:00:00-03:00`) + 86400_000)));
+          const acoes = n ? await this.db.select({ criadoEm: auditoria.criadoEm, acao: auditoria.acao, entidade: auditoria.entidade, entidadeId: auditoria.entidadeId, dados: auditoria.dados }).from(auditoria).where(and(...conds)).orderBy(desc(auditoria.criadoEm)).limit(n) : [];
+          const [{ total }] = await this.db.select({ total: sql<number>`count(*)::int` }).from(auditoria).where(and(...conds));
+          saida.push({
+            nome: u.nome,
+            email: u.email,
+            grupo: u.grupo,
+            ativo: u.ativo,
+            ultimoLogin: quando(u.ultimoAcesso),
+            ultimoUsoDoPainel: quando(u.ultimaAtividadeEm),
+            onlineAgora: !!u.ultimaAtividadeEm && agora - u.ultimaAtividadeEm.getTime() < 5 * 60_000,
+            acoesNoPeriodo: total,
+            ultimasAcoes: acoes.map((a) => ({ quando: quando(a.criadoEm), acao: a.acao, em: a.entidade, id: a.entidadeId, detalhes: a.dados ? JSON.stringify(a.dados).slice(0, 300) : null })),
+          });
+        }
+        return { quantidade: saida.length, usuarios: saida };
       },
     };
   }
