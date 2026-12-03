@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { dataISO, validar } from '../comum/validacao';
-import { contas, maletaItens, maletas, pessoas, produtos, titulos } from '../db/schema';
+import { contas, empresas, maletaItens, maletas, notasFiscais, pessoas, produtos, titulos } from '../db/schema';
 import { ETAPAS_MALETA, MaletasService, hoje, type DadosAcerto } from './maletas.service';
 import { BoletoPrebaixaService } from './boleto-prebaixa.service';
 import { AvisarMaletaService } from './avisar-maleta.service';
@@ -242,7 +242,7 @@ export class MaletasController {
   @Get(':id/aviso')
   @Permissao('maletas', 'ver')
   async previaAviso(@Param('id', ParseUUIDPipe) id: string, @Query('momento') momento: string) {
-    const mo = validar(z.enum(['montagem', 'alteracao', 'acerto']), momento);
+    const mo = validar(z.enum(['montagem', 'alteracao', 'acerto', 'envio']), momento);
     const m = await this.avisar.montar(id, mo);
     return { assunto: m.assunto, texto: m.texto, email: m.email, telefone: m.telefone };
   }
@@ -251,7 +251,7 @@ export class MaletasController {
   @Post(':id/avisar')
   @Permissao('maletas', 'editar')
   enviarAviso(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ momento: z.enum(['montagem', 'alteracao', 'acerto']), email: z.boolean(), whatsapp: z.boolean() }), body);
+    const d = validar(z.object({ momento: z.enum(['montagem', 'alteracao', 'acerto', 'envio']), email: z.boolean(), whatsapp: z.boolean() }), body);
     return this.avisar.enviar(id, d, u.id);
   }
 
@@ -343,14 +343,67 @@ export class MaletasController {
     return r;
   }
 
+  /** Dados da etiqueta dos Correios e da declaração de conteúdo: remetente (empresa), destinatário (consignatária) e conteúdo. */
+  @Get(':id/correios')
+  @Permissao('maletas', 'ver')
+  async correios(@Param('id', ParseUUIDPipe) id: string) {
+    const [r] = await this.db
+      .select({ m: maletas, p: pessoas, e: empresas })
+      .from(maletas)
+      .innerJoin(pessoas, eq(pessoas.id, maletas.representanteId))
+      .innerJoin(empresas, eq(empresas.id, maletas.empresaId))
+      .where(eq(maletas.id, id));
+    if (!r) throw new NotFoundException('Maleta não encontrada.');
+    const m = await this.svc.obter(id);
+    const [nf] = await this.db
+      .select({ numero: notasFiscais.numero, serie: notasFiscais.serie, chave: notasFiscais.chave })
+      .from(notasFiscais)
+      .where(and(eq(notasFiscais.origemId, id), eq(notasFiscais.operacao, 'remessa_consignacao'), eq(notasFiscais.status, 'autorizada')))
+      .orderBy(desc(notasFiscais.criadoEm))
+      .limit(1);
+    const p = r.p;
+    const cep = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').slice(0, 8);
+    const destinatario = { nome: p.nome, documento: p.documento, telefone: p.telefone1, cep: cep(p.cep), logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro: p.bairro, cidade: p.cidade, uf: p.uf };
+    const faltando = [!destinatario.cep || destinatario.cep.length !== 8 ? 'CEP' : null, !p.logradouro ? 'rua' : null, !p.numero ? 'número' : null, !p.bairro ? 'bairro' : null, !p.cidade ? 'cidade' : null, !p.uf ? 'UF' : null].filter(Boolean) as string[];
+    const endEmpresa = r.e.endereco ?? '';
+    const remetente = { nome: r.e.razaoSocial || r.e.nome, fantasia: r.e.nome, documento: r.e.cnpj, telefone: r.e.telefone, endereco: endEmpresa.replace(/\s*[-–,]?\s*CEP:?\s*\d{5}-?\d{3}/i, '').trim(), cep: cep(endEmpresa.match(/\d{5}-?\d{3}/)?.[0]), cidade: r.e.cidade, uf: r.e.uf };
+    const faltandoRemetente = [!remetente.endereco ? 'endereço' : null, remetente.cep.length !== 8 ? 'CEP (no endereço da empresa)' : null].filter(Boolean) as string[];
+    // Conteúdo agrupado por descrição (a declaração dos Correios lista os bens, não peça por peça).
+    const grupos = new Map<string, { conteudo: string; quantidade: number; valor: number }>();
+    for (const i of m.itens.filter((x) => x.naMaleta > 0)) {
+      const chave = (i.descricao ?? 'Semijoia').split(/\s+/)[0] || 'Semijoia';
+      const g = grupos.get(chave) ?? { conteudo: chave, quantidade: 0, valor: 0 };
+      g.quantidade += i.naMaleta;
+      g.valor += i.naMaleta * i.preco;
+      grupos.set(chave, g);
+    }
+    return {
+      numero: r.m.numero,
+      entrega: r.m.entrega,
+      codigoRastreio: r.m.codigoRastreio,
+      etapa: r.m.etapa,
+      remetente,
+      faltandoRemetente,
+      destinatario,
+      faltando,
+      pessoaId: p.id,
+      pecas: m.totais.pecas,
+      valor: m.totais.valor,
+      conteudo: [...grupos.values()].sort((a, b) => b.quantidade - a.quantidade),
+      notaFiscal: nf ?? null,
+    };
+  }
+
   @Post(':id/envio')
   @Permissao('maletas', 'editar')
   async envio(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const { codigoRastreio } = validar(z.object({ codigoRastreio: z.string().trim().min(5).max(40) }), body);
-    const [r] = await this.db.update(maletas).set({ codigoRastreio, entrega: 'envio' }).where(and(eq(maletas.id, id), eq(maletas.status, 'aberta'))).returning({ id: maletas.id });
+    const d = validar(z.object({ codigoRastreio: z.string().trim().toUpperCase().min(5).max(40), avisar: z.boolean().optional() }), body);
+    const [r] = await this.db.update(maletas).set({ codigoRastreio: d.codigoRastreio, entrega: 'envio' }).where(and(eq(maletas.id, id), eq(maletas.status, 'aberta'))).returning({ id: maletas.id });
     if (!r) throw new NotFoundException('Maleta aberta não encontrada.');
-    await this.auditoria.registrar({ usuarioId: u.id, acao: 'envio', entidade: 'maleta', entidadeId: id, dados: { codigoRastreio } });
-    return { ok: true };
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'envio', entidade: 'maleta', entidadeId: id, dados: { codigoRastreio: d.codigoRastreio } });
+    await this.svc.mudarEtapa(id, 'em_transito', u.id, true);
+    const aviso = d.avisar ? await this.avisar.enviar(id, { momento: 'envio', email: true, whatsapp: true }, u.id) : null;
+    return { ok: true, aviso };
   }
 }
 

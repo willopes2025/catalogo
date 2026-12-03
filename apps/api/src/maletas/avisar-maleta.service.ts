@@ -9,7 +9,7 @@ import { crmCanais } from '../db/schema';
 import { EmailService } from '../integracoes/email.service';
 import { MaletasService } from './maletas.service';
 
-export type MomentoAviso = 'montagem' | 'alteracao' | 'acerto';
+export type MomentoAviso = 'montagem' | 'alteracao' | 'acerto' | 'envio';
 
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const br = (d: string | null | undefined) => (d ? d.split('-').reverse().join('/') : '');
@@ -53,6 +53,12 @@ export class AvisarMaletaService {
           linhas.push(`• ${reais(p.valor)} · vence ${br(p.vencimento)} · ${p.status === 'pago' ? `pago${p.formaPagamento ? ` (${FORMA[p.formaPagamento] ?? p.formaPagamento})` : ''}` : (p.cobrancaUrl ? `pague por aqui: ${p.cobrancaUrl}` : 'em aberto')}`);
       }
       if (m.status === 'aberta') linhas.push('', `A maleta continua com você: ${m.totais.pecas} peça(s), acerto até ${br(m.dataLimite)}.`, `Veja o pedido com as fotos: ${base}/pedido/${m.linkToken}`);
+    } else if (momento === 'envio') {
+      if (!m.codigoRastreio) throw new BadRequestException('Informe o código de rastreio dos Correios.');
+      assunto = `Sua maleta nº ${m.numero} foi postada nos Correios`;
+      linhas.push(`Olá, ${primeiro}! Sua maleta nº ${m.numero} foi postada nos Correios.`, '');
+      linhas.push(`• Código de rastreio: ${m.codigoRastreio}`, `• Acompanhe em: https://rastreamento.correios.com.br (cole o código)`, `• Peças: ${m.totais.pecas}`, `• Acerto até: ${br(m.dataLimite)}`, '');
+      linhas.push(`Quando chegar, confira as peças e confirme o recebimento: ${base}/pedido/${m.linkToken}`);
     } else {
       assunto = momento === 'montagem' ? `Sua maleta nº ${m.numero} está pronta` : `Sua maleta nº ${m.numero} foi atualizada`;
       linhas.push(momento === 'montagem' ? `Olá, ${primeiro}! Sua maleta nº ${m.numero} está pronta.` : `Olá, ${primeiro}! Sua maleta nº ${m.numero} foi atualizada.`, '');

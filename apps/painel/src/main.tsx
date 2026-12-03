@@ -37,6 +37,7 @@ import { Niveis } from './paginas/Niveis';
 import { Assinar } from './paginas/Assinar';
 import { Catalogo } from './paginas/Catalogo';
 import { ImprimirDocumento, ImprimirMaleta, ImprimirVenda } from './paginas/Imprimir';
+import { ImprimirCorreios } from './paginas/ImprimirCorreios';
 import { Lojas } from './paginas/Lojas';
 import { DetalheVenda, NovaVenda, Vendas } from './paginas/Vendas';
 import { Fiscal } from './paginas/Fiscal';
@@ -96,6 +97,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
           <Route path="/pedido-pecas" element={<PedidoAvulso />} />
           <Route path="/app" element={<InstalarApp />} />
           <Route path="/imprimir/maleta/:id" element={<Protegido><ImprimirMaleta /></Protegido>} />
+          <Route path="/imprimir/maleta/:id/correios" element={<Protegido><ImprimirCorreios /></Protegido>} />
           <Route path="/imprimir/documento/:id" element={<Protegido><ImprimirDocumento /></Protegido>} />
           <Route path="/imprimir/venda/:id" element={<Protegido><ImprimirVenda /></Protegido>} />
           <Route path="/imprimir/etiquetas" element={<Protegido><ImprimirEtiquetas /></Protegido>} />

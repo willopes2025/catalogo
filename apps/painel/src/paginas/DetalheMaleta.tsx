@@ -9,13 +9,14 @@ import { type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 import { ComprovantePagamento } from '../componentes/Comprovante';
 import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
+import type { DadosCorreios } from './ImprimirCorreios';
 
 const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referencia}`, descricao: (i: any) => i.descricao };
 
 export function DetalheMaleta() {
   const { id } = useParams();
   const qc = useQueryClient();
-  const [modo, setModo] = useState<'ver' | 'incluir' | 'retirar' | 'consignataria' | 'data' | 'estornar' | 'imprimir'>('ver');
+  const [modo, setModo] = useState<'ver' | 'incluir' | 'retirar' | 'consignataria' | 'data' | 'estornar' | 'imprimir' | 'correios'>('ver');
   const [itens, setItens] = useState<ItemLido[]>([]);
   const [copiado, setCopiado] = useState(false);
   const [qsAviso, setQsAviso] = useSearchParams();
@@ -61,6 +62,7 @@ export function DetalheMaleta() {
           <>
             <button className="botao claro" onClick={() => setModo(modo === 'imprimir' ? 'ver' : 'imprimir')}>Imprimir…</button>
             {aberta && <a className="botao claro" href={`/imprimir/maleta/${id}?via=separacao`} target="_blank" rel="noreferrer">Separação</a>}
+            {aberta && <button className="botao claro" onClick={() => setModo(modo === 'correios' ? 'ver' : 'correios')}>Envio pelos Correios</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'incluir' ? 'ver' : 'incluir'); setItens([]); }}>Incluir peças</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'retirar' ? 'ver' : 'retirar'); setItens([]); }}>Retirar peças</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => setModo(modo === 'consignataria' ? 'ver' : 'consignataria')}>Trocar consignatária</button>}
@@ -122,6 +124,7 @@ export function DetalheMaleta() {
       {modo === 'imprimir' && <EscolherImpressao m={m} fechar={() => setModo('ver')} />}
       {modo === 'estornar' && <EstornarAcerto maletaId={id!} acerto={m.acertos.at(-1)} fechar={() => setModo('ver')} />}
       {modo === 'data' && <MudarDataAcerto maletaId={id!} atual={m.dataLimite} retirada={m.dataRetirada} fechar={() => setModo('ver')} />}
+      {modo === 'correios' && <EnvioCorreios id={id!} fechar={() => setModo('ver')} />}
 
       {(modo === 'incluir' || modo === 'retirar') && (
         <div className="cartao coluna" style={{ marginBottom: 14 }}>
@@ -581,5 +584,60 @@ function CorrigirDataAcerto({ maletaId, acerto }: { maletaId: string; acerto: { 
       <span className="muted" style={{ fontSize: 12, width: '100%' }}>Muda só a data registrada (relatórios e comprovante). Multa, juros, comissão e parcelas não são recalculados.</span>
       {salvar.error && <Erro erro={salvar.error} />}
     </span>
+  );
+}
+
+/** Envio pelos Correios: confere o endereço, imprime etiqueta e declaração de conteúdo e registra o rastreio. */
+function EnvioCorreios({ id, fechar }: { id: string; fechar: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['correios', id], queryFn: () => api<DadosCorreios>(`/maletas/${id}/correios`) });
+  const [codigo, setCodigo] = useState<string | null>(null);
+  const [avisar, setAvisar] = useState(true);
+  const salvar = useMutation({
+    mutationFn: () => api<{ ok: true; aviso: { whatsapp?: string; email?: string } | null }>(`/maletas/${id}/envio`, { corpo: { codigoRastreio: (codigo ?? '').trim(), avisar } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['maleta', id] }); qc.invalidateQueries({ queryKey: ['correios', id] }); },
+  });
+  if (q.isLoading) return <div className="cartao"><Carregando /></div>;
+  if (q.error) return <div className="cartao"><Erro erro={q.error} /></div>;
+  const c = q.data!;
+  const d = c.destinatario;
+  const cod = codigo ?? c.codigoRastreio ?? '';
+  const abrir = (qs: string) => window.open(`/imprimir/maleta/${id}/correios?${qs}`, '_blank');
+  return (
+    <div className="cartao" style={{ marginBottom: 16 }}>
+      <h3 style={{ marginTop: 0 }}>Envio pelos Correios</h3>
+      <div className="grade-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+        <div>
+          <div className="rotulo">Destinatário</div>
+          <div><b>{d.nome}</b></div>
+          <div>{[d.logradouro, d.numero].filter(Boolean).join(', ')}{d.complemento ? ` · ${d.complemento}` : ''}</div>
+          <div>{[d.bairro, d.cidade, d.uf].filter(Boolean).join(' · ')}</div>
+          <div>CEP {d.cep || '—'}</div>
+          {c.faltando.length > 0 && <div className="alerta-texto" style={{ color: '#a5452f', marginTop: 6 }}>Falta no cadastro: <b>{c.faltando.join(', ')}</b>. <Link to={`/rede/${c.pessoaId}`}>Completar o cadastro</Link></div>}
+        </div>
+        <div>
+          <div className="rotulo">Remetente</div>
+          <div><b>{c.remetente.nome}</b></div>
+          <div>{c.remetente.endereco || '—'}</div>
+          <div>CEP {c.remetente.cep || '—'}</div>
+          {c.faltandoRemetente.length > 0 && <div style={{ color: '#a5452f', marginTop: 6 }}>Falta {c.faltandoRemetente.join(' e ')} da empresa (Configurações › Empresas).</div>}
+          <div style={{ marginTop: 6 }}>{c.pecas} peça(s) · {reais(c.valor)} · {c.notaFiscal?.numero ? `NF-e de remessa nº ${c.notaFiscal.numero}` : 'sem NF-e de remessa'}</div>
+        </div>
+      </div>
+      <div className="flex" style={{ flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+        <button className="botao" onClick={() => abrir('via=etiqueta&formato=10x15')}>Etiqueta 10×15 (impressora térmica)</button>
+        <button className="botao claro" onClick={() => abrir('via=etiqueta&formato=a4')}>Etiqueta em folha A4</button>
+        <button className="botao claro" onClick={() => abrir('via=declaracao')}>Declaração de conteúdo</button>
+      </div>
+      <p style={{ fontSize: 12, color: '#776', margin: '8px 0 0' }}>Com NF-e de remessa autorizada, a etiqueta sai com o número da nota e a declaração de conteúdo não é necessária. Depois de postar, informe o código de rastreio: ele entra na etiqueta (se reimprimir) e vai para a consignatária.</p>
+      <div className="flex" style={{ flexWrap: 'wrap', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <input style={{ maxWidth: 240, textTransform: 'uppercase' }} placeholder="Código de rastreio (ex.: AB123456789BR)" value={cod} onChange={(e) => setCodigo(e.target.value)} />
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} /> Avisar a consignatária no WhatsApp e e-mail</label>
+        <button className="botao" disabled={cod.trim().length < 5 || salvar.isPending} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : 'Salvar rastreio (maleta em trânsito)'}</button>
+        <button className="botao claro" onClick={fechar}>Fechar</button>
+      </div>
+      {salvar.error && <Erro erro={salvar.error} />}
+      {salvar.data && <div style={{ marginTop: 8, color: '#3d6b3d' }}>Rastreio salvo e maleta marcada como em trânsito.{salvar.data.aviso ? ` WhatsApp: ${salvar.data.aviso.whatsapp ?? '—'} · E-mail: ${salvar.data.aviso.email ?? '—'}.` : ''}</div>}
+    </div>
   );
 }

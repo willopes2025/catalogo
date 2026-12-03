@@ -196,6 +196,26 @@ test('depois do acerto: estoque, financeiro e maleta conferem', async () => {
   assert.equal(t2.itens.length, 1);
 });
 
+test('envio pelos Correios: dados da etiqueta, aviso do que falta no endereço e rastreio deixa a maleta em trânsito', async () => {
+  const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[1].codigoBarras, quantidade: 2 }] });
+  const c = await ok('GET', `/maletas/${m.id}/correios`);
+  assert.equal(c.numero, m.numero);
+  assert.equal(c.pecas, 2);
+  assert.ok(c.conteudo.length >= 1);
+  assert.equal(c.conteudo.reduce((t, g) => t + g.quantidade, 0), 2);
+  assert.ok(Array.isArray(c.faltando) && Array.isArray(c.faltandoRemetente));
+  assert.equal(c.notaFiscal, null);
+  assert.equal((await chamar('POST', `/maletas/${m.id}/envio`, { codigoRastreio: '12' })).status, 400);
+  await ok('POST', `/maletas/${m.id}/envio`, { codigoRastreio: 'ab123456789br' });
+  const d = await ok('GET', `/maletas/${m.id}`);
+  assert.equal(d.codigoRastreio, 'AB123456789BR');
+  assert.equal(d.entrega, 'envio');
+  assert.equal(d.etapa, 'em_transito');
+  const aviso = await ok('GET', `/maletas/${m.id}/aviso?momento=envio`);
+  assert.match(aviso.texto, /AB123456789BR/);
+  await ok('POST', `/maletas/${m.id}/cancelar`, { motivo: 'teste automático' });
+});
+
 test('acerto completo recusa peça sem destino', async () => {
   const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[1].codigoBarras, quantidade: 2 }] });
   const det = await ok('GET', `/maletas/${m.id}`);
