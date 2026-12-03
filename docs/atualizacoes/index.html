@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atualizações · Aritana</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="logo-marrom.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Montserrat:wght@400;500;600;700&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --creme: #F6EEE3; --creme2: #ECDCC6; --ouro: #B0813F; --ouro-claro: #C39552; --ouro-escuro: #A5763A;
+    --marrom: #4A3324; --marrom-suave: #7A6252; --branco: rgba(255,255,255,.72); --linha: rgba(176,129,63,.35);
+    --ok: #4F7A4A; --espera: #B0813F; --andamento: #6B5A9E;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: Montserrat, system-ui, sans-serif; color: var(--marrom);
+    background: linear-gradient(180deg, var(--creme) 0%, var(--creme2) 100%) fixed; min-height: 100vh;
+  }
+  .pagina { max-width: 920px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right)) 60px max(16px, env(safe-area-inset-left)); }
+  header { text-align: center; padding: 18px 0 8px; }
+  header img { width: min(260px, 62vw); height: auto; }
+  .letreiro { font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--ouro); font-weight: 600; margin-top: 18px; }
+  h1 { font-family: "Playfair Display", Georgia, serif; font-weight: 800; font-size: clamp(30px, 6vw, 44px); line-height: 1.1; margin: 8px 0 0; text-wrap: balance; }
+  h1 .cursiva { font-family: "Great Vibes", cursive; font-weight: 400; color: var(--ouro); font-size: 1.25em; }
+  .sub { color: var(--marrom-suave); font-size: 14px; margin: 10px auto 0; max-width: 560px; line-height: 1.55; }
+  .resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 8px; }
+  .cartao { background: var(--branco); border: 1px solid var(--linha); border-radius: 16px; }
+  .numero { padding: 16px 12px; text-align: center; }
+  .numero b { display: block; font-family: "Playfair Display", serif; font-size: 30px; color: var(--ouro-escuro); }
+  .numero span { font-size: 12px; color: var(--marrom-suave); }
+  .abas { display: flex; justify-content: center; gap: 8px; margin: 26px 0 16px; }
+  .aba { border: 1px solid var(--linha); background: transparent; color: var(--marrom); padding: 10px 22px; border-radius: 999px; font: 600 14px Montserrat, sans-serif; cursor: pointer; }
+  .aba.ativa { background: linear-gradient(135deg, var(--ouro-claro), var(--ouro-escuro)); color: #fff; border-color: transparent; box-shadow: 0 4px 14px rgba(165,118,58,.3); }
+  .filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  .filtros input { flex: 1 1 220px; min-width: 0; border: 1px solid var(--linha); background: rgba(255,255,255,.85); border-radius: 12px; padding: 11px 14px; font: 14px Montserrat, sans-serif; color: var(--marrom); }
+  .filtros input:focus { outline: 2px solid var(--ouro-claro); outline-offset: 1px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--linha); background: rgba(255,255,255,.55); color: var(--marrom); border-radius: 999px; padding: 6px 12px; font: 500 12px Montserrat, sans-serif; cursor: pointer; }
+  .chip.ativo { background: var(--marrom); color: var(--creme); border-color: var(--marrom); }
+  .dia { position: relative; padding-left: 26px; margin-bottom: 22px; }
+  .dia::before { content: ""; position: absolute; left: 7px; top: 8px; bottom: -22px; width: 1px; background: var(--linha); }
+  .dia:last-child::before { display: none; }
+  .dia::after { content: ""; position: absolute; left: 1px; top: 4px; width: 13px; height: 13px; border-radius: 50%; background: linear-gradient(135deg, var(--ouro-claro), var(--ouro-escuro)); box-shadow: 0 0 0 4px var(--creme); }
+  .data { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--ouro); font-weight: 700; }
+  .dia h2 { font-family: "Playfair Display", serif; font-weight: 700; font-size: 20px; margin: 4px 0 10px; text-wrap: balance; }
+  .dia .cartao { padding: 6px 16px; }
+  .item { display: grid; grid-template-columns: 132px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--linha); font-size: 14px; line-height: 1.5; }
+  .item:last-child { border-bottom: 0; }
+  .area { font-size: 11px; font-weight: 700; color: var(--ouro-escuro); text-transform: uppercase; letter-spacing: .06em; padding-top: 2px; }
+  .pend { padding: 16px 18px; margin-bottom: 12px; display: grid; gap: 6px; }
+  .pend h3 { margin: 0; font-size: 16px; font-weight: 700; }
+  .pend p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--marrom-suave); }
+  .etiquetas { display: flex; gap: 6px; flex-wrap: wrap; }
+  .selo { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 3px 10px; letter-spacing: .03em; }
+  .selo.quem { background: var(--marrom); color: var(--creme); }
+  .selo.aguardando { background: rgba(176,129,63,.15); color: var(--ouro-escuro); }
+  .selo.andamento { background: rgba(107,90,158,.14); color: var(--andamento); }
+  .vazio { text-align: center; color: var(--marrom-suave); padding: 30px; }
+  footer { text-align: center; font-size: 12px; color: var(--marrom-suave); margin-top: 36px; line-height: 1.7; }
+  footer a { color: var(--ouro-escuro); }
+  @media (max-width: 600px) {
+    .item { grid-template-columns: 1fr; gap: 2px; }
+    .resumo { gap: 8px; }
+    .numero b { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header>
+    <img src="logo-marrom.png" alt="Aritana Semijoias">
+    <div class="letreiro">Plataforma Aritana · ERP + CRM</div>
+    <h1>Atualizações do <span class="cursiva">sistema</span></h1>
+    <p class="sub">Tudo o que já foi entregue desde a primeira versão e o que ainda está pendente, com quem está cada item.</p>
+  </header>
+
+  <div class="resumo" id="resumo"></div>
+
+  <div class="abas" role="tablist">
+    <button class="aba ativa" data-aba="entregas" role="tab">Entregas</button>
+    <button class="aba" data-aba="pendencias" role="tab">Pendências</button>
+  </div>
+
+  <div class="filtros">
+    <input id="busca" type="search" placeholder="Buscar (ex.: maleta, boleto, catálogo)">
+  </div>
+  <div class="chips" id="chips" style="margin:-6px 0 20px"></div>
+
+  <main id="lista"><div class="vazio">Carregando…</div></main>
+
+  <footer id="rodape"></footer>
+</div>
+
+<script>
+const FONTES = [
+  'https://raw.githubusercontent.com/willopes2025/catalogo/main/docs/atualizacoes/atualizacoes.json',
+  'atualizacoes.json',
+];
+const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const QUEM_COR = { aguardando: 'aguardando', 'em andamento': 'andamento' };
+let dados = null, aba = 'entregas', area = '', termo = '';
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function dataBr(iso) { const [a, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)} de ${MESES[Number(m) - 1]} de ${a}`; }
+function semAcento(s) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function bate(...t) { return !termo || semAcento(t.join(' ')).includes(semAcento(termo)); }
+
+async function carregar() {
+  for (const url of FONTES) {
+    try {
+      const r = await fetch(url + (url.startsWith('http') ? `?t=${Date.now()}` : ''), { cache: 'no-store' });
+      if (r.ok) return await r.json();
+    } catch (e) { /* tenta a próxima */ }
+  }
+  throw new Error('sem dados');
+}
+
+function desenharResumo() {
+  const total = dados.entregas.reduce((n, d) => n + d.itens.length, 0);
+  document.getElementById('resumo').innerHTML = [
+    [total, 'entregas'], [dados.entregas.length, 'dias de atualização'], [dados.pendencias.length, 'pendências abertas'],
+  ].map(([n, t]) => `<div class="cartao numero"><b>${n}</b><span>${t}</span></div>`).join('');
+}
+
+function desenharChips() {
+  const lista = aba === 'entregas'
+    ? [...new Set(dados.entregas.flatMap((d) => d.itens.map((i) => i.area)))].sort((a, b) => a.localeCompare(b, 'pt'))
+    : [...new Set(dados.pendencias.map((p) => p.quem))];
+  if (area && !lista.includes(area)) area = '';
+  document.getElementById('chips').innerHTML = ['', ...lista].map((a) =>
+    `<button class="chip ${a === area ? 'ativo' : ''}" data-area="${esc(a)}">${a ? esc(a) : 'Todos'}</button>`).join('');
+}
+
+function desenharLista() {
+  const el = document.getElementById('lista');
+  if (aba === 'entregas') {
+    const dias = dados.entregas
+      .map((d) => ({ ...d, itens: d.itens.filter((i) => (!area || i.area === area) && bate(i.texto, i.area, d.titulo)) }))
+      .filter((d) => d.itens.length);
+    el.innerHTML = dias.length ? dias.map((d) => `
+      <section class="dia">
+        <div class="data">${dataBr(d.data)}</div>
+        <h2>${esc(d.titulo)}</h2>
+        <div class="cartao">${d.itens.map((i) => `<div class="item"><div class="area">${esc(i.area)}</div><div>${esc(i.texto)}</div></div>`).join('')}</div>
+      </section>`).join('') : '<div class="vazio">Nada encontrado com esse filtro.</div>';
+  } else {
+    const ps = dados.pendencias.filter((p) => (!area || p.quem === area) && bate(p.titulo, p.texto, p.quem));
+    el.innerHTML = ps.length ? ps.map((p) => `
+      <article class="cartao pend">
+        <div class="etiquetas"><span class="selo quem">Com: ${esc(p.quem)}</span><span class="selo ${QUEM_COR[p.situacao] ?? 'aguardando'}">${esc(p.situacao)}</span></div>
+        <h3>${esc(p.titulo)}</h3>
+        <p>${esc(p.texto)}</p>
+      </article>`).join('') : '<div class="vazio">Nenhuma pendência com esse filtro.</div>';
+  }
+}
+
+function desenhar() { desenharChips(); desenharLista(); }
+
+document.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => {
+  aba = b.dataset.aba; area = '';
+  document.querySelectorAll('.aba').forEach((x) => x.classList.toggle('ativa', x === b));
+  desenhar();
+}));
+document.getElementById('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip'); if (!b) return; area = b.dataset.area; desenhar();
+});
+document.getElementById('busca').addEventListener('input', (e) => { termo = e.target.value.trim(); desenharLista(); });
+
+carregar().then((d) => {
+  dados = d;
+  dados.entregas.sort((a, b) => b.data.localeCompare(a.data));
+  desenharResumo(); desenhar();
+  const h = new Date(d.atualizadoEm);
+  document.getElementById('rodape').innerHTML =
+    `Atualizado em ${h.toLocaleDateString('pt-BR')} às ${h.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}<br>` +
+    `Sistema: <a href="https://${esc(d.sistema)}" target="_blank" rel="noopener">${esc(d.sistema)}</a> · Desenvolvido pela Wide Inteligência Comercial`;
+}).catch(() => {
+  document.getElementById('lista').innerHTML = '<div class="vazio">Não foi possível carregar a lista agora. Tente de novo em alguns minutos.</div>';
+});
+</script>
+</body>
+</html>

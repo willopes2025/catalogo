@@ -1,0 +1,644 @@
+{
+  "atualizadoEm": "2026-12-03T19:30:00-03:00",
+  "sistema": "aritana.wideic.com",
+  "entregas": [
+    {
+      "data": "2026-12-03",
+      "titulo": "Habilitação das candidatas, loja online e envio pelos Correios",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Filtro no topo de cada coluna das contas a receber e a pagar, com o total do que está filtrado."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Exportar contas a receber e a pagar em Excel, CSV ou PDF, com os filtros da tela e sem o limite de 500 linhas."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Editar o valor das contas que vieram do Jueri. A reimportação mantém a correção, a classificação e a pessoa ligada."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Excluir uma parcela, todas as parcelas do lançamento ou só as marcadas."
+        },
+        {
+          "area": "Maletas",
+          "texto": "A promissória da maleta sai com a relação das peças no mesmo documento para assinar."
+        },
+        {
+          "area": "Maletas",
+          "texto": "A gerência corrige a data em que um acerto foi feito (registro, baixa e comprovante), sem mudar os valores."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Envio pelos Correios: etiqueta 10x15 ou A4, declaração de conteúdo e código de rastreio, que leva a maleta para \"em trânsito\" e avisa a consignatária."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Trocar consignatária mostra antes tudo o que impede (crédito, atraso, outra maleta, cadastro) e por que o botão está travado."
+        },
+        {
+          "area": "Maletas",
+          "texto": "O comprovante do acerto lista as peças que a revendedora vendeu."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Trocar o responsável direto no card, com aviso de conflito na agenda de quem assume."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Participantes das reuniões por tipo de compromisso em Configurações (convidados do Google Meet), com reaplicação nas reuniões já marcadas."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Botão \"Abrir conversa\" no card leva direto à conversa do CRM com o lead, a revendedora ou o convidado."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Habilitação da candidata: Aprovação comercial → Documentação → Contrato → Aprovação final, que libera o primeiro pedido."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "RG, CPF, comprovante de residência e 2 referências, cada arquivo com o nome certo, na aba \"Documentos e aprovação\" do card."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Link para a candidata enviar os documentos pelo celular, lembretes automáticos do que falta e selo no funil com quantos itens faltam."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Contrato gerado só com a documentação completa; aprovadores e lembretes configuráveis."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Código de barras de 8 números (EAN-8), igual ao Jueri, com as barras ajustadas para a Argox 214 Plus."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Tela Produtos › Catálogo: a diretoria libera ou tira peças do catálogo, uma a uma ou em lote. Peça nova entra fora do catálogo."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Loja online própria com o visual do site atual: carrinho, pedido pelo WhatsApp e reserva das peças por 24h."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Pedidos do site em Vendas › Loja online para confirmar, faturar ou cancelar."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Mostra quem acessou o sistema por último e as últimas ações de cada usuário."
+        },
+        {
+          "area": "Sistema",
+          "texto": "O e-mail do sistema tenta outra porta sozinho quando a configurada não conecta."
+        }
+      ]
+    },
+    {
+      "data": "2026-12-02",
+      "titulo": "Comprovante de pagamento e pendências da equipe",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Comprovante de pagamento em PDF no formato cupom, como o do Jueri, para ver, baixar ou enviar por WhatsApp ou e-mail."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Atraso combinado sem multa e juros, comissão combinada no acerto e baixa da parcela com valor menor (desconto)."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Telefone e WhatsApp na maleta e no acerto, atalho para alterar o limite e resumo do acerto no comprovante."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Leitor de peças sempre pronto (o que for bipado cai no campo certo) e aviso sonoro para peça sem estoque."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Endereços de site nas mensagens viram link clicável."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Gatilhos com janela de horário de envio."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "A IA oferece só horários livres e marca na Agenda com Google Meet."
+        },
+        {
+          "area": "Jueri",
+          "texto": "Contas a pagar recorrentes viram um título por vencimento; histórico de acertos calculado pelo total do pedido."
+        }
+      ]
+    },
+    {
+      "data": "2026-12-01",
+      "titulo": "Formulários no card e WhatsApp mais estável",
+      "itens": [
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "As respostas do formulário vão para o card e para o contato do lead."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "O envio se recupera sozinho quando a sessão cai, com o botão \"Reconectar do zero\" e aviso de número repetido."
+        },
+        {
+          "area": "Jueri",
+          "texto": "Importação das contas a pagar em aberto, com fornecedor e plano de contas."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-30",
+      "titulo": "Reunião de 30/11 e solicitações das representantes",
+      "itens": [
+        {
+          "area": "Vendas e loja",
+          "texto": "Vender mesmo sem estoque (o saldo fica negativo até o inventário) e recibo com a foto de cada peça."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Histórico de movimentação com quem fez e quando."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Solicitações das representantes com foto das peças, separação e montagem da maleta."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Link avulso de pedido de peças (nome e CPF, sem login)."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Comissão por faixas, crédito na garantia, entrevista no card e links do Drive."
+        },
+        {
+          "area": "Apps",
+          "texto": "A revendedora abre a conta Asaas pelo app, e o ícone do app foi refeito."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Levar o card para outro funil pelo próprio card."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-28",
+      "titulo": "IA por número, agenda com tarefas e formulários acompanhados",
+      "itens": [
+        {
+          "area": "Ária e IA",
+          "texto": "IA por número de WhatsApp com especialistas, horário da equipe e modo reserva (a equipe responde primeiro)."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Ambiente de teste da IA com conversa simulada."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "A IA escolhe o funil pelo assunto e responde em balões."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Respostas mais baratas com cache."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Maleta vira Pedido, com filtro por período, boleto da pré-baixa antes do acerto e churn e renovações no painel."
+        },
+        {
+          "area": "Marketing",
+          "texto": "Modelo de pré-cadastro de consultora. Cada formulário acompanhado no card: abriu, digitou, deu erro ou enviou."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Gatilhos de conversa respondida e de formulário respondido, com reenvio automático de mensagem que falhar."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Conversas em tela cheia."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Tarefas do CRM na agenda, filtros por tema e usuário, e visão por hierarquia."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-27",
+      "titulo": "App da consultora, catálogo online e itens da ata",
+      "itens": [
+        {
+          "area": "Apps",
+          "texto": "Acesso por código no WhatsApp, com clientes, vendas, promissória, cobrança pela Aritana, garantia, extrato, treinamentos e divulgação."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Catálogo online da consultora com a maleta e as peças liberadas pela matriz."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "NF-e de venda para revenda e para cliente com CPF ou CNPJ, com pendências de NCM."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Escolher o vencimento antes de emitir; boletos na ficha com situação e envio pelo WhatsApp."
+        },
+        {
+          "area": "Cobrança",
+          "texto": "A trilha nunca sai sem aprovação nem gera boleto sozinha."
+        },
+        {
+          "area": "Cobrança",
+          "texto": "Parcelas do acordo por mês, a cada 15 dias ou por semana."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Disparos com lista anexada, agendamento, limites, lotes e IA nas respostas."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Instagram no CRM."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Itens 14 a 37 da ata: contrato no cadastro, boleto do acerto, protesto com aprovação, Pix recebidos com baixa pela IA, ponto com conferência do rosto e mais."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Busca de nomes sem acento, fora de ordem e com erro de digitação."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-26",
+      "titulo": "Conferência das maletas, eventos e app da equipe",
+      "itens": [
+        {
+          "area": "Maletas",
+          "texto": "Conferência peça por peça na saída e na volta."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Estornar o último acerto."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Imprimir com fotos, com promissória, contrato ou boleto de garantia."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Eventos com centro de custo e resultado."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Visão consolidada ou por CNPJ no Início, Indicadores, Financeiro, DRE e Vendas."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Contas a pagar fixas (repetem todo mês)."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Contas a receber separadas em normal, renegociado e consolidado."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Importar o histórico direto pelo período e botão \"Mensagens não chegam? Reiniciar\"."
+        },
+        {
+          "area": "Apps",
+          "texto": "App Aritana Gestão (Android) com link fixo de download e convite no login."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Busca de peça sem etiqueta pela descrição, transferência sem saldo e remoção das peças de exemplo."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-25",
+      "titulo": "Cobrança pelo WhatsApp e CRM mais completo",
+      "itens": [
+        {
+          "area": "Cobrança",
+          "texto": "Fila de envio por número, trilha automática por etapas, processos judiciais com a planilha da advogada e agente de Cobrança."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Importar o histórico de conversas e respostas rápidas com mídia."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Tarefa do card com mensagem automática no horário."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Trocar consignatária e mudar a data do acerto, com número igual ao pedido do Jueri."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Agenda por dia, semana ou mês, com mensagens editáveis."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "O assistente passa a se chamar Ária, com respostas completas e escolha do número que envia."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-24",
+      "titulo": "Indique e ganhe",
+      "itens": [
+        {
+          "area": "Recrutamento",
+          "texto": "Link de indicação para todas as revendedoras, com prêmio configurável."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-23",
+      "titulo": "Precificação, contrato e Minha mesa",
+      "itens": [
+        {
+          "area": "Produtos e estoque",
+          "texto": "Precificação pela fórmula da planilha (peso × coeficiente + bruto, markup por faixa), com ajuste em lote."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Contrato estimatório da Aritana instalado como modelo."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "A IA do WhatsApp manda 2ª via, anota promessa de pagamento, consulta estoque e registra candidatura."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Aprendizado com as correções da equipe."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Minha mesa com chat interno, tarefas da equipe, painel por setor e scorecard configurável."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Lista de pendências da implantação dentro do sistema."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-22",
+      "titulo": "Financeiro completo e integração Asaas",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Plano de contas, DRE por conta e por empresa, contas bancárias e lançamentos."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Módulo Asaas com cobranças, extrato, transferências, Pix, antecipação e notas."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Vinheta de abertura com a logomarca e revisão de segurança das dependências."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-21",
+      "titulo": "Ária: assistente por texto e voz",
+      "itens": [
+        {
+          "area": "Ária e IA",
+          "texto": "Assistente que consulta e age em qualquer área do sistema por texto e voz, com confirmação antes de agir."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Rotinas agendadas, consulta financeira e leitura das conversas do WhatsApp."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Agente do WhatsApp responde em áudio com voz configurável."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-18",
+      "titulo": "Transcrição de áudio e multiagentes",
+      "itens": [
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Transcrição dos áudios no chat."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Multiagentes com recepção e especialistas (Vendas, Recrutamento e Revendedora)."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-17",
+      "titulo": "Módulo de cobrança",
+      "itens": [
+        {
+          "area": "Cobrança",
+          "texto": "Carteiras, empresas terceirizadas, acordos, régua de cobrança e protesto em cartório pela CRA21."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-16",
+      "titulo": "Meta, chat do WhatsApp e IA",
+      "itens": [
+        {
+          "area": "Marketing",
+          "texto": "Meta: anúncios, catálogo, públicos, leads de formulário e página."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Chat do WhatsApp com templates, filtros, notas, tarefas, seleção em lote e unificação de conversas."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Agente que atende no WhatsApp."
+        },
+        {
+          "area": "Ária e IA",
+          "texto": "Busca da peça pela foto, sugestão de maleta e foto de catálogo."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Preenchimento automático por CEP e CNPJ e erros de formulário que dizem qual campo corrigir."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-15",
+      "titulo": "CRM, RH, metas, agenda e app da representante",
+      "itens": [
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Funis, cards, WhatsApp oficial e por QR code, fila de atendimento, gatilhos, disparos, templates e campos personalizados."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Leads distribuídos para a consultora mais perto."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Ponto eletrônico (Portaria 671) com AFD e AEJ assinados, funcionários, documentos e envio à contabilidade."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Indicadores de decisão, metas do mês com ritmo e projeção, e marketing com custo por lead e por revendedora."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Conciliação de cartão em lote."
+        },
+        {
+          "area": "Agenda",
+          "texto": "Agenda com Google Meet e lembretes pelo WhatsApp."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda pelo link: catálogo com sacola, afiliada com comissão e pedido da maleta para a pré-baixa."
+        },
+        {
+          "area": "Apps",
+          "texto": "App da representante para Android e iPhone, com notificações."
+        },
+        {
+          "area": "Jueri",
+          "texto": "Histórico do Jueri importado para os relatórios."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-14",
+      "titulo": "Importação do Jueri, pontos e marketing",
+      "itens": [
+        {
+          "area": "Jueri",
+          "texto": "Importador pela API do Jueri: produtos com fotos, maletas, contas e regras."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Pontos e prêmios com score interno, ranking e revisão de níveis."
+        },
+        {
+          "area": "Marketing",
+          "texto": "Formulários e módulo de Marketing."
+        }
+      ]
+    },
+    {
+      "data": "2026-11-13",
+      "titulo": "Versão 1 no ar",
+      "itens": [
+        {
+          "area": "Sistema",
+          "texto": "Regras do consignado, cadastros, contratos com assinatura eletrônica e catálogo."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Frente de caixa, vendas, Asaas, notas fiscais, relatórios, suporte e importação."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Etiquetas, inventário, garantia, comissões, avisos e auditoria, com manual de uso."
+        },
+        {
+          "area": "Apps",
+          "texto": "Portal da representante, instalável, com maleta, parcelas, Pix e pedido de peças."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Formulário público de candidatas, quadro de triagem e aprovação que vira representante."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Instalação no servidor e checklist da virada."
+        }
+      ]
+    }
+  ],
+  "pendencias": [
+    {
+      "titulo": "Nota fiscal automática na baixa do pedido",
+      "texto": "Emitir a NF sozinha ao dar baixa (CFOP 5102 no ES e 6102 fora, comissão como desconto), como o Jueri faz. Falta conferir o CSOSN numa nota do Jueri.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Etiqueta dos Correios gerada pela API",
+      "texto": "Hoje a etiqueta sai do sistema e a postagem é feita no balcão. Para gerar a etiqueta já paga, a Aritana precisa de contrato com os Correios ou de uma conta no Melhor Envio.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Endereço da loja online",
+      "texto": "Apontar aritanasemijoias.wideic.com para o servidor e, depois, decidir o domínio definitivo da loja.",
+      "quem": "Wide",
+      "situacao": "em andamento"
+    },
+    {
+      "titulo": "Fotos e liberação das peças no catálogo",
+      "texto": "Peças sem foto aparecem como \"Sem foto\" no site. A diretoria precisa cadastrar as fotos e liberar as peças na tela Catálogo.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Tamanho da etiqueta da Argox",
+      "texto": "Confirmar a medida da etiqueta usada na Argox 214 Plus (o sistema usa 50x25 mm).",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Canais que ainda dependem do Jueri",
+      "texto": "Tray, Mercado Livre e TikTok Shop ainda recebem o estoque do Jueri. Definir qual canal ligar primeiro, para não vender peça sem estoque depois da virada.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "NCM e CFOPs com a contabilidade",
+      "texto": "Confirmar o NCM das semijoias (7117.19.00 é o mais usado; hoje há produtos com 7113.11.00), os CFOPs e o plano de contas.",
+      "quem": "Contabilidade",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Precificação das outras categorias",
+      "texto": "A fórmula foi montada com a planilha de colares. Falta receber as planilhas de anéis, brincos, pulseiras e demais categorias e explicar os coeficientes diferentes.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Cobrança como serviço para as consultoras",
+      "texto": "A tela em que a consultora indica a venda a prazo para a Aritana cobrar. Depende do aditivo assinado e da taxa do serviço.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Revisão jurídica dos documentos",
+      "texto": "Contrato, promissória e aditivo de cobrança revisados pelo jurídico.",
+      "quem": "Jurídico",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "App da representante nas lojas",
+      "texto": "Publicar na Google Play e na App Store, com as chaves de notificação.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Virada do Jueri",
+      "texto": "Piloto em paralelo, importação final, treinamento da equipe, teste de restauração do backup e token do Jueri apagado.",
+      "quem": "Aritana",
+      "situacao": "em andamento"
+    }
+  ]
+}
