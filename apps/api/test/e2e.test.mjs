@@ -2587,6 +2587,27 @@ test('agenda: marca, avisa conflito, gera Meet pelo Google, lembra no WhatsApp e
       assert.equal(r3.responsavelId, outro.id);
       assert.equal(r3.link, r.link, 'o Meet continua o mesmo');
     }
+    // Participantes das reuniões (Configurações): entram como convidados no Google, só nos tipos marcados.
+    {
+      assert.equal((await chamar('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [{ nome: 'Emily', email: 'nao-e-email' }], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true })).status, 400);
+      await ok('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [{ nome: 'Emily', email: 'Emily.Aritana@Gmail.com' }, { nome: 'Gestora', email: 'gestora@exemplo.com' }], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true });
+      const ent = await ok('POST', '/agenda', { tipo: 'entrevista', inicio: daqui(80 * 60), duracaoMin: 30, online: true, convidadoNome: 'Candidata Convite', convidadoTelefone: '27991237777', avisar: false, forcar: true });
+      let gv = (await (await fetch('http://localhost:3199/google/__eventos')).json()).find((e) => e.id === ent.googleEventoId);
+      assert.deepEqual(gv.attendees.map((a) => a.email).sort(), ['emily.aritana@gmail.com', 'gestora@exemplo.com']);
+      assert.equal(gv.sendUpdates, 'all', 'manda o convite do Google');
+      const reu = await ok('POST', '/agenda', { tipo: 'reuniao', titulo: 'Sem convidados', inicio: daqui(82 * 60), duracaoMin: 30, online: true, pessoaId: rep.id, avisar: false, forcar: true });
+      const gr = (await (await fetch('http://localhost:3199/google/__eventos')).json()).find((e) => e.id === reu.googleEventoId);
+      assert.deepEqual(gr.attendees ?? [], [], 'tipo não marcado: ninguém convidado');
+      // Saiu alguém: tira da lista e reaplica nas reuniões já marcadas.
+      await ok('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [{ nome: 'Emily', email: 'emily.aritana@gmail.com' }], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true });
+      const ra = await ok('POST', '/agenda/google/reaplicar-convidados', {});
+      assert.ok(ra.atualizados >= 1 && ra.erros === 0, JSON.stringify(ra));
+      gv = (await (await fetch('http://localhost:3199/google/__eventos')).json()).find((e) => e.id === ent.googleEventoId);
+      assert.deepEqual(gv.attendees.map((a) => a.email), ['emily.aritana@gmail.com']);
+      await ok('POST', `/agenda/${ent.id}/situacao`, { status: 'cancelado' });
+      await ok('POST', `/agenda/${reu.id}/situacao`, { status: 'cancelado' });
+      await ok('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true });
+    }
     // O que já passou não pode ser marcado como feito antes da hora; cancelar apaga do Google.
     assert.equal((await chamar('POST', `/agenda/${r.id}/situacao`, { status: 'realizado' })).status, 400);
     await ok('POST', `/agenda/${r.id}/situacao`, { status: 'cancelado', motivo: 'Mudou a data do treinamento' });

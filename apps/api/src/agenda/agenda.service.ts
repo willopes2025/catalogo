@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { urlPublica } from '../comum/url';
 import { agendaCompromissos, crmCanais, crmContatos, crmLeads, maletas, pessoas, usuarios } from '../db/schema';
@@ -107,7 +107,8 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       if (c.online && !c.link) avisos.push('Sem link da chamada: conecte a conta Google em Agenda para gerar o Meet sozinho, ou cole um link.');
       return c;
     }
-    const evento = { titulo: c.titulo, descricao: [c.observacao, `Marcado pelo sistema Aritana.`].filter(Boolean).join('\n\n'), inicio: c.inicio, fim: c.fim, local: c.online ? null : c.local, comMeet: c.online && !c.link };
+    const conv = await this.convidados(c);
+    const evento = { titulo: c.titulo, descricao: [c.observacao, `Marcado pelo sistema Aritana.`].filter(Boolean).join('\n\n'), inicio: c.inicio, fim: c.fim, local: c.online ? null : c.local, comMeet: c.online && !c.link, convidados: conv.emails, enviarConvite: conv.enviar };
     try {
       const r = c.googleEventoId ? await this.google.atualizar(c.googleEventoId, evento, !!c.link) : await this.google.criar(evento);
       const [n] = await this.db.update(agendaCompromissos).set({ googleEventoId: r.id, link: c.link ?? r.link }).where(eq(agendaCompromissos.id, c.id)).returning();
@@ -116,6 +117,38 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       avisos.push(`Marcado aqui, mas não foi para o Google: ${(e as Error).message}`);
       return c;
     }
+  }
+
+  /**
+   * Quem vai como convidado no Google (Configurações › Avisos e regras › Participantes das reuniões): a lista fixa da
+   * equipe, nos tipos marcados, e o responsável se pedirem. Fora desses tipos, a lista fica vazia (tira quem estava).
+   */
+  private async convidados(c: Compromisso): Promise<{ emails: string[]; enviar: boolean }> {
+    const cfg = await this.config.ler('participantes_reunioes');
+    if (!cfg.tipos.includes(c.tipo)) return { emails: [], enviar: false };
+    const emails = new Set(cfg.participantes.map((p) => p.email.toLowerCase()));
+    if (cfg.incluirResponsavel && c.responsavelId) {
+      const [u] = await this.db.select({ email: usuarios.email }).from(usuarios).where(eq(usuarios.id, c.responsavelId));
+      if (u?.email) emails.add(u.email.toLowerCase());
+    }
+    // A própria conta conectada é a dona do evento: não precisa estar na lista.
+    if (this.google.conta) emails.delete(this.google.conta.toLowerCase());
+    return { emails: [...emails], enviar: cfg.enviarConvite && emails.size > 0 };
+  }
+
+  /** Reaplica a lista de convidados nos eventos do Google das reuniões que ainda vão acontecer. */
+  async reaplicarConvidados() {
+    if (!this.google.conectado) return { atualizados: 0, erros: 0 };
+    const futuros = await this.db.select().from(agendaCompromissos).where(and(gte(agendaCompromissos.inicio, new Date()), inArray(agendaCompromissos.status, ['marcado', 'confirmado']), isNotNull(agendaCompromissos.googleEventoId)));
+    let atualizados = 0;
+    let erros = 0;
+    for (const c of futuros) {
+      const avisos: string[] = [];
+      await this.noGoogle(c, avisos);
+      if (avisos.length) erros++;
+      else atualizados++;
+    }
+    return { atualizados, erros };
   }
 
   async criar(d: DadosCompromisso, usuarioId: string) {
@@ -196,7 +229,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       .where(eq(agendaCompromissos.id, id))
       .returning();
     if (status === 'cancelado') {
-      if (c.googleEventoId && this.google.conectado) await this.google.apagar(c.googleEventoId);
+      if (c.googleEventoId && this.google.conectado) await this.google.apagar(c.googleEventoId, (await this.convidados(c)).enviar);
       if (c.avisar && c.inicio.getTime() > Date.now()) await this.avisar(n, 'cancelado').catch(() => undefined);
     }
     const nomes = { confirmado: 'confirmado', realizado: 'realizado', faltou: 'não compareceu', cancelado: 'cancelado' };

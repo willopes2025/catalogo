@@ -175,6 +175,13 @@ export class AgendaController {
     }
   }
 
+  /** Depois de mudar os participantes das reuniões: atualiza os convidados das reuniões já marcadas no Google. */
+  @Post('google/reaplicar-convidados')
+  @Permissao('configuracoes', 'editar')
+  reaplicarConvidados() {
+    return this.svc.reaplicarConvidados();
+  }
+
   @Post('google/desconectar')
   @Permissao('configuracoes', 'editar')
   async desconectar(@Usuario() u: UsuarioLogado) {

@@ -21,6 +21,10 @@ export interface EventoGoogle {
   fim: Date;
   local?: string | null;
   comMeet: boolean;
+  /** E-mails convidados (equipe). Entram direto no Meet. */
+  convidados?: string[];
+  /** Manda o convite/atualização por e-mail do Google para os convidados. */
+  enviarConvite?: boolean;
 }
 
 @Injectable()
@@ -138,23 +142,25 @@ export class GoogleService {
       start: { dateTime: e.inicio.toISOString(), timeZone: FUSO },
       end: { dateTime: e.fim.toISOString(), timeZone: FUSO },
       ...(e.comMeet ? { conferenceData: { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
+      // Convidados (equipe): entram direto no Meet, sem "pedir para participar". undefined = não mexe na lista.
+      ...(e.convidados ? { attendees: e.convidados.map((email) => ({ email })), guestsCanSeeOtherGuests: false } : {}),
     };
   }
 
   /** Cria o evento (com Meet, se online). Devolve o id e o link da chamada. */
   async criar(e: EventoGoogle) {
-    const r = await this.chamar<{ id: string; hangoutLink?: string; htmlLink?: string }>('POST', `/calendars/${this.agenda}/events?conferenceDataVersion=1&sendUpdates=none`, this.corpo(e));
+    const r = await this.chamar<{ id: string; hangoutLink?: string; htmlLink?: string }>('POST', `/calendars/${this.agenda}/events?conferenceDataVersion=1&sendUpdates=${e.enviarConvite ? 'all' : 'none'}`, this.corpo(e));
     return { id: r.id, link: r.hangoutLink ?? null };
   }
 
   async atualizar(id: string, e: EventoGoogle, jaTemMeet: boolean) {
     const corpo = this.corpo({ ...e, comMeet: e.comMeet && !jaTemMeet });
-    const r = await this.chamar<{ id: string; hangoutLink?: string }>('PATCH', `/calendars/${this.agenda}/events/${encodeURIComponent(id)}?conferenceDataVersion=1&sendUpdates=none`, corpo);
+    const r = await this.chamar<{ id: string; hangoutLink?: string }>('PATCH', `/calendars/${this.agenda}/events/${encodeURIComponent(id)}?conferenceDataVersion=1&sendUpdates=${e.enviarConvite ? 'all' : 'none'}`, corpo);
     return { id: r.id ?? id, link: r.hangoutLink ?? null };
   }
 
-  async apagar(id: string) {
-    await this.chamar('DELETE', `/calendars/${this.agenda}/events/${encodeURIComponent(id)}?sendUpdates=none`).catch((e) => this.log.warn(`Evento ${id}: ${(e as Error).message}`));
+  async apagar(id: string, avisarConvidados = false) {
+    await this.chamar('DELETE', `/calendars/${this.agenda}/events/${encodeURIComponent(id)}?sendUpdates=${avisarConvidados ? 'all' : 'none'}`).catch((e) => this.log.warn(`Evento ${id}: ${(e as Error).message}`));
   }
 }
 

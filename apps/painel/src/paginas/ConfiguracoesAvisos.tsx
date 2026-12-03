@@ -36,6 +36,7 @@ export function AvisosERegras() {
     <div className="coluna">
       <Avisos />
       <MensagensAgenda />
+      <ParticipantesReunioes />
       <MensagemApp />
       <BoletoPrebaixaCfg />
       <Impressao />
@@ -239,5 +240,52 @@ function OutrasRegras() {
         <Salvar s={c.salvar} valor={{ ...c.v, lojaPadraoPb: pbDe(txt.loja), redeLiderPb: pbDe(txt.rede) }} />
       </div>
     </>
+  );
+}
+
+
+interface CfgParticipantes { participantes: { nome: string; email: string }[]; tipos: string[]; incluirResponsavel: boolean; enviarConvite: boolean }
+const TIPOS_REUNIAO: [string, string][] = [['entrevista', 'Entrevista de candidata'], ['reuniao', 'Reunião'], ['acerto_video', 'Acerto por vídeo'], ['fechamento', 'Fechamento'], ['retirada', 'Retirada de maleta'], ['outro', 'Outro']];
+
+/** E-mails da equipe convidados no Google Meet das reuniões: entram direto, sem "pedir para participar". */
+function ParticipantesReunioes() {
+  const { v, setV, salvar, carregando } = useConfig<CfgParticipantes>('participantes_reunioes');
+  const reaplicar = useMutation({ mutationFn: () => api<{ atualizados: number; erros: number }>('/agenda/google/reaplicar-convidados', { corpo: {} }) });
+  if (carregando || !v) return <Carregando />;
+  const mudar = (i: number, n: Partial<{ nome: string; email: string }>) => setV({ ...v, participantes: v.participantes.map((p, j) => (j === i ? { ...p, ...n } : p)) });
+  return (
+    <div className="cartao form">
+      <div className="secao">Participantes das reuniões (Google Meet)</div>
+      <p className="muted l4" style={{ marginTop: 0 }}>
+        Quem estiver aqui entra como convidado no evento do Google e entra direto na chamada, sem pedir autorização. A pessoa precisa entrar no Meet logada com uma conta Google <b>deste mesmo e-mail</b> (Gmail, e-mail da empresa no Google, ou uma conta Google criada com o e-mail atual dela). Saiu alguém da equipe? Tire daqui e clique em "Atualizar as reuniões já marcadas".
+      </p>
+      <div className="l4 coluna" style={{ gap: 6 }}>
+        {v.participantes.map((p, i) => (
+          <div key={i} className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <input placeholder="Nome (ex.: Emily)" value={p.nome} onChange={(e) => mudar(i, { nome: e.target.value })} style={{ width: 180 }} />
+            <input type="email" placeholder="email@gmail.com" value={p.email} onChange={(e) => mudar(i, { email: e.target.value })} style={{ minWidth: 240, flex: 1 }} />
+            <button className="botao claro pequeno" onClick={() => setV({ ...v, participantes: v.participantes.filter((_, j) => j !== i) })}>Remover</button>
+          </div>
+        ))}
+        <div><button className="botao claro pequeno" onClick={() => setV({ ...v, participantes: [...v.participantes, { nome: '', email: '' }] })}>+ Adicionar participante</button></div>
+      </div>
+      <div className="l4">
+        <div className="muted" style={{ fontSize: 13, margin: '8px 0 4px' }}>Em quais compromissos online eles entram:</div>
+        <div className="flex" style={{ gap: 12, flexWrap: 'wrap' }}>
+          {TIPOS_REUNIAO.map(([k, nome]) => (
+            <label key={k} className="check"><input type="checkbox" checked={v.tipos.includes(k)} onChange={(e) => setV({ ...v, tipos: e.target.checked ? [...v.tipos, k] : v.tipos.filter((x) => x !== k) })} /> {nome}</label>
+          ))}
+        </div>
+      </div>
+      <label className="check l4"><input type="checkbox" checked={v.incluirResponsavel} onChange={(e) => setV({ ...v, incluirResponsavel: e.target.checked })} /> Convidar também o responsável pelo compromisso (pelo e-mail de login dele no sistema)</label>
+      <label className="check l4"><input type="checkbox" checked={v.enviarConvite} onChange={(e) => setV({ ...v, enviarConvite: e.target.checked })} /> Mandar o convite do Google por e-mail (aparece na agenda de cada um e avisa quando remarcar ou cancelar)</label>
+      <Salvar s={salvar} valor={{ ...v, participantes: v.participantes.filter((p) => p.email.trim()) }} />
+      <div className="l4 flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button className="botao claro" disabled={!pode('configuracoes', 'editar') || reaplicar.isPending} onClick={() => reaplicar.mutate()}>{reaplicar.isPending ? 'Atualizando…' : 'Atualizar as reuniões já marcadas'}</button>
+        {reaplicar.data && <span className="muted" style={{ fontSize: 13 }}>{reaplicar.data.atualizados} reunião(ões) atualizada(s) no Google{reaplicar.data.erros ? `, ${reaplicar.data.erros} com erro` : ''}.</span>}
+        {reaplicar.error && <Erro erro={reaplicar.error} />}
+        <span className="muted" style={{ fontSize: 12 }}>Salve antes. Vale para as que ainda vão acontecer.</span>
+      </div>
+    </div>
   );
 }

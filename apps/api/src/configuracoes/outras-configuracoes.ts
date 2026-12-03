@@ -66,6 +66,20 @@ export const CONFIGS = {
     }),
   },
   /**
+   * Quem é convidado no Google Agenda/Meet das reuniões online marcadas pelo sistema (entram direto, sem pedir para
+   * participar). Trocou alguém da equipe: muda aqui e vale para as próximas reuniões e para as já marcadas que forem
+   * remarcadas.
+   */
+  participantes_reunioes: {
+    padrao: { participantes: [] as { nome: string; email: string }[], tipos: ['entrevista'] as string[], incluirResponsavel: false, enviarConvite: true },
+    schema: z.object({
+      participantes: z.array(z.object({ nome: z.string().trim().max(80), email: z.string().trim().toLowerCase().email('E-mail inválido') })).max(30),
+      tipos: z.array(z.enum(['entrevista', 'fechamento', 'acerto_video', 'retirada', 'reuniao', 'outro'])).max(6),
+      incluirResponsavel: z.boolean(),
+      enviarConvite: z.boolean(),
+    }),
+  },
+  /**
    * WhatsApp que sai para a consultora quando ela assina o contrato: explica o app e manda o link.
    * Variáveis: {{primeiro_nome}} {{nome}} {{link_android}} {{link_portal}}.
    */

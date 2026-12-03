@@ -248,14 +248,14 @@ http
       if (req.method === 'POST') {
         const id = `ev${++googleSeq}`;
         const comMeet = !!corpo?.conferenceData?.createRequest && url.searchParams.get('conferenceDataVersion') === '1';
-        const ev = { id, ...corpo, agenda: decodeURIComponent(gev[1]), hangoutLink: comMeet ? `https://meet.google.com/abc-defg-${String(googleSeq).padStart(3, '0')}` : undefined };
+        const ev = { id, ...corpo, sendUpdates: url.searchParams.get('sendUpdates'), agenda: decodeURIComponent(gev[1]), hangoutLink: comMeet ? `https://meet.google.com/abc-defg-${String(googleSeq).padStart(3, '0')}` : undefined };
         googleEventos.set(id, ev);
         return responder(res, 200, ev);
       }
       const ev = googleEventos.get(gev[2]);
       if (!ev) return responder(res, 404, { error: { message: 'Not Found' } });
       if (req.method === 'PATCH') {
-        Object.assign(ev, corpo);
+        Object.assign(ev, corpo, { sendUpdates: url.searchParams.get('sendUpdates') });
         if (corpo?.conferenceData?.createRequest && !ev.hangoutLink) ev.hangoutLink = `https://meet.google.com/abc-defg-${ev.id}`;
         return responder(res, 200, ev);
       }
