@@ -13,6 +13,7 @@ import './crm.css';
 import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
 import { EscolherMensagem, MensagemDaTarefa, corpoMensagem, mensagemPronta, mensagemVazia } from './TarefaMensagem';
 import { TextoLinks } from '../../componentes/TextoLinks';
+import { BlocoHabilitacao } from './Habilitacao';
 
 const ICONES: Record<string, string> = { nota: '📝', etapa: '➜', campo: '✎', tarefa: '☑', gatilho: '⚡', sistema: '•', ligacao: '📞', ia: '🤖' };
 const ROTULO_UTM: Record<string, string> = { utm_source: 'Origem', utm_medium: 'Meio', utm_campaign: 'Campanha', utm_content: 'Conteúdo', utm_term: 'Termo', fbclid: 'Clique Meta (fbclid)', gclid: 'Clique Google (gclid)', pagina: 'Página', anuncio_id: 'Anúncio (id)', anuncio_titulo: 'Anúncio', anuncio_texto: 'Texto do anúncio', ctwa_clid: 'Clique para WhatsApp (id)', canal: 'Número', anuncio_tipo: 'Tipo de anúncio' };
@@ -27,7 +28,7 @@ export function LeadCard() {
   const atendentes = usarAtendentes();
   const campos = usarCampos();
   const canais = usarCanais();
-  const [aba, setAba] = useState<'conversa' | 'historico' | 'tarefas'>('conversa');
+  const [aba, setAba] = useState<'conversa' | 'historico' | 'tarefas' | 'habilitacao'>(() => (new URLSearchParams(window.location.search).get('aba') === 'habilitacao' ? 'habilitacao' : 'conversa'));
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [perda, setPerda] = useState<Etapa | null>(null);
   const [aprovar, setAprovar] = useState(false);
@@ -86,7 +87,7 @@ export function LeadCard() {
     if (!editar || e.id === l.etapaId) return;
     if (e.chave === 'aprovada' && funil?.tipo === 'recrutamento') return setAprovar(true);
     if (e.tipo === 'perdido') return setPerda(e);
-    patch.mutate({ etapaId: e.id });
+    patch.mutate({ etapaId: e.id }, { onError: (err) => { if (funil?.tipo === 'recrutamento' && /aprovação comercial/.test((err as Error).message)) setAprovar(true); else if (funil?.tipo === 'recrutamento' && /documentação|contrato|aprovação final/i.test((err as Error).message)) setAba('habilitacao'); } });
   };
 
   return (
@@ -259,7 +260,8 @@ export function LeadCard() {
         </div>
 
         <div className="coluna" style={{ gap: 10, minWidth: 0 }}>
-          <Abas ativa={aba} mudar={setAba} abas={[['conversa', 'Conversa'], ['historico', `Histórico (${l.eventos.length})`], ['tarefas', `Tarefas${pendentes.length ? ` (${pendentes.length})` : ''}`]]} />
+          <Abas ativa={aba} mudar={setAba} abas={[['conversa', 'Conversa'], ...(funil?.tipo === 'recrutamento' ? [['habilitacao', 'Documentos e aprovação'] as ['habilitacao', string]] : []), ['historico', `Histórico (${l.eventos.length})`], ['tarefas', `Tarefas${pendentes.length ? ` (${pendentes.length})` : ''}`]]} />
+          {aba === 'habilitacao' && <BlocoHabilitacao leadId={l.id} />}
           {aba === 'conversa' && (
             <>
               {l.conversas.length > 1 && (

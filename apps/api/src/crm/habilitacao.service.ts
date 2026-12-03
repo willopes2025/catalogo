@@ -252,6 +252,14 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       contrato: contrato ? { id: contrato.id, status: contrato.status, assinadoEm: contrato.assinadoEm, link: `${urlPublica()}/assinar/${contrato.token}` } : null,
       lembretes: h.lembretes,
       ultimoLembreteEm: h.ultimoLembreteEm,
+      // Fotos e PDFs que a candidata mandou no WhatsApp: viram documento com um clique.
+      midiasConversa: await this.db
+        .select({ id: crmMensagens.id, tipo: crmMensagens.tipo, midia: crmMensagens.midia, midiaNome: crmMensagens.midiaNome, criadoEm: crmMensagens.criadoEm })
+        .from(crmMensagens)
+        .innerJoin(crmConversas, eq(crmConversas.id, crmMensagens.conversaId))
+        .where(and(eq(crmConversas.contatoId, l.contatoId), eq(crmMensagens.direcao, 'entrada'), inArray(crmMensagens.tipo, ['imagem', 'documento']), sql`${crmMensagens.midia} is not null`))
+        .orderBy(desc(crmMensagens.criadoEm))
+        .limit(12),
       podeComercial: u ? await this.podeComercial(u) : false,
       podeJuridico: u ? await this.podeJuridico(u) : false,
     };

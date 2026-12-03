@@ -35,6 +35,7 @@ import { LinkPedido } from './paginas/LinkPedido';
 import { Cadastros, FichaCadastro } from './paginas/Cadastros';
 import { Niveis } from './paginas/Niveis';
 import { Assinar } from './paginas/Assinar';
+import { DocumentosCadastro } from './paginas/DocumentosCadastro';
 import { Catalogo } from './paginas/Catalogo';
 import { ImprimirDocumento, ImprimirMaleta, ImprimirVenda } from './paginas/Imprimir';
 import { ImprimirCorreios } from './paginas/ImprimirCorreios';
@@ -88,6 +89,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
           <Route path="/entrar" element={<Entrar />} />
           <Route path="/pedido/:token" element={<LinkPedido />} />
           <Route path="/assinar/:token" element={<Assinar />} />
+          <Route path="/documentos-cadastro/:token" element={<DocumentosCadastro />} />
           <Route path="/catalogo/:slug" element={<Catalogo />} />
           <Route path="/privacidade" element={<Privacidade />} />
           <Route path="/portal/*" element={<Portal />} />

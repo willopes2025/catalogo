@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { usarHabilitacao, type EstadoHabilitacao } from './Habilitacao';
 import { api, pode } from '../../api';
 import { reais } from '../../formato';
 import { Campo, Carregando, Erro } from '../../componentes/ui';
 import { ha, iniciais, telefoneBonito, usarAtendentes, usarCampos, usarFunis, useRelogio, valorLegivel, type Etapa, type Funil as TFunil } from './comum';
 
-interface Card { id: string; numero: number; titulo: string; valor: number; funilId: string; etapaId: string; status: string; etiquetas: string[]; responsavelId: string | null; responsavel: string | null; contato: string; telefone: string; entrouNaEtapaEm: string; naoLidas: number; tarefas: number; tarefaVencida: boolean; camposExtras?: Record<string, string>; contatoExtras?: Record<string, string>; distribuicao?: string | null; consultora?: string | null }
+interface Card { id: string; numero: number; titulo: string; valor: number; funilId: string; etapaId: string; status: string; etiquetas: string[]; responsavelId: string | null; responsavel: string | null; contato: string; telefone: string; entrouNaEtapaEm: string; naoLidas: number; tarefas: number; tarefaVencida: boolean; camposExtras?: Record<string, string>; contatoExtras?: Record<string, string>; distribuicao?: string | null; consultora?: string | null; habilitacaoFaltam?: number }
 
 const CHAVE_FUNIL = 'aritana.crm.funil';
 
@@ -79,7 +80,8 @@ export function Funil() {
     if (!card || card.etapaId === etapa.id) return;
     if (etapa.chave === 'aprovada' && funil.tipo === 'recrutamento') return setAprovar(card);
     if (etapa.tipo === 'perdido') return setPerda({ card, etapa });
-    mover.mutate({ id: card.id, etapaId: etapa.id });
+    // Recrutamento: sem a aprovação comercial, o servidor recusa a Documentação; abre a aprovação.
+    mover.mutate({ id: card.id, etapaId: etapa.id }, { onError: (e) => { if (funil.tipo === 'recrutamento' && /aprovação comercial/.test((e as Error).message)) setAprovar(card); } });
   };
 
   return (
@@ -148,6 +150,7 @@ export function Funil() {
                       return vals.length > 0 && <div className="kcampos">{vals.map(([n, v]) => <span key={n}>{n}: <b>{v}</b></span>)}</div>;
                     })()}
                     {c.consultora && <div className="kc-consultora" title={c.distribuicao === 'aguardando' ? 'Esperando ela aceitar' : 'Com a consultora'}>{c.distribuicao === 'aguardando' ? '⏳' : '📍'} {c.consultora}</div>}
+                    {c.habilitacaoFaltam != null && <div className="kc-consultora" title="Documentos e referências que faltam aprovar" style={{ color: c.habilitacaoFaltam ? 'var(--alerta)' : 'var(--ok)' }}>{c.habilitacaoFaltam ? `📂 Faltam ${c.habilitacaoFaltam}` : '📂 Documentação completa'}</div>}
                     {c.etiquetas.length > 0 && <div className="tags">{c.etiquetas.slice(0, 4).map((t) => <span key={t} className="tag">{t}</span>)}</div>}
                     <div className="linha2">
                       <span>{c.valor ? <b style={{ color: 'var(--tinta)' }}>{reais(c.valor)}</b> : null} {c.tarefas > 0 && <span title="Tarefas abertas" style={{ color: c.tarefaVencida ? 'var(--erro)' : undefined }}>☑ {c.tarefas}</span>}</span>
@@ -196,12 +199,17 @@ export function Motivo({ titulo, confirmar, fechar }: { titulo: string; confirma
   );
 }
 
-/** Aprovar candidata do recrutamento: cria a revendedora e move o card. */
+/**
+ * Aprovar candidata do recrutamento. Com a habilitação ligada: aprovação comercial (vai para Documentação) ou,
+ * com tudo pronto, aprovação final (libera o pedido). Desligada: cria a revendedora ativa e move o card.
+ */
 export function Aprovar({ leadId, nome, fechar }: { leadId: string; nome: string; fechar: () => void }) {
   const qc = useQueryClient();
   const navegar = useNavigate();
   const [modelo, setModelo] = useState('consignado');
   const lead = useQuery({ queryKey: ['crm', 'lead', leadId], queryFn: () => api<any>(`/crm/leads/${leadId}`) });
+  const hab = usarHabilitacao(leadId);
+  const h = hab.data && hab.data.aplica && (hab.data as EstadoHabilitacao).ativo ? (hab.data as EstadoHabilitacao) : null;
   const m = useMutation({
     mutationFn: () => api<{ pessoaId: string; contratoId?: string | null }>(`/crm/candidaturas/${lead.data.candidaturaId}/aprovar`, { corpo: { modeloTrabalho: modelo } }),
     onSuccess: (r) => {
@@ -210,6 +218,47 @@ export function Aprovar({ leadId, nome, fechar }: { leadId: string; nome: string
       navegar(r.contratoId ? `/rede/${r.pessoaId}?aba=documentos&contrato=novo` : `/rede/${r.pessoaId}`);
     },
   });
+  const passo = useMutation({
+    mutationFn: (rota: string) => api(rota, { corpo: rota.endsWith('aprovar-comercial') ? { modeloTrabalho: modelo } : {} }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['crm'] }); fechar(); navegar(`/crm/lead/${leadId}?aba=habilitacao`); },
+  });
+  const verCard = () => { fechar(); navegar(`/crm/lead/${leadId}?aba=habilitacao`); };
+  if (lead.isLoading || hab.isLoading) return null;
+  if (h) {
+    const comercialFeito = !!h.comercial || !!h.pessoa;
+    return (
+      <div className="modal-fundo" onClick={fechar}>
+        <div className="cartao modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480 }}>
+          <h3 style={{ marginTop: 0 }}>{comercialFeito ? 'Aprovação final' : 'Aprovação comercial'} · {nome}</h3>
+          {!comercialFeito ? (
+            h.podeComercial ? (
+              <>
+                <p className="muted">Cria a revendedora em análise. O card vai para Documentação e a candidata recebe no WhatsApp o que falta enviar.</p>
+                <Campo rotulo="Modelo de trabalho">
+                  <select value={modelo} onChange={(e) => setModelo(e.target.value)}><option value="consignado">Consignado (maleta)</option><option value="revenda">Revenda</option><option value="afiliado">Afiliada</option></select>
+                </Campo>
+              </>
+            ) : <p className="muted">Só o comercial aprova esta etapa.</p>
+          ) : h.final ? (
+            <p className="muted">Já aprovada por {h.final.por}.</p>
+          ) : !h.completo ? (
+            <div className="aviso alerta">A documentação ainda não está completa{h.pendencias.length ? <>:<ul>{h.pendencias.map((p) => <li key={p}>{p.replace(/^• /, '')}</li>)}</ul></> : h.aConferir ? ` (${h.aConferir} documento(s) para conferir).` : '.'}</div>
+          ) : h.contrato?.status !== 'assinado' ? (
+            <div className="aviso alerta">O contrato ainda não foi assinado.</div>
+          ) : h.podeJuridico ? (
+            <p className="muted">Documentos aprovados e contrato assinado. A revendedora fica ativa e o primeiro pedido é liberado.</p>
+          ) : <p className="muted">Só o jurídico dá a aprovação final.</p>}
+          {passo.error && <Erro erro={passo.error} />}
+          <div className="flex" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+            {!comercialFeito && h.podeComercial && <button className="botao" disabled={passo.isPending} onClick={() => passo.mutate(`/crm/leads/${leadId}/habilitacao/aprovar-comercial`)}>Aprovar (comercial)</button>}
+            {comercialFeito && !h.final && h.completo && h.contrato?.status === 'assinado' && h.podeJuridico && <button className="botao" disabled={passo.isPending} onClick={() => passo.mutate(`/crm/leads/${leadId}/habilitacao/aprovar-final`)}>Aprovar e liberar pedido</button>}
+            <button className="botao claro" onClick={verCard}>Abrir documentos do card</button>
+            <button className="botao claro" onClick={fechar}>Voltar</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="modal-fundo" onClick={fechar}>
       <div className="cartao modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>

@@ -37,6 +37,7 @@ export function AvisosERegras() {
       <Avisos />
       <MensagensAgenda />
       <ParticipantesReunioes />
+      <HabilitacaoCfg />
       <MensagemApp />
       <BoletoPrebaixaCfg />
       <Impressao />
@@ -286,6 +287,83 @@ function ParticipantesReunioes() {
         {reaplicar.error && <Erro erro={reaplicar.error} />}
         <span className="muted" style={{ fontSize: 12 }}>Salve antes. Vale para as que ainda vão acontecer.</span>
       </div>
+    </div>
+  );
+}
+
+interface DocPedido { chave: string; nome: string; dica: string; obrigatorio: boolean }
+interface CfgHabilitacao {
+  ativo: boolean;
+  comercial: string[];
+  juridico: string[];
+  documentos: DocPedido[];
+  referencias: number;
+  lembrete: { ativo: boolean; intervaloDias: number; maximo: number; inicio: string; fim: string; dias: number[] };
+  mensagemPendencias: string;
+  mensagemRecusa: string;
+  avisarAprovacao: boolean;
+  mensagemAprovada: string;
+}
+const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const chaveDe = (nome: string) => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'documento';
+
+/** Recrutamento: aprovação comercial, documentos, referências, contrato e aprovação final. */
+function HabilitacaoCfg() {
+  const { v, setV, salvar, carregando } = useConfig<CfgHabilitacao>('habilitacao');
+  const usuarios = useQuery({ queryKey: ['usuarios'], queryFn: () => api<{ id: string; nome: string; ativo: boolean }[]>('/usuarios') });
+  if (carregando || !v) return <Carregando />;
+  const ativos = (usuarios.data ?? []).filter((u) => u.ativo);
+  const escolher = (campo: 'comercial' | 'juridico', id: string, sim: boolean) => setV({ ...v, [campo]: sim ? [...v[campo], id] : v[campo].filter((x) => x !== id) });
+  const mudarDoc = (i: number, n: Partial<DocPedido>) => setV({ ...v, documentos: v.documentos.map((d, j) => (j === i ? { ...d, ...n } : d)) });
+  const lem = v.lembrete;
+  return (
+    <div className="cartao form">
+      <div className="secao">Recrutamento: documentos e aprovações</div>
+      <p className="muted l4" style={{ marginTop: 0 }}>
+        Depois da entrevista: <b>aprovação comercial</b> → <b>documentos e referências</b> (a candidata manda pelo link, com lembretes no WhatsApp) → <b>contrato</b> (sai sozinho quando o jurídico aprova tudo) → <b>aprovação final</b> do jurídico, que libera o primeiro pedido. O card não pula etapas.
+      </p>
+      <label className="check l4"><input type="checkbox" checked={v.ativo} onChange={(e) => setV({ ...v, ativo: e.target.checked })} /> Ligado (desligado, a aprovação cria a revendedora ativa direto, como antes)</label>
+      {(['comercial', 'juridico'] as const).map((campo) => (
+        <div key={campo} className="l2">
+          <div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>{campo === 'comercial' ? 'Comercial (faz a aprovação comercial)' : 'Jurídico (confere documentos e dá a aprovação final)'}</div>
+          <div className="coluna" style={{ gap: 2 }}>
+            {ativos.map((u) => <label key={u.id} className="check"><input type="checkbox" checked={v[campo].includes(u.id)} onChange={(e) => escolher(campo, u.id, e.target.checked)} /> {u.nome}</label>)}
+          </div>
+          {!v[campo].length && <div className="muted" style={{ fontSize: 12 }}>Ninguém marcado: qualquer pessoa com acesso à Rede pode.</div>}
+        </div>
+      ))}
+      <div className="l4">
+        <div className="muted" style={{ fontSize: 13, margin: '8px 0 4px' }}>Documentos pedidos (cada arquivo é salvo com o nome do documento e da candidata):</div>
+        <div className="coluna" style={{ gap: 6 }}>
+          {v.documentos.map((d, i) => (
+            <div key={i} className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input placeholder="Nome (ex.: RG)" value={d.nome} onChange={(e) => mudarDoc(i, { nome: e.target.value })} style={{ width: 200 }} />
+              <input placeholder="Dica para a candidata" value={d.dica} onChange={(e) => mudarDoc(i, { dica: e.target.value })} style={{ flex: 1, minWidth: 220 }} />
+              <label className="check"><input type="checkbox" checked={d.obrigatorio} onChange={(e) => mudarDoc(i, { obrigatorio: e.target.checked })} /> Obrigatório</label>
+              <button className="botao claro pequeno" onClick={() => setV({ ...v, documentos: v.documentos.filter((_, j) => j !== i) })}>Remover</button>
+            </div>
+          ))}
+          <div><button className="botao claro pequeno" onClick={() => setV({ ...v, documentos: [...v.documentos, { chave: '', nome: '', dica: '', obrigatorio: true }] })}>+ Documento</button></div>
+        </div>
+      </div>
+      <Campo rotulo="Contatos de referência exigidos" className="l2"><input type="number" min={0} max={5} value={v.referencias} onChange={(e) => setV({ ...v, referencias: Math.max(0, Math.min(5, Number(e.target.value) || 0)) })} /></Campo>
+      <div className="l4">
+        <label className="check"><input type="checkbox" checked={lem.ativo} onChange={(e) => setV({ ...v, lembrete: { ...lem, ativo: e.target.checked } })} /> Lembrar a candidata no WhatsApp do que falta</label>
+        <div className="flex" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+          <span>a cada</span><input type="number" min={1} max={30} value={lem.intervaloDias} onChange={(e) => setV({ ...v, lembrete: { ...lem, intervaloDias: Math.max(1, Math.min(30, Number(e.target.value) || 1)) } })} style={{ width: 70 }} /><span>dia(s), até</span>
+          <input type="number" min={1} max={30} value={lem.maximo} onChange={(e) => setV({ ...v, lembrete: { ...lem, maximo: Math.max(1, Math.min(30, Number(e.target.value) || 1)) } })} style={{ width: 70 }} /><span>lembretes, das</span>
+          <input type="time" value={lem.inicio} onChange={(e) => setV({ ...v, lembrete: { ...lem, inicio: e.target.value } })} /><span>às</span>
+          <input type="time" value={lem.fim} onChange={(e) => setV({ ...v, lembrete: { ...lem, fim: e.target.value } })} />
+        </div>
+        <div className="flex" style={{ gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+          {DIAS_SEMANA.map((n, d) => <label key={d} className="check"><input type="checkbox" checked={lem.dias.includes(d)} onChange={(e) => setV({ ...v, lembrete: { ...lem, dias: e.target.checked ? [...lem.dias, d].sort() : lem.dias.filter((x) => x !== d) } })} /> {n}</label>)}
+        </div>
+      </div>
+      <Campo rotulo="Mensagem do que falta ({{primeiro_nome}}, {{pendencias}}, {{link}})" className="l4"><textarea rows={5} value={v.mensagemPendencias} onChange={(e) => setV({ ...v, mensagemPendencias: e.target.value })} /></Campo>
+      <Campo rotulo="Mensagem de documento recusado ({{documento}}, {{motivo}}, {{link}})" className="l4"><textarea rows={3} value={v.mensagemRecusa} onChange={(e) => setV({ ...v, mensagemRecusa: e.target.value })} /></Campo>
+      <label className="check l4"><input type="checkbox" checked={v.avisarAprovacao} onChange={(e) => setV({ ...v, avisarAprovacao: e.target.checked })} /> Avisar a candidata na aprovação final</label>
+      {v.avisarAprovacao && <Campo rotulo="Mensagem da aprovação ({{primeiro_nome}})" className="l4"><textarea rows={3} value={v.mensagemAprovada} onChange={(e) => setV({ ...v, mensagemAprovada: e.target.value })} /></Campo>}
+      <Salvar s={salvar} valor={{ ...v, documentos: v.documentos.filter((d) => d.nome.trim()).map((d) => ({ ...d, chave: d.chave || chaveDe(d.nome) })) }} />
     </div>
   );
 }
