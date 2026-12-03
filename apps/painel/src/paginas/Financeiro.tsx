@@ -16,7 +16,8 @@ import { comVisao, usarVisao } from '../visao';
 import { ConversaCobranca, EmitirCobranca } from '../componentes/CobrancaPessoa';
 import { PixRecebidos } from './financeiro/PixRecebidos';
 import { ComprovantePagamento } from '../componentes/Comprovante';
-import { LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { LinhaFiltro, filtrarPorColunas, useFiltroColunas } from '../componentes/Peca';
+import { exportarCsv, exportarPdf, exportarXlsx, type ColunaExport } from '../componentes/Exportar';
 
 /** Eventos cadastrados (cada um é um centro de custo). */
 export const usarEventos = () => useQuery({ queryKey: ['eventos'], queryFn: () => api<{ id: string; nome: string; ativo: boolean; inicio: string | null }[]>('/eventos'), staleTime: 60_000 });
@@ -91,6 +92,40 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   }), []);
   const tab = useFiltroColunas(q.data?.itens ?? [], colunasFiltro);
   const linhas = tab.filtrados;
+  // Exportar o que está na tela (abas, busca, período, evento e filtros do cabeçalho), sem o limite de 500 da lista.
+  const exportar = useMutation({
+    mutationFn: async (formato: 'xlsx' | 'csv' | 'pdf') => {
+      const r = await api<{ itens: any[] }>(`/financeiro/titulos?${filtro}&limite=10000`);
+      const ls = filtrarPorColunas(r.itens, colunasFiltro, tab.filtro);
+      const pagar = tipo === 'pagar';
+      const situacao = (t: any) => (t.status === 'pago' ? 'Pago' : t.status === 'protestado' ? 'Protestado' : t.status === 'renegociado' ? 'Renegociado' : t.diasAtraso > 0 ? `Vencido (${t.diasAtraso} dias)` : 'A vencer');
+      const cols: ColunaExport<any>[] = [
+        { titulo: 'Vencimento', tipo: 'data', valor: (t) => t.vencimento },
+        { titulo: 'Descrição', valor: (t) => t.descricao },
+        { titulo: 'Parcela', valor: (t) => (t.totalParcelas > 1 ? `${t.parcela}/${t.totalParcelas}` : '') },
+        { titulo: pagar ? 'Fornecedor' : 'Quem paga', valor: (t) => t.pessoa ?? '' },
+        { titulo: 'Empresa', valor: (t) => t.empresa },
+        { titulo: 'Conta do plano', valor: (t) => (t.planoNome ? `${t.planoCodigo ? `${t.planoCodigo} ` : ''}${t.planoNome}` : '') },
+        { titulo: 'Evento', valor: (t) => t.centroCusto ?? '' },
+        { titulo: 'Forma', valor: (t) => t.formaPagamento ?? '' },
+        { titulo: 'Valor', tipo: 'centavos', valor: (t) => t.valor },
+        { titulo: 'Situação', valor: situacao },
+        { titulo: 'Pago em', tipo: 'data', valor: (t) => t.pagoEm },
+        { titulo: 'Valor pago', tipo: 'centavos', valor: (t) => t.valorPago },
+        { titulo: 'Conta bancária', valor: (t) => t.conta ?? '' },
+      ];
+      const nomeAba = { abertos: pagar ? 'em aberto' : 'a receber', vencidos: 'vencidos', renegociados: 'renegociado', pagos: 'pagos', protestados: 'protestados' }[aba as string] ?? aba;
+      const nome = `${pagar ? 'contas a pagar' : 'contas a receber'} ${nomeAba}`;
+      const total = ls.reduce((a, t) => a + t.valor, 0);
+      if (formato === 'csv') exportarCsv(nome, cols, ls);
+      else if (formato === 'xlsx') exportarXlsx(nome, cols, ls, pagar ? 'Contas a pagar' : 'Contas a receber');
+      else {
+        const filtros = [busca && `busca "${busca}"`, datasPeriodo && `período ${datasPeriodo.filter(Boolean).map((d) => data(d!)).join(' a ')}`, semPessoa && 'só sem pessoa', semPlano && 'só sem conta do plano', tab.ativo && 'filtros de coluna'].filter(Boolean).join(' · ');
+        exportarPdf(pagar ? 'Contas a pagar' : 'Contas a receber', `${nomeAba[0].toUpperCase()}${nomeAba.slice(1)}${filtros ? ` · ${filtros}` : ''} · emitido em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`, cols.filter((c) => !['Empresa', 'Valor pago', 'Conta bancária', 'Pago em'].includes(c.titulo) || aba === 'pagos'), ls, `${ls.length} lançamento(s) · total ${reais(total)}`);
+      }
+      return ls.length;
+    },
+  });
   const contas = useQuery({ queryKey: ['contas', visao], queryFn: () => api<any[]>(comVisao('/financeiro/contas', visao)) });
   const [cobranca, setCobranca] = useState<any | null>(null);
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
@@ -138,6 +173,13 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
         </select>
         {periodo === 'escolher' && <><input type="date" aria-label="De" value={deP} onChange={(e) => setDeP(e.target.value)} style={{ maxWidth: 160 }} /><input type="date" aria-label="Até" value={ateP} onChange={(e) => setAteP(e.target.value)} style={{ maxWidth: 160 }} /></>}
         {(busca || periodo || semPessoa || semPlano || evento) && <button type="button" className="botao claro" onClick={() => { setBusca(''); setPeriodo(''); setDeP(''); setAteP(''); setSemPessoa(false); setSemPlano(false); setEvento(''); }}>Limpar filtros</button>}
+        <select value="" disabled={exportar.isPending} onChange={(e) => { const f = e.target.value as 'xlsx' | 'csv' | 'pdf'; if (f) exportar.mutate(f); }} aria-label="Exportar" style={{ maxWidth: 170 }}>
+          <option value="">{exportar.isPending ? 'Exportando…' : '⬇ Exportar…'}</option>
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="csv">CSV (.csv)</option>
+          <option value="pdf">PDF (imprimir)</option>
+        </select>
+        {exportar.error && <Erro erro={exportar.error} />}
         {(eventos.data?.length ?? 0) > 0 && (
           <select value={evento} onChange={(e) => setEvento(e.target.value)} aria-label="Evento (centro de custo)" style={{ maxWidth: 240 }}>
             <option value="">Todos os eventos e a operação</option>

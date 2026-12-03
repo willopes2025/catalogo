@@ -59,6 +59,11 @@ function ZoomFoto({ src, alt, fechar }: { src: string; alt: string; fechar: () =
   );
 }
 
+/** Aplica o mesmo filtro de cabeçalho a outra lista (ex.: todas as linhas, para exportar). */
+export function filtrarPorColunas<T>(itens: T[], colunas: Record<string, (i: T) => string | null | undefined>, filtro: Record<string, string>) {
+  return itens.filter((i) => Object.entries(filtro).every(([k, v]) => !v.trim() || !colunas[k] || casa(colunas[k](i), v)));
+}
+
 /** Filtro digitado no cabeçalho da tabela: um campo por coluna (ex.: digite "anel" em Descrição). */
 export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) => string | null | undefined>) {
   const [filtro, setFiltro] = useState<Record<string, string>>({});

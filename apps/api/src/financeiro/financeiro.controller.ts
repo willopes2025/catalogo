@@ -48,7 +48,10 @@ export class FinanceiroController {
     @Query('separarRenegociados') separarRenegociados?: string,
     @Query('originais') originais?: string,
     @Query('situacao') situacao?: string,
+    /** Para exportar: traz até 10 mil linhas (a tela mostra 500). */
+    @Query('limite') limite?: string,
   ) {
+    const max = Math.min(10_000, Math.max(1, Number(limite) || 500));
     const f: SQL[] = [eq(titulos.tipo, tipo)];
     if (empresaId && /^[0-9a-f-]{36}$/i.test(empresaId)) f.push(eq(titulos.empresaId, empresaId));
     if (centroCustoId === 'sem') f.push(isNull(titulos.centroCustoId));
@@ -115,7 +118,7 @@ export class FinanceiroController {
       .leftJoin(planoContas, eq(planoContas.id, titulos.planoContaId))
       .where(and(...f))
       .orderBy(aba === 'pagos' ? desc(titulos.pagoEm) : asc(titulos.vencimento))
-      .limit(500);
+      .limit(max);
     // Total e quantidade de tudo que bate com o filtro (a lista mostra no máximo 500).
     const [soma] = await this.db
       .select({ total: sql<number>`coalesce(sum(${titulos.valor}), 0)::bigint`, quantidade: sql<number>`count(*)::int` })
