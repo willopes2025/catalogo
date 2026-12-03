@@ -268,6 +268,14 @@ test('alterar a maleta: trocar a consignatária (crédito e promissória) e muda
   assert.equal(semCredito.status, 400);
   assert.match(semCredito.dados.mensagem, /não pode ficar com esta maleta/);
   assert.equal((await chamar('POST', `/maletas/${m.id}/consignataria`, { representanteId: ctx.rep.id, motivo: 'mesma' })).status, 400);
+  // A tela mostra antes o que impede, para o botão não ficar travado sem explicação.
+  const pPouca = await ok('GET', `/maletas/${m.id}/consignataria/previa?representanteId=${pouca.id}`);
+  assert.ok(pPouca.motivos.some((x) => /crédito livre/.test(x)));
+  assert.deepEqual([pPouca.impedimentos, pPouca.podeLiberar], [[], true]);
+  const pMesma = await ok('GET', `/maletas/${m.id}/consignataria/previa?representanteId=${ctx.rep.id}`);
+  assert.ok(pMesma.impedimentos.some((x) => /já é desta/.test(x)));
+  const pNova = await ok('GET', `/maletas/${m.id}/consignataria/previa?representanteId=${nova.id}`);
+  assert.deepEqual([pNova.impedimentos, pNova.motivos], [[], []]);
   await ok('POST', `/maletas/${m.id}/consignataria`, { representanteId: nova.id, motivo: 'A consultora viajou' });
   const depois = await ok('GET', `/maletas/${m.id}`);
   assert.equal(depois.representanteId, nova.id);

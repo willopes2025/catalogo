@@ -214,6 +214,12 @@ export class MaletasController {
     return { ...r, boletos };
   }
 
+  @Get(':id/consignataria/previa')
+  @Permissao('maletas', 'editar')
+  previaTroca(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Query('representanteId', ParseUUIDPipe) representanteId: string) {
+    return this.svc.previaTroca(id, representanteId).then((r) => ({ ...r, podeLiberar: temPermissao(u.permissoes, 'configuracoes', 'editar') }));
+  }
+
   /** Passa a maleta para outra consignatária (crédito conferido; promissória nova). */
   @Post(':id/consignataria')
   @Permissao('maletas', 'editar')

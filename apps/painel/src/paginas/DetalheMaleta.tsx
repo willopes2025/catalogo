@@ -231,12 +231,15 @@ function TrocarConsignataria({ maletaId, atual, valor, fechar }: { maletaId: str
   const [motivo, setMotivo] = useState('');
   const [excecao, setExcecao] = useState(false);
   const reps = useQuery({ queryKey: ['maleta-troca-reps', busca], enabled: busca.trim().length >= 2 && !escolhida, queryFn: () => api<{ itens: { id: string; nome: string; cidade: string | null; status: string }[] }>(`/pessoas?tipo=representante&busca=${encodeURIComponent(busca.trim())}`) });
-  const sit = useQuery({ queryKey: ['maleta-troca-sit', escolhida?.id], enabled: !!escolhida, queryFn: () => api<{ creditoLivre: number; limite: number; emMaletas: number }>(`/maletas/situacao/${escolhida!.id}`) });
+  const sit = useQuery({ queryKey: ['maleta-troca-previa', maletaId, escolhida?.id], enabled: !!escolhida, queryFn: () => api<{ creditoLivre: number; limite: number; maletasAbertas: number; maiorAtrasoDias: number; impedimentos: string[]; motivos: string[]; podeLiberar: boolean }>(`/maletas/${maletaId}/consignataria/previa?representanteId=${escolhida!.id}`) });
   const trocar = useMutation({
     mutationFn: () => api(`/maletas/${maletaId}/consignataria`, { corpo: { representanteId: escolhida!.id, motivo, liberarExcecao: excecao } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['maleta', maletaId] }); fechar(); },
   });
-  const passa = sit.data && valor > sit.data.creditoLivre;
+  // Crédito, atraso ou outra maleta aberta: a gestão pode liberar como exceção. Cadastro inativo ou outro modelo: não.
+  const passa = !!sit.data?.motivos.length;
+  const impedida = !!sit.data?.impedimentos.length;
+  const falta = !escolhida ? 'Escolha a nova consignatária.' : sit.isLoading ? 'Conferindo o cadastro dela…' : impedida ? 'Esta consignatária não pode receber a maleta (veja acima).' : passa && !sit.data?.podeLiberar ? 'Só a gestão pode liberar esta troca.' : passa && !excecao ? 'Marque "Liberar mesmo assim" para seguir.' : motivo.trim().length < 3 ? 'Escreva o motivo da troca.' : null;
   return (
     <div className="cartao coluna" style={{ marginBottom: 14 }}>
       <h3>Trocar a consignatária</h3>
@@ -253,18 +256,26 @@ function TrocarConsignataria({ maletaId, atual, valor, fechar }: { maletaId: str
         <div className="coluna" style={{ gap: 8 }}>
           <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <b>{escolhida.nome}</b>
-            {sit.data && <span className={`etiqueta ${passa ? 'erro' : 'ok'}`}>Crédito livre {reais(sit.data.creditoLivre)}</span>}
+            {sit.data && <span className={`etiqueta ${valor > sit.data.creditoLivre ? 'erro' : 'ok'}`}>Crédito livre {reais(sit.data.creditoLivre)}</span>}
             <button className="botao claro pequeno" onClick={() => { setEscolhida(null); setExcecao(false); }}>Trocar</button>
           </div>
-          {passa && <div className="aviso alerta">As peças da maleta ({reais(valor)}) passam do crédito livre dela.{pode('configuracoes', 'editar') ? '' : ' Só a gestão pode liberar.'}</div>}
-          {passa && pode('configuracoes', 'editar') && <label className="check"><input type="checkbox" checked={excecao} onChange={(e) => setExcecao(e.target.checked)} /> Liberar mesmo assim (exceção registrada)</label>}
+          {sit.error && <Erro erro={sit.error} />}
+          {impedida && <div className="aviso erro">{sit.data!.impedimentos.map((m) => <div key={m}>{m}</div>)}</div>}
+          {!impedida && passa && (
+            <div className="aviso alerta">
+              Pelas regras, ela não poderia ficar com esta maleta:<ul>{sit.data!.motivos.map((m) => <li key={m}>{m}</li>)}</ul>
+              {!sit.data!.podeLiberar && 'Só a gestão pode liberar.'}
+            </div>
+          )}
+          {!impedida && passa && sit.data!.podeLiberar && <label className="check"><input type="checkbox" checked={excecao} onChange={(e) => setExcecao(e.target.checked)} /> Liberar mesmo assim (exceção registrada)</label>}
           <textarea id="troca-motivo" rows={2} maxLength={300} placeholder="Motivo da troca (fica no histórico da maleta)" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
         </div>
       )}
       {trocar.error && <Erro erro={trocar.error} />}
       <div className="flex">
-        <button className="botao" disabled={!escolhida || motivo.trim().length < 3 || trocar.isPending || (!!passa && !excecao)} onClick={() => trocar.mutate()}>{trocar.isPending ? 'Trocando…' : 'Confirmar a troca'}</button>
+        <button className="botao" disabled={!!falta || trocar.isPending} onClick={() => trocar.mutate()}>{trocar.isPending ? 'Trocando…' : 'Confirmar a troca'}</button>
         <button className="botao claro" onClick={fechar}>Desistir</button>
+        {falta && escolhida && <span className="muted" style={{ fontSize: 13 }}>{falta}</span>}
       </div>
     </div>
   );

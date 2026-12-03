@@ -554,6 +554,22 @@ export class MaletasService {
    * Passa a maleta inteira para outra consignatária (antes ou depois de retirada).
    * Confere o crédito da nova; os documentos da anterior para esta maleta são cancelados e sai uma promissória nova.
    */
+  /** O que a troca encontraria para esta consignatária (para a tela mostrar antes de confirmar). */
+  async previaTroca(id: string, representanteId: string) {
+    const [m] = await this.db.select({ representanteId: maletas.representanteId, status: maletas.status }).from(maletas).where(eq(maletas.id, id));
+    if (!m) throw new NotFoundException('Maleta não encontrada.');
+    const sit = await this.situacao(representanteId, this.db as unknown as Tx);
+    const impedimentos: string[] = [];
+    if (m.status !== 'aberta') impedimentos.push('A maleta não está aberta.');
+    if (m.representanteId === representanteId) impedimentos.push('A maleta já é desta consignatária.');
+    if (sit.representante.status !== 'ativo') impedimentos.push(`Ela está ${sit.representante.status === 'triagem' ? 'em análise (falta a aprovação final do cadastro)' : sit.representante.status}: precisa estar ativa.`);
+    if (sit.representante.modeloTrabalho && sit.representante.modeloTrabalho !== 'consignado') impedimentos.push(`Ela está no modelo ${sit.representante.modeloTrabalho}, não no consignado.`);
+    const valor = await this.valorNaMaleta(this.db as unknown as Tx, id);
+    const lib = podeRetirarMaleta({ limite: sit.limite, emMaletas: sit.emMaletas, maletasAbertas: sit.maletasAbertas, maiorAtrasoDias: sit.maiorAtrasoDias, bloqueadaManualmente: sit.bloqueado }, valor, await this.config.regras());
+    // Impedimentos não se liberam; os motivos de crédito (limite, atraso, outra maleta) a gestão pode liberar como exceção.
+    return { valor, creditoLivre: lib.creditoLivre, limite: sit.limite, maletasAbertas: sit.maletasAbertas, maiorAtrasoDias: sit.maiorAtrasoDias, impedimentos, motivos: lib.motivos };
+  }
+
   async trocarConsignataria(id: string, d: { representanteId: string; motivo: string; liberarExcecao?: boolean }, usuarioId: string, podeLiberarExcecao: boolean) {
     return this.db.transaction(async (tx) => {
       const m = await this.maletaAberta(tx, id);
