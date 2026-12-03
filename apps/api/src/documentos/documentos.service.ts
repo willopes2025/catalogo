@@ -8,7 +8,7 @@ import { AuditoriaService } from '../comum/auditoria.service';
 import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
 import { EmailService } from '../integracoes/email.service';
 import { cpfValido, soDigitos } from '../comum/documentos';
-import { documentos, empresas, maletaItens, maletas, modelosDocumento, pessoas } from '../db/schema';
+import { documentos, empresas, maletaItens, maletas, modelosDocumento, pessoas, produtos } from '../db/schema';
 
 type TipoDoc = 'contrato' | 'promissoria' | 'aditivo';
 
@@ -32,7 +32,7 @@ export const VARIAVEIS = [
   ['regra_atraso', 'Regra de multa e juros (texto completo)'], ['multa', 'Multa por atraso'], ['juros', 'Juros ao mês'], ['carencia', 'Carência em dias'], ['dias_bloqueio', 'Regra de bloqueio por atraso'],
   ['perdida', 'Como a peça perdida é cobrada'], ['limite', 'Limite de crédito'], ['limite_extenso', 'Limite por extenso'],
   ['maleta_numero', 'Número da maleta'], ['maleta_pecas', 'Peças na maleta'], ['maleta_valor', 'Valor da maleta'], ['maleta_valor_extenso', 'Valor da maleta por extenso'],
-  ['maleta_data_retirada', 'Data da retirada'], ['maleta_data_limite', 'Data limite do acerto'],
+  ['maleta_data_retirada', 'Data da retirada'], ['maleta_data_limite', 'Data limite do acerto'], ['pedido', 'Pedido: relação das peças da maleta (se não usar, vai no fim da promissória)'],
 ] as const;
 
 @Injectable()
@@ -104,6 +104,21 @@ export class DocumentosService {
         maleta_data_retirada: dataBR(m.dataRetirada),
         maleta_data_limite: dataBR(m.dataLimite),
       });
+      // O pedido (relação das peças) entra no mesmo documento: a assinatura da promissória vale para o pedido também.
+      const its = await tx
+        .select({ qtd: maletaItens.enviada, preco: maletaItens.preco, descricao: produtos.descricao, codigo: produtos.codigoBarras, ref: produtos.referencia })
+        .from(maletaItens)
+        .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))
+        .where(and(eq(maletaItens.maletaId, maletaId), sql`${maletaItens.enviada} > 0`))
+        .orderBy(asc(produtos.descricao));
+      v.pedido = [
+        `PEDIDO Nº ${m.numero} — ${t.pecas} peça(s) — ${formatarReais(t.valor)}`,
+        `Retirada em ${dataBR(m.dataRetirada)} · acerto até ${dataBR(m.dataLimite)}`,
+        '',
+        ...its.map((i) => `• ${i.qtd}x ${i.descricao}${i.ref ? ` (ref. ${i.ref})` : ''} · cód. ${i.codigo} · ${formatarReais(i.preco)} un. = ${formatarReais(i.qtd * i.preco)}`),
+        '',
+        `TOTAL DO PEDIDO: ${t.pecas} peça(s) · ${formatarReais(t.valor)}`,
+      ].join('\n');
     }
     return { pessoa: p, valores: v };
   }
@@ -131,7 +146,9 @@ export class DocumentosService {
       if (exigirModelo) throw new BadRequestException(`Não há modelo de ${d.tipo} ativo. Cadastre em Configurações › Modelos de documento.`);
       return null;
     }
-    const conteudo = preencherModelo(modelo.conteudo, valores);
+    let conteudo = preencherModelo(modelo.conteudo, valores);
+    // Promissória de maleta: se o modelo não tem o lugar do pedido ({{pedido}}), o pedido vai no fim, antes da assinatura digital.
+    if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nRELAÇÃO DAS PEÇAS RECEBIDAS (parte integrante desta nota promissória)\n\n${valores.pedido}`;
     const titulo = preencherModelo(modelo.titulo, valores);
     // Um documento pendente do mesmo tipo e maleta é substituído pelo novo.
     await tx

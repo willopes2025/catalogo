@@ -143,8 +143,20 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
     mutationFn: () => api('/financeiro/titulos/classificar', { corpo: { ids: marcados, planoContaId: destino || null } }),
     onSuccess: () => { setMarcados([]); setDestino(''); qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['dre'] }); qc.invalidateQueries({ queryKey: ['plano-contas'] }); },
   });
+  const excluir = useMutation({
+    mutationFn: (p: { ids?: string[]; todasParcelasDe?: string; motivo: string }) => api<{ excluidos: number; total: number; bloqueados: number; semAsaas: number }>('/financeiro/titulos/excluir', { corpo: p }),
+    onSuccess: (r) => {
+      setMarcados([]);
+      qc.invalidateQueries({ queryKey: ['titulos'] });
+      window.alert(`${r.excluidos} lançamento(s) excluído(s), ${reais(r.total)}.${r.bloqueados ? `\n${r.bloqueados} não saíram: já pagos, ou vindos de venda, acerto ou acordo (use o estorno de lá).` : ''}${r.semAsaas ? `\n${r.semAsaas} boleto(s)/Pix não foram cancelados no Asaas: cancele por lá.` : ''}`);
+    },
+  });
+  const pedirExclusao = (p: { ids?: string[]; todasParcelasDe?: string }, texto: string) => {
+    const motivo = window.prompt(`${texto}\n\nMotivo da exclusão:`);
+    if (motivo && motivo.trim().length >= 3) excluir.mutate({ ...p, motivo: motivo.trim() });
+  };
   const pedirMotivo = (id: string, tipo: 'cancelar' | 'estornar') => {
-    const motivo = window.prompt(tipo === 'cancelar' ? 'Motivo do cancelamento do título:' : 'Motivo do estorno da baixa:');
+    const motivo = window.prompt(tipo === 'cancelar' ? 'Excluir este lançamento? Motivo:' : 'Motivo do estorno da baixa:');
     if (motivo && motivo.trim().length >= 3) acao.mutate({ id, tipo, motivo: motivo.trim() });
   };
   return (
@@ -207,7 +219,9 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
           <div style={{ minWidth: 280 }}><SeletorPlano valor={destino} mudar={setDestino} tipo={tipo} vazio="Classificar em…" /></div>
           <button className="botao pequeno" disabled={!destino || classificar.isPending} onClick={() => classificar.mutate()}>Classificar</button>
           <button className="botao claro pequeno" onClick={() => setMarcados([])}>Desmarcar</button>
+          {pode('financeiro', 'excluir') && aba !== 'pagos' && <button className="botao claro pequeno perigo" disabled={excluir.isPending} onClick={() => pedirExclusao({ ids: marcados }, `Excluir os ${marcados.length} lançamento(s) marcado(s)? Só saem os que estão em aberto.`)}>Excluir marcados</button>}
           {classificar.error && <Erro erro={classificar.error} />}
+          {excluir.error && <Erro erro={excluir.error} />}
         </div>
       )}
       {aba !== 'pagos' && pode('financeiro', 'editar') && (
@@ -281,7 +295,8 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
                       </>
                     )}
                     {t.status === 'aberto' && pode('financeiro', 'editar') && <button className="botao claro pequeno" onClick={() => { setBaixa({ id: t.id, valor: '', pagoEm: '', desconto: false, total: t.valor }); window.scrollTo(0, 0); }}>Baixar</button>}
-                    {t.status === 'aberto' && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'cancelar')}>Cancelar</button>}
+                    {t.status === 'aberto' && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'cancelar')}>{t.totalParcelas > 1 ? 'Excluir esta parcela' : 'Excluir'}</button>}
+                    {t.status === 'aberto' && t.totalParcelas > 1 && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={excluir.isPending} onClick={() => pedirExclusao({ todasParcelasDe: t.id }, `Excluir TODAS as parcelas em aberto de "${t.descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '')}"? As já pagas ficam.`)}>Excluir todas as parcelas</button>}
                     {t.status === 'pago' && <button className="botao claro pequeno" onClick={() => { setComprovante(t.id); window.scrollTo(0, 0); }}>Comprovante</button>}
                     {t.status === 'pago' && pode('financeiro', 'excluir') && !(t.cobrancaUrl && ['pix', 'boleto'].includes(t.formaPagamento)) && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'estornar')}>Estornar</button>}
                   </div>
@@ -317,7 +332,7 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
   const travado = !!titulo && (titulo.status !== 'aberto' || !!titulo.cobrancaUrl);
   const salvar = useMutation({
     mutationFn: () => titulo
-      ? api(`/financeiro/titulos/${titulo.id}`, { metodo: 'PATCH', corpo: { descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, ...(travado ? {} : { vencimento: f.vencimento, ...(titulo.origemTipo ? {} : { valor: paraCentavos(f.valor) }) }) } })
+      ? api(`/financeiro/titulos/${titulo.id}`, { metodo: 'PATCH', corpo: { descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, ...(travado ? {} : { vencimento: f.vencimento, ...(titulo.origemTipo && !String(titulo.origemTipo).startsWith('jueri') ? {} : { valor: paraCentavos(f.valor) }) }) } })
       : api('/financeiro/titulos', { corpo: { empresaId: f.empresaId || empresas.data?.[0]?.id, tipo: f.tipo, descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, valor: paraCentavos(f.valor), vencimento: f.pago ? f.pagoEm : f.vencimento, parcelas: f.pago || f.repetir ? 1 : Number(f.parcelas) || 1, repetirMeses: !f.pago && f.repetir ? Number(f.meses) || 12 : null, pessoaId: f.pessoaId || null, formaPagamento: f.formaPagamento || null, ...(f.pago ? { pagoEm: f.pagoEm, contaId: f.contaId || null } : {}) } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); qc.invalidateQueries({ queryKey: ['dre'] }); qc.invalidateQueries({ queryKey: ['plano-contas'] }); qc.invalidateQueries({ queryKey: ['eventos-resultado'] }); fechar(); },
   });
@@ -348,7 +363,7 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
               </select>
             </Campo>
           )}
-          <Campo rotulo="Valor (R$)" erro={erros.valor} ajuda={titulo?.origemTipo ? 'Veio de uma venda, acerto ou acordo: não muda aqui.' : undefined}><input inputMode="decimal" disabled={travado || !!titulo?.origemTipo} value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></Campo>
+          <Campo rotulo="Valor (R$)" erro={erros.valor} ajuda={titulo?.origemTipo && !String(titulo.origemTipo).startsWith('jueri') ? 'Veio de uma venda, acerto ou acordo: não muda aqui.' : travado ? (titulo.cobrancaUrl ? 'Já tem boleto/Pix emitido: emita a 2ª via pela Cobrança.' : 'Só dá para mudar o valor de conta em aberto.') : undefined}><input inputMode="decimal" disabled={travado || (!!titulo?.origemTipo && !String(titulo.origemTipo).startsWith('jueri'))} value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></Campo>
           {!f.pago && <Campo rotulo="Vencimento" erro={erros.vencimento}><input type="date" disabled={travado} value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></Campo>}
           {!titulo && !f.pago && !f.repetir && <Campo rotulo="Parcelas" erro={erros.parcelas} ajuda="Divide o valor, uma por mês, a partir do vencimento."><input type="number" min={1} max={48} value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value })} /></Campo>}
           {!titulo && !f.pago && f.repetir && <Campo rotulo="Por quantos meses" erro={erros.repetirMeses} ajuda="O mesmo valor todo mês, no mesmo dia."><input type="number" min={2} max={36} value={f.meses} onChange={(e) => setF({ ...f, meses: e.target.value })} /></Campo>}

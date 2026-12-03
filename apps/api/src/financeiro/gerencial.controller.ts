@@ -177,11 +177,14 @@ export class GerencialController {
     if ((d.vencimento && d.vencimento !== t.vencimento) || (d.valor && d.valor !== t.valor)) {
       if (t.status !== 'aberto') throw new BadRequestException(`O título está ${t.status}: só a descrição e a conta podem mudar.`);
       if (t.cobrancaExternaId) throw new BadRequestException('Este título já tem boleto ou Pix emitido. Emita a 2ª via pela Cobrança para mudar valor ou vencimento.');
-      if (t.origemTipo && d.valor && d.valor !== t.valor) throw new BadRequestException('O valor deste título veio de uma venda, acerto ou acordo e não pode ser alterado aqui.');
+      // Conta que veio do Jueri pode ser corrigida (o Jueri não manda o valor certo de tudo); as que nasceram de venda, acerto ou acordo, não.
+      if (t.origemTipo && !t.origemTipo.startsWith('jueri') && d.valor && d.valor !== t.valor) throw new BadRequestException('O valor deste título veio de uma venda, acerto ou acordo e não pode ser alterado aqui.');
       if (d.vencimento) mudar.vencimento = d.vencimento;
       if (d.valor) mudar.valor = d.valor;
     }
     if (!Object.keys(mudar).length) return t;
+    // Corrigido à mão: a próxima importação do Jueri não volta valor, vencimento nem descrição.
+    if (t.origemTipo === 'jueri' && (mudar.valor || mudar.vencimento || mudar.descricao)) mudar.origemTipo = 'jueri_editado';
     const [novo] = await this.db.update(titulos).set(mudar).where(eq(titulos.id, id)).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'titulo', entidadeId: id, dados: mudar });
     return novo;

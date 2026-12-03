@@ -293,6 +293,7 @@ test('promissória da maleta traz valor por extenso e dados da representante', a
   assert.match(doc.conteudo, /reais/);
   assert.match(doc.conteudo, /390\.533\.447-05/);
   assert.equal(doc.hash.length, 64);
+  assert.match(doc.conteudo, /RELAÇÃO DAS PEÇAS RECEBIDAS[\s\S]*PEDIDO Nº \d+[\s\S]*• \d+x [\s\S]*TOTAL DO PEDIDO/, 'o pedido vai junto na promissória (uma assinatura para os dois)');
 });
 
 test('contrato: geração, código por e-mail e assinatura com evidências', async () => {
@@ -792,6 +793,29 @@ test('revisão: baixa parcial abre o saldo; cancelamento e estorno', async () =>
   assert.equal((await chamar('POST', `/financeiro/titulos/${b.saldo.id}/cancelar`, { motivo: 'de novo' })).status, 400);
   const e = await ok('POST', `/financeiro/titulos/${t.id}/estornar`, { motivo: 'Baixa por engano' });
   assert.equal(e.status, 'aberto');
+  // Excluir parcelas: todas as parcelas em aberto do mesmo lançamento, ou só as marcadas.
+  const parc = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'pagar', descricao: 'Consórcio sala', valor: 30000, vencimento: '2027-03-10', parcelas: 3 });
+  const outra = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'pagar', descricao: 'Consórcio sala extra', valor: 5000, vencimento: '2027-03-10', parcelas: 2 });
+  await ok('POST', `/financeiro/titulos/${parc[0].id}/baixar`, {});
+  assert.equal((await chamar('POST', '/financeiro/titulos/excluir', { todasParcelasDe: parc[1].id })).status, 400, 'precisa de motivo');
+  const ex = await ok('POST', '/financeiro/titulos/excluir', { todasParcelasDe: parc[1].id, motivo: 'Lançado em duplicidade' });
+  assert.equal(ex.excluidos, 2, 'as 2 em aberto; a paga fica');
+  const abertasP = (await ok('GET', '/financeiro/titulos?tipo=pagar&aba=abertos&busca=Consórcio')).itens;
+  assert.deepEqual(abertasP.map((x) => x.descricao).sort(), ['Consórcio sala extra (1/2)', 'Consórcio sala extra (2/2)'], 'outro lançamento parecido não sai');
+  const ex2 = await ok('POST', '/financeiro/titulos/excluir', { ids: [outra[0].id, parc[0].id], motivo: 'Teste marcados' });
+  assert.deepEqual([ex2.excluidos, ex2.bloqueados], [1, 1], 'a já paga não sai');
+  // Conta que veio do Jueri: dá para corrigir o valor (e a próxima importação respeita).
+  const [tj] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'pagar', descricao: 'Conta Jueri teste', valor: 1000, vencimento: '2027-03-10' });
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+  await banco.connect();
+  await banco.query(`update titulos set origem_tipo = 'jueri', id_jueri = 'cp:teste' where id = $1`, [tj.id]);
+  const ed = await ok('PATCH', `/financeiro/titulos/${tj.id}`, { valor: 1500 });
+  assert.deepEqual([ed.valor, ed.origemTipo], [1500, 'jueri_editado']);
+  await banco.query(`update titulos set origem_tipo = 'acerto' where id = $1`, [tj.id]);
+  assert.equal((await chamar('PATCH', `/financeiro/titulos/${tj.id}`, { valor: 1700 })).status, 400, 'de acerto não muda o valor');
+  await banco.query(`update titulos set status = 'cancelado' where id = $1`, [tj.id]);
+  await banco.end();
 });
 
 

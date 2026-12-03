@@ -1269,10 +1269,24 @@ export class JueriService {
           idJueri: idj,
         };
         vigentes.add(idj);
-        const [ja] = await tx.select({ id: titulos.id, status: titulos.status }).from(titulos).where(eq(titulos.idJueri, idj));
+        const [ja] = await tx.select({ id: titulos.id, status: titulos.status, planoContaId: titulos.planoContaId, pessoaId: titulos.pessoaId, origemTipo: titulos.origemTipo }).from(titulos).where(eq(titulos.idJueri, idj));
         if (ja) {
           if (ja.status === 'aberto' || ja.status === 'protestado') {
-            await tx.update(titulos).set(valores).where(eq(titulos.id, ja.id));
+            // O que a equipe arrumou aqui fica: classificação no plano de contas, pessoa ligada e, se corrigiu à mão,
+            // valor, vencimento e descrição.
+            const upd: Partial<typeof valores> = { ...valores };
+            if (ja.planoContaId) {
+              delete upd.planoContaId;
+              delete upd.categoria;
+            }
+            if (ja.pessoaId) delete upd.pessoaId;
+            if (ja.origemTipo === 'jueri_editado') {
+              delete upd.valor;
+              delete upd.vencimento;
+              delete upd.descricao;
+              delete upd.origemTipo;
+            }
+            await tx.update(titulos).set(upd).where(eq(titulos.id, ja.id));
             pc.atualizados++;
           } else pc.ignorados++;
         } else {

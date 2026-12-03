@@ -264,6 +264,37 @@ export class FinanceiroController {
     return r;
   }
 
+  /**
+   * Exclui (cancela) títulos em aberto de uma vez: os marcados na lista, ou todas as parcelas em aberto do mesmo
+   * lançamento (mesma empresa, tipo, pessoa e descrição, sem o "(2/5)" ou o "· mês/ano" do fim). Fica registrado com o
+   * motivo e some das listas. Os que nasceram de venda, acerto ou acordo não saem por aqui (use o estorno de lá).
+   */
+  @Post('titulos/excluir')
+  @Permissao('financeiro', 'excluir')
+  async excluirVarios(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(z.object({ ids: z.array(z.string().uuid()).max(10000).default([]), todasParcelasDe: z.string().uuid().nullable().optional(), motivo: z.string().trim().min(3, 'Informe o motivo') }), body);
+    let ids = d.ids;
+    if (d.todasParcelasDe) {
+      const [t] = await this.db.select().from(titulos).where(eq(titulos.id, d.todasParcelasDe));
+      if (!t) throw new NotFoundException('Título não encontrado.');
+      const base = t.descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '').replace(/\s*·\s*[a-zç]+\/\d{4}\s*$/i, '').trim();
+      const irmaos = await this.db
+        .select({ id: titulos.id })
+        .from(titulos)
+        .where(and(eq(titulos.empresaId, t.empresaId), eq(titulos.tipo, t.tipo), t.pessoaId ? eq(titulos.pessoaId, t.pessoaId) : isNull(titulos.pessoaId), eq(titulos.status, 'aberto'), or(eq(titulos.descricao, base), sql`${titulos.descricao} like ${`${base} (%/%)`}`, sql`${titulos.descricao} like ${`${base} · %`}`, eq(titulos.id, t.id))));
+      ids = [...new Set([...ids, ...irmaos.map((x) => x.id)])];
+    }
+    if (!ids.length) throw new BadRequestException('Nada para excluir.');
+    const alvo = await this.db.select().from(titulos).where(inArray(titulos.id, ids));
+    const pode = alvo.filter((t) => t.status === 'aberto' && (!t.origemTipo || t.origemTipo.startsWith('jueri')));
+    const bloqueados = alvo.length - pode.length;
+    if (pode.length) await this.db.update(titulos).set({ status: 'cancelado' }).where(and(inArray(titulos.id, pode.map((t) => t.id)), eq(titulos.status, 'aberto')));
+    let semAsaas = 0;
+    for (const t of pode) if (t.cobrancaExternaId) await this.asaas.cancelarCobranca(t.cobrancaExternaId).catch(() => semAsaas++);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'cancelar', entidade: 'titulo', dados: { motivo: d.motivo, quantidade: pode.length, ids: pode.map((t) => t.id), total: pode.reduce((a, t) => a + t.valor, 0) } });
+    return { excluidos: pode.length, total: pode.reduce((a, t) => a + t.valor, 0), bloqueados, semAsaas };
+  }
+
   /** Cancela um título em aberto (lançado errado, renegociado). Apaga também a cobrança no Asaas. */
   @Post('titulos/:id/cancelar')
   @Permissao('financeiro', 'excluir')
