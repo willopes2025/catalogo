@@ -192,6 +192,8 @@ fi
 configurar_caddy "$DOMINIO"
 # Loja online (site da empresa): mesmo sistema, outro endereço. Defina DOMINIO_LOJA no .env e rode de novo.
 DOMINIO_LOJA="${DOMINIO_LOJA:-$(grep -E '^DOMINIO_LOJA=' .env 2>/dev/null | cut -d= -f2-)}"
+# Por enquanto a loja fica num subdomínio da Wide (troque no .env quando tiver o domínio próprio).
+DOMINIO_LOJA="${DOMINIO_LOJA:-aritanasemijoias.wideic.com}"
 if [ -n "$DOMINIO_LOJA" ]; then
   ( configurar_caddy "$DOMINIO_LOJA" )
   DOMINIO="$(grep -E '^DOMINIO=' .env | cut -d= -f2-)"

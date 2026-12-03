@@ -493,7 +493,8 @@ export class MaletasService {
           forma: d.forma,
           modalidade: d.modalidade,
           parcial: !fechou,
-          resultado,
+          // Peças vendidas neste acerto (o comprovante e a consultora veem uma a uma).
+          resultado: { ...resultado, itensVendidos: itens.filter((i) => i.vendida > 0).map((i) => ({ produtoId: i.produtoId, quantidade: i.vendida, preco: i.preco })), itensPerdidos: itens.filter((i) => i.perdida > 0).map((i) => ({ produtoId: i.produtoId, quantidade: i.perdida, preco: i.preco })) },
           regras,
           totalAPagar: resultado.totalAPagar,
           parcelas: parcelas.length,

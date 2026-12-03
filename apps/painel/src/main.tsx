@@ -195,7 +195,7 @@ function Loja() {
 
 async function ehDominioDaLoja() {
   const host = window.location.hostname.toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('wideic.com')) return false;
+  if (host === 'localhost' || host === '127.0.0.1' || host === 'aritana.wideic.com') return false;
   try {
     const r = await fetch('/api/publico/loja/dominio');
     const j = (await r.json()) as { dominio: string | null };

@@ -5292,6 +5292,10 @@ test('estornar acerto: peças voltam para a maleta, parcelas canceladas (paga de
   const cp = await ok('GET', `/financeiro/titulos/${parc.id}/comprovante`);
   assert.deepEqual([cp.total, cp.desconto], [parc.valor - 100, 100]);
   assert.ok(cp.acerto && cp.acerto.qtdInicial > 0 && cp.acerto.valorVendido > 0 && cp.acerto.pedido === det2.numero, JSON.stringify(cp.acerto));
+  // As peças vendidas neste acerto saem no comprovante, uma a uma.
+  assert.deepEqual(cp.acerto.vendidas.map((v) => [v.quantidade, v.codigo]), [[1, ia.codigoBarras]], JSON.stringify(cp.acerto.vendidas));
+  const pdfComp = await fetch(`${API}/financeiro/titulos/${parc.id}/comprovante.pdf`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(pdfComp.status, 200);
   // Corrigir a data em que o acerto foi feito (gerência): muda o registro e o comprovante; não aceita futuro nem antes da retirada.
   {
     const acId = det2.acertos.at(-1).id;

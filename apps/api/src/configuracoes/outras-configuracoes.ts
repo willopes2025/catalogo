@@ -217,7 +217,7 @@ export const CONFIGS = {
     padrao: {
       ativo: true,
       /** Endereço do site (ex.: www.aritanasemijoias.com.br); o painel mostra a loja na raiz deste endereço. */
-      dominio: '',
+      dominio: 'aritanasemijoias.wideic.com',
       whatsapp: '27996944606',
       telefone: '27996944606',
       /** Horas que as peças do carrinho enviado ficam seguradas no estoque. */

@@ -1,11 +1,11 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { DB, type Db } from '../comum/db.module';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { CanaisService } from '../crm/canais.service';
 import { CrmService } from '../crm/crm.service';
-import { acertos, crmCanais, empresas, maletaItens, maletas, pessoas, titulos } from '../db/schema';
+import { acertos, crmCanais, empresas, maletaItens, maletas, pessoas, produtos, titulos } from '../db/schema';
 import { EmailService } from '../integracoes/email.service';
 import { LOGO_PNG_BASE64 } from './logo-comprovante';
 
@@ -34,7 +34,7 @@ export interface DadosComprovante {
   total: number;
   forma: string;
   /** Parcela de acerto de maleta: o resumo do acerto, como o Jueri mostra. */
-  acerto?: { pedido: number; qtdInicial: number; valorInicial: number; qtdVendida: number; valorVendido: number; comissaoPb: number; comissao: number; dataPrevista: string; dataAcerto: string } | null;
+  acerto?: { pedido: number; qtdInicial: number; valorInicial: number; qtdVendida: number; valorVendido: number; comissaoPb: number; comissao: number; dataPrevista: string; dataAcerto: string; vendidas: { codigo: string; referencia: string; descricao: string; quantidade: number; preco: number }[] } | null;
 }
 
 /** Comprovante de pagamento (não fiscal) de um título baixado: dados, PDF e envio por WhatsApp ou e-mail. */
@@ -66,7 +66,15 @@ export class ComprovanteService {
       const [a] = await this.db.select({ a: acertos, m: maletas }).from(acertos).innerJoin(maletas, eq(maletas.id, acertos.maletaId)).where(eq(acertos.id, t.origemId));
       if (a) {
         const itens = await this.db.select({ enviada: maletaItens.enviada, preco: maletaItens.preco }).from(maletaItens).where(eq(maletaItens.maletaId, a.m.id));
-        const r = a.a.resultado as { totalVendido: number; comissao: number; comissaoPb: number; pecas: { vendidas: number } };
+        const r = a.a.resultado as { totalVendido: number; comissao: number; comissaoPb: number; pecas: { vendidas: number }; itensVendidos?: { produtoId: string; quantidade: number; preco: number }[] };
+        // Peças vendidas neste acerto. Acertos antigos não guardavam a lista: se for o único acerto da maleta, vale o que a maleta registra como vendido.
+        let lista = r.itensVendidos ?? null;
+        if (!lista) {
+          const outros = await this.db.select({ id: acertos.id }).from(acertos).where(eq(acertos.maletaId, a.m.id));
+          if (outros.length === 1) lista = (await this.db.select({ produtoId: maletaItens.produtoId, quantidade: maletaItens.vendida, preco: maletaItens.preco }).from(maletaItens).where(eq(maletaItens.maletaId, a.m.id))).filter((x) => x.quantidade > 0);
+        }
+        const infos = lista?.length ? await this.db.select({ id: produtos.id, codigo: produtos.codigoBarras, referencia: produtos.referencia, descricao: produtos.descricao }).from(produtos).where(inArray(produtos.id, lista.map((x) => x.produtoId))) : [];
+        const vendidas = (lista ?? []).map((x) => { const p = infos.find((i) => i.id === x.produtoId); return { codigo: p?.codigo ?? '', referencia: p?.referencia ?? '', descricao: p?.descricao ?? 'Peça', quantidade: x.quantidade, preco: x.preco }; }).sort((x, y) => x.descricao.localeCompare(y.descricao));
         acerto = {
           pedido: a.m.numero,
           qtdInicial: itens.reduce((x, i) => x + i.enviada, 0),
@@ -77,6 +85,7 @@ export class ComprovanteService {
           comissao: r.comissao ?? 0,
           dataPrevista: a.m.dataLimite,
           dataAcerto: a.a.data,
+          vendidas,
         };
       }
     }
@@ -108,8 +117,10 @@ export class ComprovanteService {
     const negrito = await doc.embedFont(StandardFonts.HelveticaBold);
     const L = 300;
     const M = 16;
-    const pagina = doc.addPage([L, 820]);
-    let y = 820 - M;
+    // Bobina: a altura cresce com a lista de peças vendidas e no fim é cortada no que foi usado.
+    const H = 820 + (d.acerto?.vendidas.length ?? 0) * 40;
+    const pagina = doc.addPage([L, H]);
+    let y = H - M;
     const cor = rgb(0.12, 0.1, 0.09);
     // Helvetica padrão só tem caracteres latinos: troca o que não couber (emoji, aspas curvas) para não quebrar o PDF.
     const limpo = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
@@ -196,6 +207,22 @@ export class ComprovanteService {
       par('ACERTO PREVISTO', br(a.dataPrevista));
       par('ACERTO REALIZADO', br(a.dataAcerto));
       tracejado();
+      if (a.vendidas.length) {
+        texto(pagina, 'PEÇAS VENDIDAS', 0, negrito, 9.5, 'c');
+        y -= 15;
+        for (const v of a.vendidas) {
+          const linhas = quebrar(`${v.quantidade}x ${v.descricao}`, fonte, 8.5, L - 2 * M - 70);
+          for (const [i, l] of linhas.entries()) {
+            texto(pagina, l, M, fonte, 8.5);
+            if (i === 0) texto(pagina, reais(v.preco * v.quantidade), 0, fonte, 8.5, 'd');
+            y -= 10.5;
+          }
+          texto(pagina, `Cód. ${v.codigo}${v.referencia ? ` · Ref. ${v.referencia}` : ''}${v.quantidade > 1 ? ` · ${reais(v.preco)} cada` : ''}`, M + 8, fonte, 7);
+          y -= 12;
+        }
+        par('TOTAL DAS PEÇAS', `${a.vendidas.reduce((x, v) => x + v.quantidade, 0)} peças · ${reais(a.vendidas.reduce((x, v) => x + v.quantidade * v.preco, 0))}`, true);
+        tracejado();
+      }
     }
     par('VALOR COBRADO', reais(d.valorCobrado));
     par('DESCONTO', reais(d.desconto));
@@ -206,9 +233,9 @@ export class ComprovanteService {
     y -= 10;
     texto(pagina, `Emitido em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`, 0, fonte, 7, 'c');
     // Corta a página na altura usada.
-    const usado = 820 - y + M;
+    const usado = H - y + M;
     pagina.setSize(L, usado);
-    pagina.translateContent(0, -(820 - usado));
+    pagina.translateContent(0, -(H - usado));
     return { arquivo: Buffer.from(await doc.save()), nome: `comprovante-${d.pagoEm}-${d.pessoa.nome.split(' ')[0].toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '') || 'pagamento'}.pdf`, dados: d };
   }
 
