@@ -88,6 +88,8 @@ import { EnviosController } from './crm/envios.controller';
 import { EventosController } from './estoque/eventos.controller';
 import { FilaEnvioService } from './crm/fila-envio.service';
 import { CrmService } from './crm/crm.service';
+import { HabilitacaoService } from './crm/habilitacao.service';
+import { HabilitacaoController, HabilitacaoPublicaController } from './crm/habilitacao.controller';
 import { CanaisService } from './crm/canais.service';
 import { HistoricoWhatsappService } from './crm/historico.service';
 import { TarefasMensagemService } from './crm/tarefas-mensagem.service';
@@ -177,11 +179,14 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     GerencialController,
     AsaasModuloController,
     AssistenteController,
+    HabilitacaoController,
+    HabilitacaoPublicaController,
   ],
   providers: [
     SegredosService,
     JueriService,
     CrmService,
+    HabilitacaoService,
     MetaService,
     CanaisService,
     HistoricoWhatsappService,

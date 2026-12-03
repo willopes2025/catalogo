@@ -17,6 +17,14 @@ export type EventoCrm =
 
 type Executor = Db | Tx;
 
+/** Lança erro (com o que falta) quando o card não pode entrar na etapa. */
+export type TravaEtapa = (
+  lead: typeof crmLeads.$inferSelect,
+  etapa: typeof crmEtapas.$inferSelect,
+  opcoes: { usuarioId?: string | null; origem?: string },
+  db: Db | Tx,
+) => Promise<void>;
+
 /** Etapas do funil de recrutamento que espelham a etapa da candidatura. */
 const ETAPAS_CANDIDATURA = ['nova', 'contato', 'entrevista', 'documentos', 'aprovada', 'recusada'];
 
@@ -28,6 +36,8 @@ const ETAPAS_CANDIDATURA = ['nova', 'contato', 'entrevista', 'documentos', 'apro
 export class CrmService implements OnApplicationBootstrap {
   private readonly log = new Logger('CRM');
   private ouvintes: ((e: EventoCrm) => void | Promise<void>)[] = [];
+  /** Regras que podem impedir um card de entrar numa etapa (ex.: habilitação do recrutamento). */
+  private travas: TravaEtapa[] = [];
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
@@ -55,6 +65,10 @@ export class CrmService implements OnApplicationBootstrap {
     }
     if (n) this.log.log(`${n} candidatura(s) sem card ganharam card no recrutamento.`);
     return n;
+  }
+
+  registrarTrava(fn: TravaEtapa) {
+    this.travas.push(fn);
   }
 
   ouvir(fn: (e: EventoCrm) => void | Promise<void>) {
@@ -182,6 +196,7 @@ export class CrmService implements OnApplicationBootstrap {
     if (!e) throw new BadRequestException('Etapa não pertence ao funil do card.');
     const [antes] = await db.select({ nome: crmEtapas.nome }).from(crmEtapas).where(eq(crmEtapas.id, l.etapaId));
     if (e.tipo === 'perdido' && !opcoes.motivo && opcoes.origem !== 'automatico') throw new BadRequestException('Informe o motivo da perda.');
+    for (const t of this.travas) await t(l, e, opcoes, db);
     const status = e.tipo === 'ganho' ? 'ganho' : e.tipo === 'perdido' ? 'perdido' : 'aberto';
     const [r] = await db
       .update(crmLeads)
@@ -273,6 +288,7 @@ export class CrmService implements OnApplicationBootstrap {
       ? await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.id, etapaId), eq(crmEtapas.funilId, funilId)))
       : await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.funilId, funilId), eq(crmEtapas.tipo, 'aberta'))).orderBy(asc(crmEtapas.ordem)).limit(1);
     if (!e) throw new BadRequestException('Etapa não pertence a este funil.');
+    for (const t of this.travas) await t(l, e, opcoes, this.db);
     const [deFunil] = await this.db.select({ nome: crmFunis.nome }).from(crmFunis).where(eq(crmFunis.id, l.funilId));
     const [paraFunil] = await this.db.select({ nome: crmFunis.nome }).from(crmFunis).where(eq(crmFunis.id, funilId));
     const status = e.tipo === 'ganho' ? 'ganho' : e.tipo === 'perdido' ? 'perdido' : 'aberto';

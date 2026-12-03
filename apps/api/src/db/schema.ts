@@ -1210,6 +1210,65 @@ export const crmEventos = pgTable(
   (t) => ({ porLead: index('crm_eventos_lead_idx').on(t.leadId, t.criadoEm) }),
 );
 
+/**
+ * Habilitação da candidata (recrutamento): aprovação comercial, documentos, referências, contrato e aprovação final.
+ * Uma linha por card; o token é o link que a candidata abre para mandar os documentos.
+ */
+export const habilitacoes = pgTable('habilitacoes', {
+  leadId: uuid('lead_id').primaryKey().references(() => crmLeads.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  modeloTrabalho: text('modelo_trabalho'),
+  comercialPor: uuid('comercial_por').references(() => usuarios.id, { onDelete: 'set null' }),
+  comercialEm: timestamp('comercial_em', { withTimezone: true }),
+  finalPor: uuid('final_por').references(() => usuarios.id, { onDelete: 'set null' }),
+  finalEm: timestamp('final_em', { withTimezone: true }),
+  contratoId: uuid('contrato_id'),
+  /** Lembretes de pendência já mandados para a candidata e quando foi o último. */
+  lembretes: integer('lembretes').notNull().default(0),
+  ultimoLembreteEm: timestamp('ultimo_lembrete_em', { withTimezone: true }),
+  criadoEm: criadoEm(),
+  atualizadoEm: atualizadoEm(),
+});
+
+/** Arquivos de cada documento pedido (RG, CPF, comprovante…): enviado → aprovado ou recusado (com motivo). */
+export const habilitacaoDocumentos = pgTable(
+  'habilitacao_documentos',
+  {
+    id: id(),
+    leadId: uuid('lead_id').notNull().references(() => crmLeads.id, { onDelete: 'cascade' }),
+    /** Chave do documento na configuração (rg, cpf, comprovante_residencia…). */
+    item: text('item').notNull(),
+    arquivo: text('arquivo').notNull(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    mime: text('mime').notNull(),
+    tamanho: integer('tamanho').notNull().default(0),
+    /** enviado | aprovado | recusado */
+    status: text('status').notNull().default('enviado'),
+    motivo: text('motivo'),
+    /** candidata (pelo link) | equipe | whatsapp (imagem da conversa) */
+    origem: text('origem').notNull().default('equipe'),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    conferidoPor: uuid('conferido_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    conferidoEm: timestamp('conferido_em', { withTimezone: true }),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porLead: index('habilitacao_documentos_lead_idx').on(t.leadId) }),
+);
+
+/** Contatos de referência da candidata (duas pessoas, por padrão). */
+export const habilitacaoReferencias = pgTable(
+  'habilitacao_referencias',
+  {
+    id: id(),
+    leadId: uuid('lead_id').notNull().references(() => crmLeads.id, { onDelete: 'cascade' }),
+    nome: text('nome').notNull(),
+    telefone: text('telefone').notNull(),
+    relacao: text('relacao'),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porLead: index('habilitacao_referencias_lead_idx').on(t.leadId) }),
+);
+
 export const crmTarefas = pgTable(
   'crm_tarefas',
   {

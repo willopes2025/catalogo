@@ -16,6 +16,7 @@ import { SegredosService } from '../segredos/segredos.service';
 import { candidaturaNotas, candidaturas, crmLeads, pessoas, usuarios } from '../db/schema';
 import { DocumentosService } from '../documentos/documentos.service';
 import { CrmService } from './crm.service';
+import { HabilitacaoService } from './habilitacao.service';
 import { buscaNome } from '../comum/busca-nome';
 
 export const ETAPAS = ['nova', 'contato', 'entrevista', 'documentos', 'aprovada', 'recusada'] as const;
@@ -52,6 +53,7 @@ export class CrmController {
     private readonly crmSvc: CrmService,
     private readonly indicacoesSvc: IndicacoesService,
     private readonly documentosSvc: DocumentosService,
+    private readonly habilitacao: HabilitacaoService,
   ) {}
 
   /** Toda candidatura vira (ou atualiza) um card no funil de recrutamento. */
@@ -194,75 +196,15 @@ export class CrmController {
     return { ok: true };
   }
 
-  /** Aprova: cria a representante com o limite inicial das regras e liga a candidatura a ela. */
+  /**
+   * Aprova a candidata. Com a habilitação ligada é a aprovação comercial (revendedora em análise, segue para
+   * documentação, contrato e aprovação final); desligada, cria a revendedora ativa e o contrato.
+   */
   @Post('crm/candidaturas/:id/aprovar')
   @Permissao('rede', 'criar')
   async aprovar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(z.object({ modeloTrabalho: z.enum(['consignado', 'revenda', 'afiliado']) }), body);
-    return this.db.transaction(async (tx) => {
-      const [c] = await tx.select().from(candidaturas).where(eq(candidaturas.id, id)).for('update');
-      if (!c) throw new NotFoundException('Candidata não encontrada.');
-      // Já aprovada (o card foi arrastado de volta sem querer): só devolve o card para "Aprovada", sem criar outra revendedora.
-      if (c.pessoaId) {
-        const [card] = await tx.select().from(crmLeads).where(eq(crmLeads.candidaturaId, id));
-        const alvo = await this.crmSvc.etapaAuto('recrutamento', 'aprovada', tx);
-        if (c.etapa !== 'aprovada') await tx.update(candidaturas).set({ etapa: 'aprovada', atualizadoEm: new Date() }).where(eq(candidaturas.id, id));
-        if (card && alvo && card.etapaId !== alvo.etapaId) {
-          await this.crmSvc.moverLead(card.id, alvo.etapaId, { usuarioId: u.id, origem: 'manual', motivo: 'Já aprovada: card devolvido para Aprovada' }, tx);
-          await tx.insert(candidaturaNotas).values({ candidaturaId: id, usuarioId: u.id, texto: 'Card devolvido para "Aprovada" (a revendedora já existia).' });
-        }
-        return { pessoaId: c.pessoaId, jaAprovada: true };
-      }
-      if (c.cpf) {
-        const [dup] = await tx.select({ id: pessoas.id, nome: pessoas.nome }).from(pessoas).where(and(eq(pessoas.documento, c.cpf), eq(pessoas.tipo, 'representante')));
-        if (dup) throw new BadRequestException(`Já existe representante com este CPF: ${dup.nome}.`);
-      }
-      const regras = await this.config.regras(tx);
-      const base = gerarSlug(c.nome) || 'representante';
-      const usados = new Set((await tx.select({ s: pessoas.slug }).from(pessoas).where(sql`${pessoas.slug} like ${base + '%'}`)).map((x) => x.s));
-      let slug = base;
-      for (let i = 2; usados.has(slug); i++) slug = `${base}-${i}`;
-      const [p] = await tx
-        .insert(pessoas)
-        .values({
-          tipo: 'representante',
-          tipoDocumento: 'cpf',
-          documento: c.cpf,
-          nome: c.nome,
-          telefone1: c.telefone,
-          email: c.email,
-          cidade: c.cidade,
-          uf: c.uf,
-          instagram: c.instagram,
-          modeloTrabalho: d.modeloTrabalho,
-          limiteCredito: regras.limiteInicial,
-          status: 'ativo',
-          consentimentoLgpd: c.consentimentoLgpd,
-          observacaoInterna: [c.experiencia && `Experiência: ${c.experiencia}`, c.indicadaPor && `Indicada por: ${c.indicadaPor}`, `Candidatura nº ${c.numero}`].filter(Boolean).join('\n'),
-          slug,
-        })
-        .returning();
-      await tx.update(candidaturas).set({ etapa: 'aprovada', pessoaId: p.id, atualizadoEm: new Date() }).where(eq(candidaturas.id, id));
-      // Veio por indicação: passa a esperar o primeiro pedido pago para liberar o prêmio.
-      await this.indicacoesSvc.aoAprovar(id, p.id, tx);
-      await tx.insert(candidaturaNotas).values({ candidaturaId: id, usuarioId: u.id, texto: `Aprovada no modelo ${d.modeloTrabalho}. Representante criada.` });
-      await this.auditoria.registrar({ usuarioId: u.id, acao: 'aprovar', entidade: 'candidatura', entidadeId: id, dados: { pessoaId: p.id } }, tx);
-      // Card do recrutamento vai para "Aprovada" e passa a apontar para a revendedora.
-      const [card] = await tx.select().from(crmLeads).where(eq(crmLeads.candidaturaId, id));
-      const alvo = await this.crmSvc.etapaAuto('recrutamento', 'aprovada', tx);
-      // Líder que recebeu a candidata pela distribuição e aceitou passa a ser a líder dela (comissão de rede).
-      if (card?.consultoraId && ['aceito', 'concluido'].includes(card.distribuicao ?? '')) {
-        await tx.update(pessoas).set({ liderId: card.consultoraId }).where(and(eq(pessoas.id, p.id), sql`${pessoas.liderId} is null`));
-      }
-      if (card && alvo) {
-        await tx.update(crmLeads).set({ pessoaId: p.id, distribuicao: card.distribuicao === 'aceito' ? 'concluido' : card.distribuicao }).where(eq(crmLeads.id, card.id));
-        await tx.execute(sql`update crm_contatos set pessoa_id = ${p.id} where id = ${card.contatoId} and pessoa_id is null`);
-        await this.crmSvc.moverLead(card.id, alvo.etapaId, { usuarioId: u.id, origem: 'automatico' }, tx);
-      }
-      // O contrato já fica gerado no cadastro, pronto para mandar assinar.
-      const contrato = await this.documentosSvc.gerar(tx, { pessoaId: p.id, tipo: 'contrato' }, u.id, false);
-      return { pessoaId: p.id, contratoId: contrato?.id ?? null };
-    });
+    return this.habilitacao.aprovarCandidatura(id, d.modeloTrabalho, u);
   }
 
   /** Números do funil para o topo do quadro. */

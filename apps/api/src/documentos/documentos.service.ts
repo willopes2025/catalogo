@@ -223,6 +223,13 @@ export class DocumentosService {
     return { enviadoPara: mascararEmail(email), ...(r.simulado && process.env.NODE_ENV !== 'production' ? { codigoDev: codigo } : {}) };
   }
 
+  private aoAssinarFns: ((d: { documentoId: string; pessoaId: string; tipo: string }) => Promise<void> | void)[] = [];
+
+  /** Quem quer saber quando um documento é assinado (ex.: a habilitação do recrutamento). */
+  aoAssinar(fn: (d: { documentoId: string; pessoaId: string; tipo: string }) => Promise<void> | void) {
+    this.aoAssinarFns.push(fn);
+  }
+
   async assinar(token: string, dados: { codigo: string; nome: string; cpf?: string; aceite: boolean }, ip: string | null, userAgent: string | null) {
     const { d, nome, cpf, email } = await this.porToken(token);
     if (d.status !== 'pendente') throw new BadRequestException(`Este documento está ${d.status}.`);
@@ -254,6 +261,7 @@ export class DocumentosService {
         .enviar(email, `Documento assinado: ${d.titulo}`, `Olá, ${nome.split(' ')[0]}!\n\nVocê assinou "${d.titulo}" em ${assinadoEm.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.\nCódigo de verificação do documento (SHA-256): ${d.hash}\n\nAritana Semijoias`)
         .catch(() => undefined);
     }
+    for (const fn of this.aoAssinarFns) await Promise.resolve(fn({ documentoId: d.id, pessoaId: d.pessoaId, tipo: d.tipo })).catch(() => undefined);
     return { ok: true, assinadoEm, hash: d.hash, tipo: d.tipo, pessoaId: d.pessoaId };
   }
 

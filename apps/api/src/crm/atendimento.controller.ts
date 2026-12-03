@@ -38,6 +38,7 @@ import { ESPECIALISTAS_SUGERIDOS, duplicarEspecialista } from './especialistas';
 import { linhasCsv, linhasXlsx } from '../assistente/anexos';
 import { normalizarTelefone } from './telefone';
 import { CrmService } from './crm.service';
+import { HabilitacaoService } from './habilitacao.service';
 import { CanaisService } from './canais.service';
 import { HistoricoWhatsappService } from './historico.service';
 import { TarefasMensagemService } from './tarefas-mensagem.service';
@@ -109,6 +110,7 @@ export class AtendimentoController {
     private readonly historico: HistoricoWhatsappService,
     private readonly tarefasMensagem: TarefasMensagemService,
     private readonly ferramentas: FerramentasAgenteService,
+    private readonly habilitacao: HabilitacaoService,
   ) {}
 
   // ───────────── Funis e etapas ─────────────
@@ -210,7 +212,7 @@ export class AtendimentoController {
       const dig = busca.replace(/\D/g, '');
       f.push(sql`(${crmLeads.titulo} ilike ${b} or ${buscaNome([crmContatos.nome, crmLeads.titulo], busca)} or ${crmLeads.camposExtras}::text ilike ${b} or ${crmContatos.camposExtras}::text ilike ${b}${dig.length >= 4 ? sql` or ${crmContatos.telefone} like ${'%' + dig + '%'}` : sql``})`);
     }
-    return this.db
+    const linhas = await this.db
       .select({
         id: crmLeads.id,
         numero: crmLeads.numero,
@@ -242,6 +244,9 @@ export class AtendimentoController {
       .where(f.length ? and(...f) : undefined)
       .orderBy(desc(crmLeads.atualizadoEm))
       .limit(2000);
+    // Recrutamento: quantos documentos e referências ainda faltam (selo no card).
+    const faltam = await this.habilitacao.resumoPorLead(linhas.filter((l) => l.status === 'aberto').map((l) => l.id));
+    return linhas.map((l) => (faltam.has(l.id) ? { ...l, habilitacaoFaltam: faltam.get(l.id)! } : l));
   }
 
   @Post('crm/leads')

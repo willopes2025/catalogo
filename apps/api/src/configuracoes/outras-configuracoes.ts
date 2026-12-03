@@ -70,6 +70,53 @@ export const CONFIGS = {
    * participar). Trocou alguém da equipe: muda aqui e vale para as próximas reuniões e para as já marcadas que forem
    * remarcadas.
    */
+  /**
+   * Habilitação da candidata no recrutamento: quem aprova, documentos pedidos, referências e lembretes.
+   * Mensagens aceitam {{primeiro_nome}} {{nome}} {{pendencias}} {{link}} (e {{motivo}} {{documento}} na recusa).
+   */
+  habilitacao: {
+    padrao: {
+      ativo: true,
+      /** Usuários da aprovação comercial e do jurídico (vazio = quem tem acesso ao CRM e à Rede). */
+      comercial: [] as string[],
+      juridico: [] as string[],
+      documentos: [
+        { chave: 'rg', nome: 'RG (frente e verso)', dica: 'Foto da frente e do verso, com tudo legível.', obrigatorio: true },
+        { chave: 'cpf', nome: 'CPF', dica: 'Foto do cartão do CPF ou de um documento com o número do CPF.', obrigatorio: true },
+        { chave: 'comprovante_residencia', nome: 'Comprovante de residência', dica: 'Conta de luz, água, telefone ou internet dos últimos 90 dias.', obrigatorio: true },
+      ] as { chave: string; nome: string; dica: string; obrigatorio: boolean }[],
+      referencias: 2,
+      lembrete: { ativo: true, intervaloDias: 2, maximo: 5, inicio: '09:00', fim: '18:00', dias: [1, 2, 3, 4, 5, 6] as number[] },
+      mensagemPendencias:
+        'Olá, {{primeiro_nome}}! Para seguir com o seu cadastro de revendedora Aritana, falta:\n{{pendencias}}\n\nEnvie por este link, de forma rápida e segura (dá para tirar a foto na hora):\n{{link}}\n\nQualquer dúvida, é só responder aqui.',
+      mensagemRecusa: 'Olá, {{primeiro_nome}}! O documento "{{documento}}" não pôde ser aceito: {{motivo}}.\n\nEnvie de novo por aqui: {{link}}',
+      avisarAprovacao: true,
+      mensagemAprovada: 'Parabéns, {{primeiro_nome}}! 🎉 Seu cadastro de revendedora Aritana foi aprovado. Nossa equipe já vai preparar o seu primeiro pedido.',
+    },
+    schema: z.object({
+      ativo: z.boolean(),
+      comercial: z.array(z.string().uuid()).max(30),
+      juridico: z.array(z.string().uuid()).max(30),
+      documentos: z
+        .array(z.object({ chave: z.string().trim().regex(/^[a-z0-9_]{2,40}$/, 'Chave: só letras minúsculas, números e _'), nome: z.string().trim().min(2).max(60), dica: z.string().trim().max(200), obrigatorio: z.boolean() }))
+        .min(1, 'Peça ao menos um documento')
+        .max(15)
+        .refine((l) => new Set(l.map((d) => d.chave)).size === l.length, 'Há documentos repetidos'),
+      referencias: z.number().int().min(0).max(5),
+      lembrete: z.object({
+        ativo: z.boolean(),
+        intervaloDias: z.number().int().min(1).max(30),
+        maximo: z.number().int().min(1).max(30),
+        inicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        fim: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        dias: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      }),
+      mensagemPendencias: z.string().trim().min(10).max(2000),
+      mensagemRecusa: z.string().trim().min(10).max(2000),
+      avisarAprovacao: z.boolean(),
+      mensagemAprovada: z.string().trim().min(5).max(2000),
+    }),
+  },
   participantes_reunioes: {
     padrao: { participantes: [] as { nome: string; email: string }[], tipos: ['entrevista'] as string[], incluirResponsavel: false, enviarConvite: true },
     schema: z.object({

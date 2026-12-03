@@ -31,7 +31,7 @@ export class EnvioDocumentoService {
     await this.canais.enviar({ conversaId: cv.id, tipo: 'texto', texto });
   }
 
-  async enviarLink(documentoId: string, d: { whatsapp: boolean; email: boolean }, usuarioId: string) {
+  async enviarLink(documentoId: string, d: { whatsapp: boolean; email: boolean }, usuarioId: string | null) {
     const [x] = await this.db.select({ d: documentos, nome: pessoas.nome, telefone: pessoas.telefone1, email: pessoas.email }).from(documentos).innerJoin(pessoas, eq(pessoas.id, documentos.pessoaId)).where(eq(documentos.id, documentoId));
     if (!x) throw new BadRequestException('Documento não encontrado.');
     if (x.d.status !== 'pendente') throw new BadRequestException(`Este documento está ${x.d.status}.`);

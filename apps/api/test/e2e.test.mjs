@@ -40,6 +40,9 @@ test('login', async () => {
   const d = await ok('POST', '/auth/login', { email: process.env.ADMIN_EMAIL, senha: process.env.ADMIN_SENHA });
   token = d.token;
   assert.equal(d.usuario.grupo, 'Diretoria');
+  // A habilitação (documentos, contrato e aprovação final) tem teste próprio; os demais usam a aprovação direta.
+  const h = await ok('GET', '/configuracoes/chave/habilitacao');
+  await ok('PUT', '/configuracoes/chave/habilitacao', { ...h, ativo: false });
 });
 
 test('regras padrão são as do Jueri; os testes seguintes ligam multa, juros e bloqueio para exercitar os cálculos', async () => {
@@ -993,6 +996,113 @@ test('CRM: formulário público, quadro, recusa e aprovação que vira represent
   assert.equal((await ok('GET', `/crm/candidaturas/${id}`)).pessoaId, r.pessoaId, 'continua ligada à mesma revendedora');
   const res = await ok('GET', '/crm/resumo');
   assert.ok(res.porOrigem.some((o) => o.origem === 'instagram' && o.aprovadas === 1));
+});
+
+test('habilitação da candidata: aprovação comercial, documentos com nome, referências, travas, contrato e aprovação final que libera o pedido', async () => {
+  const cfg0 = await ok('GET', '/configuracoes/chave/habilitacao');
+  await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: true, comercial: [], juridico: [] });
+  try {
+    const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+    const etapa = (ch) => funil.etapas.find((e) => e.chave === ch);
+    // Card que veio só do WhatsApp (sem formulário): a aprovação comercial cria a candidatura.
+    await ok('POST', '/crm/leads', { funilId: funil.id, etapaId: etapa('entrevista').id, nome: 'Candidata Habilitação Teste', telefone: '(27) 99777-4321', email: 'habil@exemplo.com' });
+    for (const ch of ['aprovacao_comercial', 'documentos', 'contrato', 'aprovacao_final', 'aprovada', 'desistencia']) assert.ok(etapa(ch), `etapa ${ch}`);
+    assert.ok(etapa('aprovacao_comercial').ordem < etapa('documentos').ordem && etapa('documentos').ordem < etapa('contrato').ordem && etapa('contrato').ordem < etapa('aprovacao_final').ordem && etapa('aprovacao_final').ordem < etapa('aprovada').ordem, 'ordem das etapas');
+    let card = null;
+    for (let i = 0; i < 30 && !card; i++) {
+      card = (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Habilitação`))[0] ?? null;
+      if (!card) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(card, 'card no recrutamento');
+    const travou = await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('contrato').id });
+    assert.equal(travou.status, 400);
+    assert.match(travou.dados.mensagem, /aprovação comercial/);
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovacao_comercial').id });
+    const ap = await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-comercial`, { modeloTrabalho: 'consignado' });
+    assert.equal(ap.habilitacao, true);
+    assert.equal((await ok('GET', `/pessoas/${ap.pessoaId}`)).status, 'triagem', 'revendedora em análise');
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('documentos').id, 'foi para Documentação');
+    let h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.deepEqual(h.itens.map((i) => [i.chave, i.status]), [['rg', 'pendente'], ['cpf', 'pendente'], ['comprovante_residencia', 'pendente']]);
+    assert.equal(h.referenciasMin, 2);
+    assert.ok(h.comercial?.por);
+    assert.ok(h.podeJuridico && h.podeComercial);
+    assert.equal(h.pendencias.length, 4, '3 documentos + referências');
+    // Sem aprovação final, não sai pedido.
+    const maleta = await chamar('POST', '/maletas', { representanteId: ap.pessoaId, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 1 }] });
+    assert.equal(maleta.status, 400);
+    assert.match(maleta.dados.mensagem, /ativa/);
+    const travou2 = await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('contrato').id });
+    assert.equal(travou2.status, 400);
+    assert.match(travou2.dados.mensagem, /documentação não está completa.*RG/);
+    const lista = await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Habilitação`);
+    assert.equal(lista[0].habilitacaoFaltam, 5, 'selo no quadro: 3 documentos e 2 referências');
+    // A candidata manda pelo link.
+    const tok = h.link.split('/').pop();
+    const pub = await ok('GET', `/publico/habilitacao/${tok}`);
+    assert.equal(pub.aberto, true);
+    assert.equal(pub.nome, 'Candidata');
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    assert.equal((await chamar('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'rg', mime: 'text/plain', base64: 'b2k=' })).status, 400, 'só foto ou PDF');
+    await ok('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'rg', mime: 'image/png', base64: png, nome: 'IMG_123.png' });
+    await ok('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'cpf', mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 teste').toString('base64') });
+    assert.equal((await chamar('PUT', `/publico/habilitacao/${tok}/referencias`, { referencias: [{ nome: 'Mãe Dela', telefone: '27997774321' }, { nome: 'Amiga', telefone: '27911110000' }] })).status, 400, 'referência não pode ser ela mesma');
+    await ok('PUT', `/publico/habilitacao/${tok}/referencias`, { referencias: [{ nome: 'Maria Mãe', telefone: '(27) 98888-0001', relacao: 'Mãe' }, { nome: 'Joana Amiga', telefone: '(27) 98888-0002', relacao: 'Amiga' }] });
+    // A equipe anexa o comprovante.
+    await ok('POST', `/crm/leads/${card.id}/habilitacao/documentos`, { item: 'comprovante_residencia', mime: 'image/png', base64: png });
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    const arq = (ch) => h.itens.find((i) => i.chave === ch).arquivos[0];
+    assert.equal(arq('rg').nome, 'RG (frente e verso) - Candidata Habilitação Teste.png', 'arquivo com o nome do documento e da candidata');
+    assert.equal(arq('cpf').nome, 'CPF - Candidata Habilitação Teste.pdf');
+    assert.deepEqual([arq('rg').origem, arq('comprovante_residencia').origem], ['candidata', 'equipe']);
+    assert.equal(h.aConferir, 3);
+    assert.equal(h.referencias.length, 2);
+    const baixado = await fetch(`${API}/crm/habilitacao/documentos/${arq('rg').id}/arquivo`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(baixado.status, 200);
+    assert.equal(baixado.headers.get('content-type'), 'image/png');
+    // Jurídico recusa o CPF (precisa de motivo) e a candidata vê.
+    assert.equal((await chamar('PATCH', `/crm/habilitacao/documentos/${arq('cpf').id}`, { aprovado: false })).status, 400);
+    await ok('PATCH', `/crm/habilitacao/documentos/${arq('cpf').id}`, { aprovado: false, motivo: 'foto ilegível' });
+    const pub2 = await ok('GET', `/publico/habilitacao/${tok}`);
+    assert.deepEqual(pub2.itens.find((i) => i.chave === 'cpf').motivo, 'foto ilegível');
+    await ok('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'cpf', mime: 'image/png', base64: png });
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.equal(h.itens.find((i) => i.chave === 'cpf').arquivos[1].nome, 'CPF (2) - Candidata Habilitação Teste.png');
+    for (const i of h.itens) for (const a of i.arquivos.filter((x) => x.status === 'enviado')) await ok('PATCH', `/crm/habilitacao/documentos/${a.id}`, { aprovado: true });
+    // Documentação completa: o card vai sozinho para o contrato, que é gerado uma vez só.
+    await new Promise((r) => setTimeout(r, 400));
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.equal(h.completo, true);
+    assert.equal(h.etapa, 'contrato');
+    assert.equal(h.contrato?.status, 'pendente');
+    const pg = createRequire(import.meta.url)('pg');
+    const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+    await banco.connect();
+    const { rows } = await banco.query(`select count(*)::int as n from documentos where pessoa_id = $1 and tipo = 'contrato'`, [ap.pessoaId]);
+    await banco.end();
+    assert.equal(rows[0].n, 1, 'um contrato só');
+    const cedo = await chamar('POST', `/crm/leads/${card.id}/habilitacao/aprovar-final`, {});
+    assert.equal(cedo.status, 400);
+    assert.match(cedo.dados.mensagem, /não foi assinado/);
+    // Assina pelo link: vai para a aprovação final.
+    const tc = h.contrato.link.split('/').pop();
+    const cod = await ok('POST', `/publico/documentos/${tc}/codigo`, { via: 'email' });
+    await ok('POST', `/publico/documentos/${tc}/assinar`, { codigo: cod.codigoDev, nome: 'Candidata Habilitação Teste', aceite: true });
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovacao_final').id, 'contrato assinado → aprovação final');
+    const pulo = await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovada').id });
+    assert.equal(pulo.status, 400, 'não pula a aprovação final arrastando');
+    const fim = await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-final`, {});
+    assert.equal(fim.pessoaId, ap.pessoaId);
+    assert.equal((await ok('GET', `/pessoas/${ap.pessoaId}`)).status, 'ativo', 'liberada para o pedido');
+    const depois = await ok('GET', `/crm/leads/${card.id}`);
+    assert.equal(depois.etapaId, etapa('aprovada').id);
+    assert.equal(depois.status, 'ganho');
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.ok(h.final?.por);
+    await ok('POST', '/crm/habilitacao/lembretes', {});
+  } finally {
+    await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: false });
+  }
 });
 
 test('gamificação: score, pontos automáticos sem duplicar, prêmio, resgate e cancelamento', async () => {
