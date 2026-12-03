@@ -64,6 +64,10 @@ import { Cobranca } from './paginas/cobranca/Cobranca';
 import { Devedor } from './paginas/cobranca/Devedor';
 import { Assistente } from './paginas/Assistente';
 import { Vinheta } from './componentes/Vinheta';
+import { LojaOnline } from './paginas/LojaOnline';
+import { CatalogoGestao } from './paginas/CatalogoGestao';
+
+const LojaApp = React.lazy(() => import('./paginas/loja/LojaApp').then((m) => ({ default: m.LojaApp })));
 
 const cliente = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } });
 
@@ -80,13 +84,15 @@ function PaginaInicial() {
   return <Navigate to={pode('cobranca', 'ver') ? '/cobranca' : '/meu-ponto'} replace />;
 }
 
-ReactDOM.createRoot(document.getElementById('raiz')!).render(
+function Painel() {
+  return (
   <React.StrictMode>
     <QueryClientProvider client={cliente}>
       <BrowserRouter>
-        <Vinheta />
+        {!window.location.pathname.startsWith('/loja') && <Vinheta />}
         <Routes>
           <Route path="/entrar" element={<Entrar />} />
+          <Route path="/loja/*" element={<React.Suspense fallback={null}><LojaApp base="/loja" /></React.Suspense>} />
           <Route path="/pedido/:token" element={<LinkPedido />} />
           <Route path="/assinar/:token" element={<Assinar />} />
           <Route path="/documentos-cadastro/:token" element={<DocumentosCadastro />} />
@@ -143,6 +149,8 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
             <Route path="lojas" element={<Lojas />} />
             <Route path="lojas/eventos" element={<Eventos />} />
             <Route path="vendas" element={<Vendas />} />
+            <Route path="loja-online" element={<LojaOnline />} />
+            <Route path="catalogo-gestao" element={<CatalogoGestao />} />
             <Route path="vendas/nova" element={<NovaVenda />} />
             <Route path="vendas/:id" element={<DetalheVenda />} />
             <Route path="fiscal" element={<Fiscal />} />
@@ -164,5 +172,38 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>
-  </React.StrictMode>,
-);
+  </React.StrictMode>
+  );
+}
+
+/** Site da loja: no domínio configurado em Vendas › Loja online, o mesmo sistema abre como a loja da Aritana. */
+function Loja() {
+  return (
+    <React.StrictMode>
+      <QueryClientProvider client={cliente}>
+        <BrowserRouter>
+          <React.Suspense fallback={null}>
+            <Routes>
+              <Route path="/*" element={<LojaApp />} />
+            </Routes>
+          </React.Suspense>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </React.StrictMode>
+  );
+}
+
+async function ehDominioDaLoja() {
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('wideic.com')) return false;
+  try {
+    const r = await fetch('/api/publico/loja/dominio');
+    const j = (await r.json()) as { dominio: string | null };
+    const d = (j.dominio ?? '').replace(/^www\./, '');
+    return !!d && (host === d || host === `www.${d}`);
+  } catch {
+    return false;
+  }
+}
+
+void ehDominioDaLoja().then((loja) => ReactDOM.createRoot(document.getElementById('raiz')!).render(loja ? <Loja /> : <Painel />));

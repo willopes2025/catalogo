@@ -1,9 +1,9 @@
 import { filtroBuscaProduto } from './busca';
-import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { and, asc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Usuario, type UsuarioLogado } from '../comum/auth';
+import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { centavos, opcional, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { proximoCodigoInterno } from '../comum/codigos';
@@ -29,7 +29,7 @@ const produtoSchema = z.object({
   localizacao: opcional(60),
   ncm: opcional(10),
   cfop: opcional(5),
-  exibeCatalogo: z.boolean().default(true),
+  exibeCatalogo: z.boolean().default(false),
   ativo: z.boolean().default(true),
   ean: opcional(20),
   descricaoCompleta: opcional(2000),
@@ -143,7 +143,9 @@ export class ProdutosController {
   async criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(produtoSchema, body);
     if (!d.codigoBarras) d.codigoBarras = await proximoCodigoInterno(this.db);
-    const [p] = await this.db.insert(produtos).values({ ...d, codigoBarras: d.codigoBarras }).returning();
+    // Peça nova entra fora do catálogo; só a gestão libera (como no Jueri).
+    const libera = d.exibeCatalogo && temPermissao(u.permissoes, 'configuracoes', 'editar');
+    const [p] = await this.db.insert(produtos).values({ ...d, exibeCatalogo: libera, ...(libera ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {}), codigoBarras: d.codigoBarras }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'produto', entidadeId: p.id });
     return p;
   }
@@ -154,7 +156,9 @@ export class ProdutosController {
     const [atual] = await this.db.select().from(produtos).where(eq(produtos.id, id));
     if (!atual) throw new NotFoundException('Produto não encontrado.');
     const d = validar(produtoSchema, { ...atual, ...(body as object) });
-    const [p] = await this.db.update(produtos).set({ ...d, codigoBarras: d.codigoBarras ?? atual.codigoBarras, atualizadoEm: new Date() }).where(eq(produtos.id, id)).returning();
+    if (d.exibeCatalogo !== atual.exibeCatalogo && !temPermissao(u.permissoes, 'configuracoes', 'editar')) throw new ForbiddenException('Só a gestão libera ou tira peças do catálogo.');
+    const catalogo = d.exibeCatalogo !== atual.exibeCatalogo ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {};
+    const [p] = await this.db.update(produtos).set({ ...d, ...catalogo, codigoBarras: d.codigoBarras ?? atual.codigoBarras, atualizadoEm: new Date() }).where(eq(produtos.id, id)).returning();
     // O que mudou (antes → depois), para o histórico do estoque mostrar quem alterou o quê.
     const mudou: Record<string, [unknown, unknown]> = {};
     for (const k of Object.keys(d) as (keyof typeof p)[]) {

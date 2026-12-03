@@ -12,6 +12,26 @@ import { VendasService, type Forma } from '../vendas/vendas.service';
 import { PushService } from '../portal/push.service';
 
 export type PedidoLink = typeof pedidosLink.$inferSelect;
+
+/** Peças seguradas pelos pedidos da loja online em aberto (novo dentro da reserva, ou confirmado). */
+export async function reservasDaLoja(db: Db) {
+  const r = await db.execute<{ produto_id: string; qtd: number }>(sql`
+    select (i->>'produtoId')::uuid as produto_id, sum((i->>'quantidade')::int)::int as qtd
+    from loja_pedidos p, jsonb_array_elements(p.itens) i
+    where p.status = 'confirmado' or (p.status = 'novo' and p.reserva_ate > now())
+    group by 1`);
+  return new Map(r.rows.map((x) => [x.produto_id, x.qtd]));
+}
+
+/** Reservas dos pedidos pelo link que tiram do estoque da matriz (para a loja online descontar). */
+export async function reservasLinkMatriz(db: Db) {
+  const r = await db.execute<{ produto_id: string; qtd: number }>(sql`
+    select (i->>'produtoId')::uuid as produto_id, sum((i->>'quantidade')::int)::int as qtd
+    from pedidos_link p, jsonb_array_elements(p.itens) i
+    where (p.status = 'confirmado' or (p.status = 'novo' and p.criado_em > now() - interval '3 days')) and p.origem = 'matriz'
+    group by 1`);
+  return new Map(r.rows.map((x) => [x.produto_id, x.qtd]));
+}
 type Origem = 'maleta' | 'matriz';
 
 export interface PecaVitrine {
@@ -109,7 +129,10 @@ export class PedidosLinkService implements OnModuleInit {
       from pedidos_link p, jsonb_array_elements(p.itens) i
       where (p.status = 'confirmado' or (p.status = 'novo' and p.criado_em > now() - interval '3 days')) and p.origem = ${origem} ${origem === 'maleta' ? sql`and p.pessoa_id = ${pessoaId}` : sql``}
       group by 1`);
-    return new Map(r.rows.map((x) => [x.produto_id, x.qtd]));
+    const m = new Map(r.rows.map((x) => [x.produto_id, x.qtd]));
+    // O estoque da matriz também é segurado pelos pedidos da loja online.
+    if (origem === 'matriz') for (const [k, v] of await reservasDaLoja(this.db)) m.set(k, (m.get(k) ?? 0) + v);
+    return m;
   }
 
   /** De onde vêm as peças da matriz desta consultora (liberadas no catálogo e, no modo manual, só as escolhidas). */

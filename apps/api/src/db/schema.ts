@@ -255,6 +255,9 @@ export const produtos = pgTable(
     cfop: text('cfop'),
     fotos: jsonb('fotos').$type<string[]>().notNull().default([]),
     exibeCatalogo: boolean('exibe_catalogo').notNull().default(true),
+    /** Quem liberou (ou tirou) a peça do catálogo e quando. */
+    catalogoAlteradoEm: timestamp('catalogo_alterado_em', { withTimezone: true }),
+    catalogoAlteradoPor: uuid('catalogo_alterado_por'),
     ativo: boolean('ativo').notNull().default(true),
     /** EAN/GTIN de fábrica, quando diferente do código de barras usado na etiqueta. */
     ean: text('ean'),
@@ -2048,6 +2051,47 @@ export const pedidosLink = pgTable(
   },
   (t) => ({ porPessoa: index('pedidos_link_pessoa_idx').on(t.pessoaId, t.status), porData: index('pedidos_link_data_idx').on(t.criadoEm) }),
 );
+
+/**
+ * Pedidos da loja online da Aritana (o site da empresa). A cliente monta o carrinho e envia pelo WhatsApp;
+ * as peças ficam reservadas por algumas horas no estoque da matriz até a equipe confirmar e faturar.
+ */
+export const lojaPedidos = pgTable(
+  'loja_pedidos',
+  {
+    id: id(),
+    numero: serial('numero').notNull(),
+    token: text('token').notNull().unique(),
+    clienteNome: text('cliente_nome').notNull(),
+    clienteTelefone: text('cliente_telefone').notNull(),
+    clienteEmail: text('cliente_email'),
+    clienteCidade: text('cliente_cidade'),
+    entrega: text('entrega').notNull().default('combinar'), // retirar | entregar | combinar
+    endereco: text('endereco'),
+    observacao: text('observacao'),
+    itens: jsonb('itens').$type<{ produtoId: string; referencia: string; descricao: string; preco: number; quantidade: number }[]>().notNull(),
+    total: integer('total').notNull(),
+    /** novo | confirmado | faturado | cancelado */
+    status: text('status').notNull().default('novo'),
+    reservaAte: timestamp('reserva_ate', { withTimezone: true }).notNull(),
+    vendaId: uuid('venda_id').references(() => vendas.id, { onDelete: 'set null' }),
+    leadId: uuid('lead_id').references(() => crmLeads.id, { onDelete: 'set null' }),
+    motivoCancelamento: text('motivo_cancelamento'),
+    origemUtm: jsonb('origem_utm').$type<Record<string, string>>().notNull().default({}),
+    confirmadoEm: timestamp('confirmado_em', { withTimezone: true }),
+    faturadoEm: timestamp('faturado_em', { withTimezone: true }),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => ({ porStatus: index('loja_pedidos_status_idx').on(t.status, t.criadoEm) }),
+);
+
+/** Quantas vezes cada peça foi aberta no site (para "Mais vistos"). */
+export const lojaVistas = pgTable('loja_vistas', {
+  produtoId: uuid('produto_id').primaryKey().references(() => produtos.id, { onDelete: 'cascade' }),
+  visitas: integer('visitas').notNull().default(0),
+  atualizadoEm: atualizadoEm(),
+});
 
 /** Celulares da representante com o app instalado (token de notificação do Firebase/Android ou da Apple/iOS). */
 export const portalDispositivos = pgTable(

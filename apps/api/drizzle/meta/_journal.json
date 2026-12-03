@@ -470,6 +470,13 @@
       "when": 1796324247838,
       "tag": "0066_habilitacao",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796329373613,
+      "tag": "0067_loja_online",
+      "breakpoints": true
     }
   ]
 }

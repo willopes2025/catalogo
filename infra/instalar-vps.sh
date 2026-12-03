@@ -129,6 +129,8 @@ if [ "$PRIMEIRA_VEZ" = 1 ]; then
   chmod 600 /root/aritana-acesso-inicial.txt
 fi
 
+configurar_caddy() {
+DOMINIO="$1"
 passo "Configurando o Caddy para https://$DOMINIO"
 BLOCO="$DOMINIO {
 	encode gzip
@@ -153,7 +155,7 @@ if systemctl is-active --quiet caddy 2>/dev/null; then
       echo "Bloco acrescentado e Caddy recarregado (os outros sites continuam como estavam)."
     else
       cp "$(ls -t "$CADDYFILE".antes-aritana-* | head -1)" "$CADDYFILE"
-      erro "A configuração do Caddy não validou; voltei o Caddyfile anterior. Nada foi alterado."
+      echo "ERRO: A configuração do Caddy não validou; voltei o Caddyfile anterior. Nada foi alterado."
     fi
   fi
 elif [ -n "$CADDY_CONTAINER" ]; then
@@ -161,7 +163,7 @@ elif [ -n "$CADDY_CONTAINER" ]; then
   REDE="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$CADDY_CONTAINER" | awk '{print $1}')"
   HOSTMODE="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$CADDY_CONTAINER")"
   CADDYFILE="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' "$CADDY_CONTAINER")"
-  [ -n "$CADDYFILE" ] || erro "Não achei o Caddyfile do container $CADDY_CONTAINER. Acrescente o bloco abaixo à mão:\n$BLOCO"
+  [ -n "$CADDYFILE" ] || echo "ERRO: Não achei o Caddyfile do container $CADDY_CONTAINER. Acrescente o bloco abaixo à mão:\n$BLOCO"
   if [ "$HOSTMODE" != "host" ]; then
     docker network connect "$REDE" aritana-api 2>/dev/null || true
     docker network connect "$REDE" aritana-painel 2>/dev/null || true
@@ -177,12 +179,22 @@ elif [ -n "$CADDY_CONTAINER" ]; then
       echo "Bloco acrescentado ao Caddy do container $CADDY_CONTAINER e recarregado."
     else
       cp "$(ls -t "$CADDYFILE".antes-aritana-* | head -1)" "$CADDYFILE"
-      erro "A configuração do Caddy não validou; voltei o Caddyfile anterior. Nada foi alterado."
+      echo "ERRO: A configuração do Caddy não validou; voltei o Caddyfile anterior. Nada foi alterado."
     fi
   fi
 else
   echo "Não encontrei Caddy rodando. Acrescente este bloco ao seu servidor web:"
   echo "$BLOCO"
+fi
+
+}
+
+configurar_caddy "$DOMINIO"
+# Loja online (site da empresa): mesmo sistema, outro endereço. Defina DOMINIO_LOJA no .env e rode de novo.
+DOMINIO_LOJA="${DOMINIO_LOJA:-$(grep -E '^DOMINIO_LOJA=' .env 2>/dev/null | cut -d= -f2-)}"
+if [ -n "$DOMINIO_LOJA" ]; then
+  ( configurar_caddy "$DOMINIO_LOJA" )
+  DOMINIO="$(grep -E '^DOMINIO=' .env | cut -d= -f2-)"
 fi
 
 passo "Cópia de segurança diária do banco"

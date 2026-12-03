@@ -1113,6 +1113,58 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
   }
 });
 
+test('catálogo e loja online: peça nova fora do catálogo, gestão libera em lote, site mostra só liberadas com estoque, pedido reserva e fatura', async () => {
+  const nova = await ok('POST', '/produtos', { descricao: 'Brinco Loja Online E2E', referencia: 'LOJA1', preco: 8990, custo: 2000 });
+  assert.equal(nova.exibeCatalogo, false, 'peça nova entra fora do catálogo');
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: nova.codigoBarras, quantidade: 3 }] });
+  const fora = await ok('GET', `/catalogo-gestao/pecas?situacao=fora&busca=Loja%20Online`);
+  assert.equal(fora.itens[0]?.id, nova.id);
+  assert.equal(fora.itens[0].saldo, 3);
+  let lista = await ok('GET', '/publico/loja/produtos?busca=Loja%20Online');
+  assert.equal(lista.itens.length, 0, 'fora do catálogo não aparece no site');
+  assert.equal((await ok('POST', '/catalogo-gestao/liberar', { ids: [nova.id], liberar: true })).alteradas, 1);
+  const lib = await ok('GET', `/catalogo-gestao/pecas?situacao=liberadas&busca=Loja%20Online`);
+  assert.equal(lib.itens[0].alteradoPor, 'Administrador');
+  lista = await ok('GET', '/publico/loja/produtos?busca=Loja%20Online');
+  assert.equal(lista.itens.length, 1);
+  assert.equal(lista.itens[0].disponivel, 3);
+  assert.equal(lista.itens[0].novo, true);
+  assert.match(lista.itens[0].slug, new RegExp(`^brinco-loja-online-e2e--${nova.id}$`));
+  const inicio = await ok('GET', '/publico/loja');
+  assert.ok(Array.isArray(inicio.categorias));
+  const dest = await ok('GET', '/publico/loja/destaques');
+  assert.ok(dest.novidades.some((p) => p.id === nova.id));
+  const det = await ok('GET', `/publico/loja/produtos/${nova.id}`);
+  assert.equal(det.preco, 8990);
+  // Carrinho e pedido: não deixa passar do estoque; o pedido segura as peças.
+  const conf = await ok('POST', '/publico/loja/carrinho', { itens: [{ produtoId: nova.id, quantidade: 5 }] });
+  assert.deepEqual([conf[0].pedida, conf[0].disponivel, conf[0].quantidade], [5, 3, 3]);
+  const demais = await chamar('POST', '/publico/loja/pedido', { itens: [{ produtoId: nova.id, quantidade: 4 }], nome: 'Cliente Site Teste', telefone: '27991112233', consentimento: true });
+  assert.equal(demais.status, 400);
+  const ped = await ok('POST', '/publico/loja/pedido', { itens: [{ produtoId: nova.id, quantidade: 2 }], nome: 'Cliente Site Teste', telefone: '(27) 99111-2233', cidade: 'Vitória', entrega: 'combinar', consentimento: true, origem: { utm_source: 'instagram' } });
+  assert.ok(ped.numero > 0 && ped.token);
+  assert.equal(ped.total, 17980);
+  assert.match(ped.whatsapp, /^https:\/\/wa\.me\/55/);
+  assert.equal((await ok('GET', `/publico/loja/produtos/${nova.id}`)).disponivel, 1, 'reservado pelo pedido');
+  assert.equal((await ok('GET', `/publico/loja/pedido/${ped.token}`)).status, 'novo');
+  const abertos = await ok('GET', '/loja/pedidos?status=abertos');
+  const meu = abertos.find((p) => p.numero === ped.numero);
+  assert.ok(meu);
+  await ok('POST', `/loja/pedidos/${meu.id}/confirmar`, {});
+  const fat = await ok('POST', `/loja/pedidos/${meu.id}/faturar`, { pagamentos: [{ forma: 'pix', valor: 17980 }] });
+  assert.ok(fat.venda.numero);
+  assert.equal((await chamar('POST', `/loja/pedidos/${meu.id}/faturar`, { pagamentos: [{ forma: 'pix', valor: 17980 }] })).status, 400, 'não fatura duas vezes');
+  assert.equal((await ok('GET', `/publico/loja/produtos/${nova.id}`)).disponivel, 1, 'saiu do estoque');
+  // Outro pedido cancelado libera a peça; tirar do catálogo some do site.
+  const ped2 = await ok('POST', '/publico/loja/pedido', { itens: [{ produtoId: nova.id, quantidade: 1 }], nome: 'Cliente Site Dois', telefone: '27991112244', consentimento: true });
+  assert.equal((await ok('GET', `/publico/loja/produtos/${nova.id}`)).disponivel, 0);
+  const p2 = (await ok('GET', '/loja/pedidos?status=abertos')).find((p) => p.numero === ped2.numero);
+  await ok('POST', `/loja/pedidos/${p2.id}/cancelar`, { motivo: 'desistiu' });
+  assert.equal((await ok('GET', `/publico/loja/produtos/${nova.id}`)).disponivel, 1);
+  await ok('POST', '/catalogo-gestao/liberar', { filtro: { busca: 'Loja Online E2E' }, liberar: false });
+  assert.equal((await chamar('GET', `/publico/loja/produtos/${nova.id}`)).status, 404);
+});
+
 test('gamificação: score, pontos automáticos sem duplicar, prêmio, resgate e cancelamento', async () => {
   const sc = await ok('GET', `/rede/${ctx.rep.id}/score`);
   assert.ok(['A', 'B', 'C', 'D', 'nova'].includes(sc.faixa));
@@ -4209,7 +4261,7 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
   // 4) Número sem cadastro: estoque e candidatura funcionam; pagamento não é oferecido.
   const tel2 = '5527988776602';
   const chegar2 = chegarDe(tel2);
-  const prod = await ok('POST', '/produtos', { referencia: 'FER-ARG', descricao: 'Argola ferramenta dourada', preco: 8990, cor: 'Dourado' });
+  const prod = await ok('POST', '/produtos', { referencia: 'FER-ARG', descricao: 'Argola ferramenta dourada', preco: 8990, cor: 'Dourado', exibeCatalogo: true });
   await chegar2('Vocês tem argola ferramenta em estoque?');
   await espera();
   m = await msgs(tel2);

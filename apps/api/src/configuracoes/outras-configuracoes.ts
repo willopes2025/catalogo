@@ -212,6 +212,34 @@ export const CONFIGS = {
     padrao: { prazoDias: 90 },
     schema: z.object({ prazoDias: z.number().int().min(0).max(3650) }),
   },
+  /** Loja online da Aritana (site da empresa): contato, reserva das peças e textos. */
+  loja: {
+    padrao: {
+      ativo: true,
+      /** Endereço do site (ex.: www.aritanasemijoias.com.br); o painel mostra a loja na raiz deste endereço. */
+      dominio: '',
+      whatsapp: '27996944606',
+      telefone: '27996944606',
+      /** Horas que as peças do carrinho enviado ficam seguradas no estoque. */
+      reservaHoras: 24,
+      /** Peça cadastrada há até X dias ganha o selo "Novo". */
+      diasNovo: 30,
+      textoCarrinho: 'Depois que a compra for finalizada, entraremos em contato com você via WhatsApp para combinarmos a retirada e/ou o pagamento dos produtos. O envio deles fica reservado por até 24h.',
+      perguntasFrequentes: '',
+      mensagemPedido: 'Olá, {{primeiro_nome}}! Recebemos o seu pedido nº {{numero}} no site da Aritana ({{total}}). As peças ficam reservadas por {{horas}} horas. Já já falamos com você para combinar o pagamento e a entrega. 💛',
+    },
+    schema: z.object({
+      ativo: z.boolean(),
+      dominio: z.string().trim().toLowerCase().max(120).regex(/^$|^[a-z0-9.-]+\.[a-z]{2,}$/, 'Domínio inválido (ex.: www.aritanasemijoias.com.br)'),
+      whatsapp: z.string().trim().max(20),
+      telefone: z.string().trim().max(20),
+      reservaHoras: z.number().int().min(1).max(168),
+      diasNovo: z.number().int().min(0).max(365),
+      textoCarrinho: z.string().trim().max(600),
+      perguntasFrequentes: z.string().trim().max(8000),
+      mensagemPedido: z.string().trim().max(1000),
+    }),
+  },
   regras_link: {
     padrao: { ativo: true, localId: '', comissaoPb: 1000, catalogoMatrizSemMaleta: true, catalogoMatrizComMaleta: true, aceitaEntrega: true, mensagemFinal: '' },
     schema: z.object({

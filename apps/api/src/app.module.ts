@@ -89,6 +89,8 @@ import { EventosController } from './estoque/eventos.controller';
 import { FilaEnvioService } from './crm/fila-envio.service';
 import { CrmService } from './crm/crm.service';
 import { HabilitacaoService } from './crm/habilitacao.service';
+import { LojaService } from './loja/loja.service';
+import { LojaController, LojaPublicaController } from './loja/loja.controller';
 import { HabilitacaoController, HabilitacaoPublicaController } from './crm/habilitacao.controller';
 import { CanaisService } from './crm/canais.service';
 import { HistoricoWhatsappService } from './crm/historico.service';
@@ -181,12 +183,15 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     AssistenteController,
     HabilitacaoController,
     HabilitacaoPublicaController,
+    LojaController,
+    LojaPublicaController,
   ],
   providers: [
     SegredosService,
     JueriService,
     CrmService,
     HabilitacaoService,
+    LojaService,
     MetaService,
     CanaisService,
     HistoricoWhatsappService,
