@@ -136,6 +136,13 @@ export class AgendaController {
     return c;
   }
 
+  /** Abre a conversa do CRM com quem vai participar (para o botão "Conversa" no card da agenda). */
+  @Post(':id/conversa')
+  @Permissao('crm', 'ver')
+  conversa(@Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.conversaDoCompromisso(id);
+  }
+
   @Post(':id/situacao')
   @Permissao('agenda', 'editar')
   async situacao(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

@@ -2592,6 +2592,11 @@ test('agenda: marca, avisa conflito, gera Meet pelo Google, lembra no WhatsApp e
       assert.equal((await chamar('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [{ nome: 'Emily', email: 'nao-e-email' }], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true })).status, 400);
       await ok('PUT', '/configuracoes/chave/participantes_reunioes', { participantes: [{ nome: 'Emily', email: 'Emily.Aritana@Gmail.com' }, { nome: 'Gestora', email: 'gestora@exemplo.com' }], tipos: ['entrevista'], incluirResponsavel: false, enviarConvite: true });
       const ent = await ok('POST', '/agenda', { tipo: 'entrevista', inicio: daqui(80 * 60), duracaoMin: 30, online: true, convidadoNome: 'Candidata Convite', convidadoTelefone: '27991237777', avisar: false, forcar: true });
+      // Do card da agenda direto para a conversa: abre (ou cria) a conversa com quem vai participar, e reaproveita depois.
+      const cv1 = await ok('POST', `/agenda/${ent.id}/conversa`, {});
+      assert.ok(cv1.conversaId);
+      const cv2 = await ok('POST', `/agenda/${ent.id}/conversa`, {});
+      assert.equal(cv2.conversaId, cv1.conversaId, 'mesma conversa');
       let gv = (await (await fetch('http://localhost:3199/google/__eventos')).json()).find((e) => e.id === ent.googleEventoId);
       assert.deepEqual(gv.attendees.map((a) => a.email).sort(), ['emily.aritana@gmail.com', 'gestora@exemplo.com']);
       assert.equal(gv.sendUpdates, 'all', 'manda o convite do Google');

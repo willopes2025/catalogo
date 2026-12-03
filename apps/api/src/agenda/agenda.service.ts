@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { urlPublica } from '../comum/url';
-import { agendaCompromissos, crmCanais, crmContatos, crmLeads, maletas, pessoas, usuarios } from '../db/schema';
+import { agendaCompromissos, crmCanais, crmContatos, crmConversas, crmLeads, maletas, pessoas, usuarios } from '../db/schema';
 import { CanaisService } from '../crm/canais.service';
 import { CrmService } from '../crm/crm.service';
 import { GoogleService } from './google.service';
@@ -244,6 +244,34 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     const cs = await this.db.select({ id: crmCanais.id, tipo: crmCanais.tipo }).from(crmCanais).where(and(eq(crmCanais.ativo, true), isNull(crmCanais.excluidoEm))).orderBy(asc(crmCanais.criadoEm));
     if (escolhido && cs.some((c) => c.id === escolhido)) return escolhido;
     return (cs.find((c) => c.tipo !== 'oficial' && c.tipo !== 'instagram') ?? cs.find((c) => c.tipo !== 'instagram'))?.id ?? null;
+  }
+
+  /**
+   * Conversa do CRM com quem vai participar (lead, revendedora ou convidado): a mais recente que já existe com esse
+   * contato, em qualquer número; se não houver, abre uma no número dos avisos da Agenda.
+   */
+  async conversaDoCompromisso(id: string) {
+    const c = await this.obter(id);
+    let contatoId: string | null = null;
+    if (c.leadId) {
+      const [l] = await this.db.select({ contatoId: crmLeads.contatoId }).from(crmLeads).where(eq(crmLeads.id, c.leadId));
+      contatoId = l?.contatoId ?? null;
+    }
+    if (!contatoId && c.pessoaId) {
+      const [ct] = await this.db.select({ id: crmContatos.id }).from(crmContatos).where(eq(crmContatos.pessoaId, c.pessoaId)).limit(1);
+      contatoId = ct?.id ?? null;
+    }
+    if (contatoId) {
+      const [cv] = await this.db.select({ id: crmConversas.id }).from(crmConversas).where(eq(crmConversas.contatoId, contatoId)).orderBy(sql`${crmConversas.ultimaMensagemEm} desc nulls last`).limit(1);
+      if (cv) return { conversaId: cv.id };
+    }
+    const quem = await this.convidado(c);
+    if (!quem?.telefone) throw new BadRequestException('Este compromisso não tem telefone de quem vai participar.');
+    const canalId = await this.canalPadrao((await this.config.ler('mensagens_agenda')).canalId);
+    if (!canalId) throw new BadRequestException('Nenhum número de WhatsApp ativo no CRM.');
+    const contato = await this.crm.garantirContato({ telefone: quem.telefone, nome: quem.nome, pessoaId: quem.pessoaId });
+    const cv = await this.canais.garantirConversa(contato.id, canalId, 'resolvida');
+    return { conversaId: cv.id };
   }
 
   private async avisar(c: Compromisso, motivo: 'marcado' | 'remarcado' | 'cancelado' | 'lembrete_dia' | 'lembrete_hora') {

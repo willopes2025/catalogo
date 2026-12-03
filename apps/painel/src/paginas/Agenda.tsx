@@ -272,6 +272,8 @@ function Detalhe({ c, tipos, fechar }: { c: Compromisso; tipos?: Tipos; fechar: 
     mutationFn: (forcar: boolean) => api<any>(`/agenda/${c.id}`, { metodo: 'PATCH', corpo: { inicio: new Date(`${quando.data}T${quando.hora}:00-03:00`).toISOString(), forcar } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['agenda'] }); fechar(); },
   });
+  const navegar = useNavigate();
+  const abrirConversa = useMutation({ mutationFn: () => api<{ conversaId: string }>(`/agenda/${c.id}/conversa`, { corpo: {} }), onSuccess: (r) => navegar(`/crm?aba=conversas&conversa=${r.conversaId}`) });
   const editar = pode('agenda', 'editar');
   const atendentes = useQuery({ queryKey: ['crm', 'atendentes'], queryFn: () => api<{ id: string; nome: string }[]>('/crm/atendentes'), staleTime: 60_000, enabled: editar });
   const [novoResp, setNovoResp] = useState<string | null>(null);
@@ -295,7 +297,8 @@ function Detalhe({ c, tipos, fechar }: { c: Compromisso; tipos?: Tipos; fechar: 
         </div>
         <div className="par"><span>Quando</span><span>{new Date(c.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: FUSO })}, {hora(c.inicio)}–{hora(c.fim)}</span></div>
         <div className="par"><span>Situação</span><span><span className={`etiqueta ${STATUS[c.status][1]}`}>{STATUS[c.status][0]}</span></span></div>
-        {c.quem && <div className="par"><span>Com</span><span>{c.pessoaId ? <Link to={`/rede/${c.pessoaId}`}>{c.quem}</Link> : c.leadId ? <Link to={`/crm/lead/${c.leadId}`}>{c.quem}</Link> : c.quem}</span></div>}
+        {c.quem && <div className="par"><span>Com</span><span>{c.pessoaId ? <Link to={`/rede/${c.pessoaId}`}>{c.quem}</Link> : c.leadId ? <Link to={`/crm/lead/${c.leadId}`}>{c.quem}</Link> : c.quem}{pode('crm', 'ver') && (c.leadId || c.pessoaId || c.convidadoTelefone) && <> · <button className="link" disabled={abrirConversa.isPending} onClick={() => abrirConversa.mutate()}>{abrirConversa.isPending ? 'Abrindo…' : '💬 Abrir conversa'}</button></>}</span></div>}
+        {abrirConversa.error && <Erro erro={abrirConversa.error} />}
         {editar && (c.status === 'marcado' || c.status === 'confirmado') ? (
           <div className="par">
             <span>Responsável</span>
