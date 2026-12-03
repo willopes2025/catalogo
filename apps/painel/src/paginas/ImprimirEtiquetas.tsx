@@ -9,25 +9,55 @@ import { CHAVE_FILA } from './EstoqueExtra';
 interface Item { codigoBarras: string; referencia: string; descricao: string; preco: number; quantidade: number }
 interface Impressao { etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string }
 
-/** EAN-13 válido sai como EAN-13; qualquer outro código sai em Code 128. */
-function formato(c: string) {
-  if (!/^\d{13}$/.test(c)) return 'CODE128';
+const digitosOk = (c: string, n: number) => {
+  if (!new RegExp(`^\\d{${n}}$`).test(c)) return false;
   const s = c.split('').map(Number);
-  const soma = s.slice(0, 12).reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0);
-  return (10 - (soma % 10)) % 10 === s[12] ? 'EAN13' : 'CODE128';
+  // EAN-13: pesos 1,3,1,3…; EAN-8: pesos 3,1,3,1…
+  const soma = s.slice(0, n - 1).reduce((a, d, i) => a + d * (n === 13 ? (i % 2 ? 3 : 1) : i % 2 ? 1 : 3), 0);
+  return (10 - (soma % 10)) % 10 === s[n - 1];
+};
+
+/** EAN-13 e EAN-8 válidos (os 8 números do Jueri) saem no formato deles; qualquer outro código sai em Code 128. */
+function formato(c: string) {
+  if (digitosOk(c, 13)) return 'EAN13';
+  if (digitosOk(c, 8)) return 'EAN8';
+  return 'CODE128';
 }
 
-function Barras({ codigo, alturaMm }: { codigo: string; alturaMm: number }) {
+/**
+ * Código de barras do tamanho certo para impressora térmica de 203 dpi (Argox OS-214 Plus: 8 pontos por mm):
+ * cada barra fina ocupa um número inteiro de pontos (0,375 / 0,25 / 0,125 mm), sem esticar, para o leitor ler.
+ */
+function Barras({ codigo, alturaMm, larguraMm }: { codigo: string; alturaMm: number; larguraMm: number }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
-    if (!ref.current) return;
+    const svg = ref.current;
+    if (!svg) return;
+    // 1 unidade = 1 barra fina; a altura em unidades segue a escala, então nada fica esticado.
+    const medir = (f: string) => {
+      JsBarcode(svg, codigo, { format: f, displayValue: false, height: 10, margin: 0, width: 1, flat: true });
+      return Number(svg.getAttribute('width')?.replace('px', '')) || 100;
+    };
+    let f = formato(codigo);
+    let modulos: number;
     try {
-      JsBarcode(ref.current, codigo, { format: formato(codigo), displayValue: true, fontSize: 11, height: Math.max(18, alturaMm * 3.2), margin: 0, width: 1.4, textMargin: 1 });
+      modulos = medir(f);
     } catch {
-      JsBarcode(ref.current, codigo, { format: 'CODE128', displayValue: true, fontSize: 11, height: Math.max(18, alturaMm * 3.2), margin: 0, width: 1.4 });
+      f = 'CODE128';
+      modulos = medir(f);
     }
-  }, [codigo, alturaMm]);
-  return <svg ref={ref} style={{ width: '100%', height: 'auto', maxHeight: '100%' }} />;
+    const modulo = [0.375, 0.25, 0.125].find((m) => modulos * m <= larguraMm) ?? 0.125;
+    JsBarcode(svg, codigo, { format: f, displayValue: false, height: Math.round(alturaMm / modulo), margin: 0, width: 1, flat: true });
+    svg.setAttribute('viewBox', `0 0 ${modulos} ${Math.round(alturaMm / modulo)}`);
+    svg.style.width = `${(modulos * modulo).toFixed(3)}mm`;
+    svg.style.height = `${alturaMm}mm`;
+  }, [codigo, alturaMm, larguraMm]);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <svg ref={ref} style={{ display: 'block', shapeRendering: 'crispEdges' }} />
+      <div style={{ fontSize: '6.5pt', lineHeight: 1, letterSpacing: '.5px', marginTop: '.3mm' }}>{codigo}</div>
+    </div>
+  );
 }
 
 /** Folha de etiquetas: cada linha de etiquetas é uma "página" do rolo da impressora térmica. */
@@ -82,7 +112,7 @@ export function ImprimirEtiquetas() {
                 {c.etiquetaMostrarPreco && <span className="preco">{reais(e.preco)}</span>}
               </div>
               <div className="desc">{c.etiquetaMostrarRef ? `${e.referencia} · ` : ''}{e.descricao}</div>
-              <div className="barras"><Barras codigo={e.codigoBarras} alturaMm={A * 0.45} /></div>
+              <div className="barras"><Barras codigo={e.codigoBarras} alturaMm={Math.max(4, A * 0.42)} larguraMm={L - 3.2} /></div>
             </div>
           ))}
         </div>
