@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -16,6 +16,7 @@ import { comVisao, usarVisao } from '../visao';
 import { ConversaCobranca, EmitirCobranca } from '../componentes/CobrancaPessoa';
 import { PixRecebidos } from './financeiro/PixRecebidos';
 import { ComprovantePagamento } from '../componentes/Comprovante';
+import { LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 
 /** Eventos cadastrados (cada um é um centro de custo). */
 export const usarEventos = () => useQuery({ queryKey: ['eventos'], queryFn: () => api<{ id: string; nome: string; ativo: boolean; inicio: string | null }[]>('/eventos'), staleTime: 60_000 });
@@ -78,6 +79,18 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   const qc = useQueryClient();
   const filtro = `tipo=${tipo}&aba=${aba}${tipo === 'receber' ? '&separarRenegociados=1' : ''}${aba === 'renegociados' && originais ? '&originais=1' : ''}${aba === 'renegociados' && situacaoReneg && !originais ? `&situacao=${situacaoReneg}` : ''}${evento ? `&centroCustoId=${evento}` : ''}${visao ? `&empresaId=${visao}` : ''}${busca.trim() ? `&busca=${encodeURIComponent(busca.trim())}` : ''}${semPessoa ? '&semPessoa=1' : ''}${semPlano ? '&semPlano=1' : ''}${filtroPlano ? `&planoContaId=${filtroPlano}` : ''}${datasPeriodo?.[0] ? `&de=${datasPeriodo[0]}` : ''}${datasPeriodo?.[1] ? `&ate=${datasPeriodo[1]}` : ''}`;
   const q = useQuery({ queryKey: ['titulos', filtro], queryFn: () => api<{ itens: any[]; total: number; quantidade: number }>(`/financeiro/titulos?${filtro}`) });
+  // Filtro no cabeçalho de cada coluna (como no Estoque), em cima do que a lista já trouxe.
+  const colunasFiltro = useMemo<Record<string, (t: any) => string | null | undefined>>(() => ({
+    Vencimento: (t) => `${data(t.vencimento)} ${t.vencimento}`,
+    Descrição: (t) => `${t.descricao} ${t.centroCusto ?? ''}`,
+    Conta: (t) => t.planoNome ?? 'sem conta',
+    Pessoa: (t) => t.pessoa ?? (['debito', 'credito'].includes(t.formaPagamento) ? 'Maquininha' : 'sem pessoa'),
+    Forma: (t) => t.formaPagamento ?? '',
+    Valor: (t) => `${reais(t.valor)} ${(t.valor / 100).toFixed(2)}`,
+    Situação: (t) => (t.status === 'pago' ? `pago ${data(t.pagoEm)}` : t.diasAtraso > 0 ? `vencido ${t.diasAtraso} dias atrasado` : 'a vencer'),
+  }), []);
+  const tab = useFiltroColunas(q.data?.itens ?? [], colunasFiltro);
+  const linhas = tab.filtrados;
   const contas = useQuery({ queryKey: ['contas', visao], queryFn: () => api<any[]>(comVisao('/financeiro/contas', visao)) });
   const [cobranca, setCobranca] = useState<any | null>(null);
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
@@ -187,9 +200,12 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
       )}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nada nesta aba.</div> : (
         <table className="tabela">
-          <thead><tr>{pode('financeiro', 'editar') && <th style={{ width: 28 }}><input type="checkbox" aria-label="Marcar todos" checked={marcados.length > 0 && q.data!.itens.every((t) => marcados.includes(t.id))} onChange={(e) => setMarcados(e.target.checked ? q.data!.itens.map((t) => t.id) : [])} /></th>}<th>Vencimento</th><th>Descrição</th><th>Conta do plano</th><th>{tipo === 'receber' ? 'Quem paga' : 'Fornecedor'}</th><th>Forma</th><th className="num">Valor</th><th>Situação</th><th></th></tr></thead>
+          <thead><tr>{pode('financeiro', 'editar') && <th style={{ width: 28 }}><input type="checkbox" aria-label="Marcar todos" checked={marcados.length > 0 && linhas.every((t) => marcados.includes(t.id))} onChange={(e) => setMarcados(e.target.checked ? linhas.map((t) => t.id) : [])} /></th>}<th>Vencimento</th><th>Descrição</th><th>Conta do plano</th><th>{tipo === 'receber' ? 'Quem paga' : 'Fornecedor'}</th><th>Forma</th><th className="num">Valor</th><th>Situação</th><th>{tab.ativo && <button className="link" onClick={tab.limpar}>Limpar filtros</button>}</th></tr>
+            <LinhaFiltro celulas={[...(pode('financeiro', 'editar') ? [null] : []), 'Vencimento', 'Descrição', 'Conta', 'Pessoa', 'Forma', 'Valor', 'Situação', null]} filtro={tab.filtro} setFiltro={tab.setFiltro} />
+          </thead>
           <tbody>
-            {q.data!.itens.map((t) => (
+            {linhas.length === 0 && <tr><td colSpan={9} className="muted">Nenhum lançamento com esses filtros.</td></tr>}
+            {linhas.map((t) => (
               <tr key={t.id}>
                 {pode('financeiro', 'editar') && <td><input type="checkbox" aria-label={`Marcar ${t.descricao}`} checked={marcados.includes(t.id)} onChange={() => setMarcados((m) => (m.includes(t.id) ? m.filter((x) => x !== t.id) : [...m, t.id]))} /></td>}
                 <td>{data(t.vencimento)}</td>
@@ -231,7 +247,7 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
               </tr>
             ))}
           </tbody>
-          <tfoot><tr><td colSpan={pode('financeiro', 'editar') ? 6 : 5}>Total{q.data!.quantidade > q.data!.itens.length ? ` (${q.data!.quantidade} títulos; a lista mostra os ${q.data!.itens.length} primeiros, use a busca)` : ` (${q.data!.quantidade} títulos)`}</td><td className="num">{reais(q.data!.total)}</td><td colSpan={2}></td></tr></tfoot>
+          <tfoot><tr><td colSpan={pode('financeiro', 'editar') ? 6 : 5}>{tab.ativo ? <>Total filtrado ({linhas.length} de {q.data!.itens.length})</> : <>Total{q.data!.quantidade > q.data!.itens.length ? ` (${q.data!.quantidade} títulos; a lista mostra os ${q.data!.itens.length} primeiros, use a busca)` : ` (${q.data!.quantidade} títulos)`}</>}</td><td className="num">{reais(tab.ativo ? linhas.reduce((a, t) => a + t.valor, 0) : q.data!.total)}</td><td colSpan={2}></td></tr></tfoot>
         </table>
       )}
       </>}
