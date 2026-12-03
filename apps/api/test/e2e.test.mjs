@@ -2580,6 +2580,13 @@ test('agenda: marca, avisa conflito, gera Meet pelo Google, lembra no WhatsApp e
     assert.equal(r2.link, r.link);
     evs = await (await fetch('http://localhost:3199/google/__eventos')).json();
     assert.equal(new Date(evs.find((e) => e.id === r.googleEventoId).start.dateTime).toISOString(), novoInicio);
+    // Trocar o responsável pelo card da agenda.
+    {
+      const outro = (await ok('GET', '/crm/atendentes')).find((x) => x.id !== r.responsavelId) ?? (await ok('GET', '/crm/atendentes'))[0];
+      const r3 = await ok('PATCH', `/agenda/${r.id}`, { responsavelId: outro.id, forcar: true });
+      assert.equal(r3.responsavelId, outro.id);
+      assert.equal(r3.link, r.link, 'o Meet continua o mesmo');
+    }
     // O que já passou não pode ser marcado como feito antes da hora; cancelar apaga do Google.
     assert.equal((await chamar('POST', `/agenda/${r.id}/situacao`, { status: 'realizado' })).status, 400);
     await ok('POST', `/agenda/${r.id}/situacao`, { status: 'cancelado', motivo: 'Mudou a data do treinamento' });
@@ -5045,6 +5052,20 @@ test('estornar acerto: peças voltam para a maleta, parcelas canceladas (paga de
   const cp = await ok('GET', `/financeiro/titulos/${parc.id}/comprovante`);
   assert.deepEqual([cp.total, cp.desconto], [parc.valor - 100, 100]);
   assert.ok(cp.acerto && cp.acerto.qtdInicial > 0 && cp.acerto.valorVendido > 0 && cp.acerto.pedido === det2.numero, JSON.stringify(cp.acerto));
+  // Corrigir a data em que o acerto foi feito (gerência): muda o registro e o comprovante; não aceita futuro nem antes da retirada.
+  {
+    const acId = det2.acertos.at(-1).id;
+    const ontem = new Date(Date.now() - 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);
+    const amanha = new Date(Date.now() - 3 * 3600_000 + 86400_000).toISOString().slice(0, 10);
+    assert.equal((await chamar('POST', `/maletas/${m.id}/acertos/${acId}/data`, { data: amanha, motivo: 'teste' })).status, 400, 'futuro não');
+    assert.equal((await chamar('POST', `/maletas/${m.id}/acertos/${acId}/data`, { data: '2000-01-01', motivo: 'teste' })).status, 400, 'antes da retirada não');
+    const dataBoa = det2.dataRetirada > ontem ? det2.dataRetirada : ontem;
+    if (dataBoa !== det2.acertos.at(-1).data) {
+      await ok('POST', `/maletas/${m.id}/acertos/${acId}/data`, { data: dataBoa, motivo: 'Lançado no dia seguinte' });
+      assert.equal((await ok('GET', `/maletas/${m.id}`)).acertos.at(-1).data, dataBoa);
+      assert.equal((await ok('GET', `/financeiro/titulos/${parc.id}/comprovante`)).acerto.dataAcerto, dataBoa);
+    }
+  }
   assert.equal((await chamar('POST', `/maletas/${m.id}/receber`, { tituloId: parc.id, formaPagamento: 'pix' })).status, 400, 'não recebe duas vezes');
 });
 

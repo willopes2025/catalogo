@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import {
   calcularAcerto,
   diasEntre,
@@ -603,6 +603,27 @@ export class MaletasService {
       const [s] = await tx.insert(maletaSolicitacoes).values({ maletaId: id, tipo: 'data_acerto', dados: { de: m.dataLimite, para: d.dataLimite }, motivo: d.motivo, pedidoPor: usuarioId }).returning();
       await this.auditoria.registrar({ usuarioId, acao: 'pedir_data_acerto', entidade: 'maleta', entidadeId: id, dados: { de: m.dataLimite, para: d.dataLimite, motivo: d.motivo } }, tx);
       return { aplicada: false, solicitacaoId: s.id };
+    });
+  }
+
+  /**
+   * Corrige a data em que o acerto foi feito (ex.: lançado no dia seguinte). Muda o registro do acerto e a data de baixa da
+   * maleta (relatórios, metas, "acertos de hoje"). Não recalcula multa, juros, comissão nem as parcelas já geradas.
+   */
+  async corrigirDataDoAcerto(maletaId: string, acertoId: string, d: { data: string; motivo: string }, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [a] = await tx.select().from(acertos).where(and(eq(acertos.id, acertoId), eq(acertos.maletaId, maletaId))).for('update');
+      if (!a) throw new NotFoundException('Acerto não encontrado nesta maleta.');
+      const [m] = await tx.select().from(maletas).where(eq(maletas.id, maletaId));
+      if (d.data === a.data) throw new BadRequestException('O acerto já está com esta data.');
+      if (d.data < m.dataRetirada) throw new BadRequestException('O acerto não pode ser antes da retirada da maleta.');
+      if (d.data > hoje()) throw new BadRequestException('O acerto não pode ficar com data no futuro.');
+      await tx.update(acertos).set({ data: d.data }).where(eq(acertos.id, acertoId));
+      // A data de baixa da maleta acompanha o último acerto (o que encerrou a maleta).
+      const [ultimo] = await tx.select({ id: acertos.id }).from(acertos).where(eq(acertos.maletaId, maletaId)).orderBy(desc(acertos.criadoEm)).limit(1);
+      if (m.acertadaEm && ultimo?.id === acertoId) await tx.update(maletas).set({ acertadaEm: new Date(`${d.data}T12:00:00-03:00`) }).where(eq(maletas.id, maletaId));
+      await this.auditoria.registrar({ usuarioId, acao: 'corrigir_data_acerto', entidade: 'maleta', entidadeId: maletaId, dados: { acertoId, de: a.data, para: d.data, motivo: d.motivo } }, tx);
+      return { ok: true, de: a.data, para: d.data };
     });
   }
 

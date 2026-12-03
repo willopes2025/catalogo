@@ -273,6 +273,13 @@ function Detalhe({ c, tipos, fechar }: { c: Compromisso; tipos?: Tipos; fechar: 
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['agenda'] }); fechar(); },
   });
   const editar = pode('agenda', 'editar');
+  const atendentes = useQuery({ queryKey: ['crm', 'atendentes'], queryFn: () => api<{ id: string; nome: string }[]>('/crm/atendentes'), staleTime: 60_000, enabled: editar });
+  const [novoResp, setNovoResp] = useState<string | null>(null);
+  const trocarResp = useMutation({
+    mutationFn: (forcar: boolean) => api<any>(`/agenda/${c.id}`, { metodo: 'PATCH', corpo: { responsavelId: novoResp, forcar } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agenda'] }); setNovoResp(null); fechar(); },
+  });
+  const conflitoResp = trocarResp.error && /Bate com/.test((trocarResp.error as Error).message);
   const passou = new Date(c.inicio).getTime() < Date.now();
   const aberto = c.status === 'marcado' || c.status === 'confirmado';
   const conflito = mover.error && /Bate com/.test((mover.error as Error).message);
@@ -289,7 +296,27 @@ function Detalhe({ c, tipos, fechar }: { c: Compromisso; tipos?: Tipos; fechar: 
         <div className="par"><span>Quando</span><span>{new Date(c.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: FUSO })}, {hora(c.inicio)}–{hora(c.fim)}</span></div>
         <div className="par"><span>Situação</span><span><span className={`etiqueta ${STATUS[c.status][1]}`}>{STATUS[c.status][0]}</span></span></div>
         {c.quem && <div className="par"><span>Com</span><span>{c.pessoaId ? <Link to={`/rede/${c.pessoaId}`}>{c.quem}</Link> : c.leadId ? <Link to={`/crm/lead/${c.leadId}`}>{c.quem}</Link> : c.quem}</span></div>}
-        {c.responsavel && <div className="par"><span>Responsável</span><span>{c.responsavel}</span></div>}
+        {editar && (c.status === 'marcado' || c.status === 'confirmado') ? (
+          <div className="par">
+            <span>Responsável</span>
+            <span className="flex" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <select value={novoResp ?? c.responsavelId ?? ''} onChange={(e) => { setNovoResp(e.target.value); trocarResp.reset(); }} aria-label="Responsável">
+                {!c.responsavelId && <option value="">—</option>}
+                {atendentes.data?.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+                {c.responsavelId && !atendentes.data?.some((a) => a.id === c.responsavelId) && <option value={c.responsavelId}>{c.responsavel}</option>}
+              </select>
+              {novoResp && novoResp !== c.responsavelId && (
+                <>
+                  <button className="botao pequeno" disabled={trocarResp.isPending} onClick={() => trocarResp.mutate(false)}>Trocar</button>
+                  {conflitoResp && <button className="botao claro pequeno" onClick={() => trocarResp.mutate(true)}>Trocar mesmo assim</button>}
+                </>
+              )}
+            </span>
+          </div>
+        ) : (
+          c.responsavel && <div className="par"><span>Responsável</span><span>{c.responsavel}</span></div>
+        )}
+        {trocarResp.error && <div className={`aviso ${conflitoResp ? 'alerta' : 'erro'}`} style={{ marginTop: 6 }}>{conflitoResp ? `A agenda de quem vai assumir ${(trocarResp.error as Error).message.replace(/^Bate/, 'bate')}` : (trocarResp.error as Error).message}</div>}
         {c.online ? <div className="par"><span>Chamada</span><span>{c.link ? <a href={c.link} target="_blank" rel="noreferrer">Entrar na chamada</a> : <span className="muted">sem link</span>}</span></div> : c.local && <div className="par"><span>Local</span><span>{c.local}</span></div>}
         {c.maletaId && <div className="par"><span>Maleta</span><span><Link to={`/maletas/${c.maletaId}`}>Abrir maleta</Link></span></div>}
         {c.observacao && <p className="muted" style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{c.observacao}</p>}

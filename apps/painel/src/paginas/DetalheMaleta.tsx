@@ -172,7 +172,10 @@ export function DetalheMaleta() {
           {m.acertos.map((a: any) => (
             <div key={a.id} className="resumo-linha">
               <span>{data(a.data)} · {a.parcial ? 'Parcial' : 'Final'} · {a.forma === 'avista' ? 'à vista' : 'a prazo'} · {a.modalidade} · vendido {reais(a.resultado.totalVendido)} · comissão {reais(a.resultado.comissao)}{a.resultado.multa ? ` · multa e juros ${reais(a.resultado.multa + a.resultado.juros)}` : ''}</span>
-              <b>{reais(a.totalAPagar)}{a.parcelas > 1 ? ` em ${a.parcelas}x` : ''}</b>
+              <span className="flex" style={{ gap: 8, alignItems: 'center' }}>
+                <b>{reais(a.totalAPagar)}{a.parcelas > 1 ? ` em ${a.parcelas}x` : ''}</b>
+                {pode('maletas', 'excluir') && <CorrigirDataAcerto maletaId={id!} acerto={a} />}
+              </span>
             </div>
           ))}
         </div>
@@ -554,5 +557,29 @@ function MudarEtapa({ id, etapa }: { id: string; etapa?: string | null }) {
     <select aria-label="Onde a maleta está" value={etapa ?? 'criada'} disabled={m.isPending} onChange={(e) => m.mutate(e.target.value)} style={{ width: 'auto', padding: '2px 6px', fontSize: 13 }}>
       {ETAPAS_MALETA.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
     </select>
+  );
+}
+
+
+/** Corrige a data em que o acerto foi feito (só a gerência). Não recalcula multa, juros, comissão nem parcelas. */
+function CorrigirDataAcerto({ maletaId, acerto }: { maletaId: string; acerto: { id: string; data: string } }) {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const [dataNova, setDataNova] = useState(acerto.data);
+  const [motivo, setMotivo] = useState('');
+  const salvar = useMutation({
+    mutationFn: () => api(`/maletas/${maletaId}/acertos/${acerto.id}/data`, { corpo: { data: dataNova, motivo } }),
+    onSuccess: () => { setAberto(false); qc.invalidateQueries({ queryKey: ['maleta', maletaId] }); },
+  });
+  if (!aberto) return <button className="link" onClick={() => setAberto(true)}>Corrigir data</button>;
+  return (
+    <span className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input type="date" value={dataNova} max={new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)} onChange={(e) => setDataNova(e.target.value)} />
+      <input placeholder="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ width: 160 }} />
+      <button className="botao pequeno" disabled={salvar.isPending || motivo.trim().length < 3 || dataNova === acerto.data} onClick={() => salvar.mutate()}>Salvar</button>
+      <button className="botao claro pequeno" onClick={() => setAberto(false)}>Cancelar</button>
+      <span className="muted" style={{ fontSize: 12, width: '100%' }}>Muda só a data registrada (relatórios e comprovante). Multa, juros, comissão e parcelas não são recalculados.</span>
+      {salvar.error && <Erro erro={salvar.error} />}
+    </span>
   );
 }

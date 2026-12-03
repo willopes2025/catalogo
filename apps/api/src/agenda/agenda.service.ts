@@ -155,7 +155,8 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     const duracao = d.duracaoMin ?? Math.round((atual.fim.getTime() - atual.inicio.getTime()) / 60_000);
     const fim = new Date(inicio.getTime() + duracao * 60_000);
     const mudouHora = inicio.getTime() !== atual.inicio.getTime() || fim.getTime() !== atual.fim.getTime();
-    if (mudouHora && !d.forcar) {
+    const mudouResponsavel = d.responsavelId !== undefined && d.responsavelId !== null && d.responsavelId !== atual.responsavelId;
+    if ((mudouHora || mudouResponsavel) && !d.forcar) {
       const bate = await this.conflitos(d.responsavelId ?? atual.responsavelId, inicio, fim, id);
       if (bate.length) throw new ConflictException({ mensagem: `Bate com "${bate[0].titulo}" (${hora(bate[0].inicio)}–${hora(bate[0].fim)}).`, conflito: true });
     }
@@ -175,6 +176,10 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     const avisos: string[] = [];
     const final = await this.noGoogle(c, avisos);
     if (mudouHora && c.leadId) await this.crm.evento(c.leadId, 'sistema', `${c.titulo} remarcado para ${dia(inicio)}, ${hora(inicio)}.`, usuarioId);
+    if (mudouResponsavel && c.leadId) {
+      const [u] = await this.db.select({ nome: usuarios.nome }).from(usuarios).where(eq(usuarios.id, c.responsavelId!));
+      await this.crm.evento(c.leadId, 'sistema', `${c.titulo}: responsável agora é ${u?.nome ?? 'outra pessoa'}.`, usuarioId);
+    }
     if (mudouHora && c.avisar) await this.avisar(final, 'remarcado').catch((e) => avisos.push(`Aviso pelo WhatsApp não foi: ${(e as Error).message}`));
     return { ...final, avisos };
   }

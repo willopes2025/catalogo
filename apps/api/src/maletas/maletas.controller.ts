@@ -230,6 +230,14 @@ export class MaletasController {
     return this.svc.mudarDataAcerto(id, d, u.id, temPermissao(u.permissoes, 'maletas', 'excluir'));
   }
 
+  /** Corrige a data em que um acerto foi feito (registro e relatórios). Só a gerência; não recalcula multa, juros nem parcelas. */
+  @Post(':id/acertos/:acertoId/data')
+  @Permissao('maletas', 'excluir')
+  corrigirDataDoAcerto(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Param('acertoId', ParseUUIDPipe) acertoId: string, @Body() body: unknown) {
+    const d = validar(z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida'), motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);
+    return this.svc.corrigirDataDoAcerto(id, acertoId, d, u.id);
+  }
+
   /** Prévia da mensagem do fim (montagem, alterações, acerto) e para onde dá para mandar. */
   @Get(':id/aviso')
   @Permissao('maletas', 'ver')
