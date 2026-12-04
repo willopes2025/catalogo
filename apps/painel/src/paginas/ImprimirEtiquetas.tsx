@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import JsBarcode from 'jsbarcode';
 import { api } from '../api';
 import { reais } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
 import { CHAVE_FILA } from './EstoqueExtra';
+import { MODELOS, modeloDaCategoria, modeloPorId, type CfgEtiquetas, type Elemento, type ModeloEtiqueta } from './etiquetasModelos';
 
 interface Item { codigoBarras: string; referencia: string; descricao: string; preco: number; quantidade: number }
-interface Impressao { etiquetaModelo?: 'padrao' | 'joia'; etiquetaAreaMm?: number; etiquetaMargemEsqMm?: number; etiquetaMargemTopoMm?: number; etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string }
+interface Impressao { etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string }
 
 const digitosOk = (c: string, n: number) => {
   if (!new RegExp(`^\\d{${n}}$`).test(c)) return false;
@@ -28,7 +29,7 @@ function formato(c: string) {
  * Código de barras do tamanho certo para impressora térmica de 203 dpi (Argox OS-214 Plus: 8 pontos por mm):
  * cada barra fina ocupa um número inteiro de pontos (0,375 / 0,25 / 0,125 mm), sem esticar, para o leitor ler.
  */
-function Barras({ codigo, alturaMm, larguraMm, fonte = '6.5pt' }: { codigo: string; alturaMm: number; larguraMm: number; fonte?: string }) {
+function Barras({ codigo, alturaMm, larguraMm, fontePt = 6.5 }: { codigo: string; alturaMm: number; larguraMm: number; fontePt?: number }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     const svg = ref.current;
@@ -55,16 +56,69 @@ function Barras({ codigo, alturaMm, larguraMm, fonte = '6.5pt' }: { codigo: stri
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <svg ref={ref} style={{ display: 'block', shapeRendering: 'crispEdges' }} />
-      <div style={{ fontSize: fonte, lineHeight: 1, letterSpacing: '.5px', marginTop: '.3mm' }}>{codigo}</div>
+      <div style={{ fontSize: `${fontePt}pt`, fontWeight: 700, lineHeight: 1, letterSpacing: '.3px', marginTop: '.2mm' }}>{codigo}</div>
     </div>
   );
 }
 
-/** Folha de etiquetas: cada linha de etiquetas é uma "página" do rolo da impressora térmica. */
+interface InfoProduto { codigoBarras: string; categoriaId: string | null; categoriaPaiId: string | null; categoria: string | null; tamanho: string | null; localizacao: string | null }
+type Etq = Item & { info?: InfoProduto };
+
+function Conteudo({ el, e, c }: { el: Elemento; e: Etq; c: Impressao }) {
+  const caixa: React.CSSProperties = { position: 'absolute', left: `${el.x}mm`, top: `${el.y}mm`, width: el.w ? `${el.w}mm` : undefined, textAlign: el.centro ? 'center' : 'left', fontSize: `${el.fontePt ?? 7}pt`, fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+  switch (el.campo) {
+    case 'barras':
+      return <div style={{ ...caixa, display: 'flex', justifyContent: el.centro ? 'center' : 'flex-start', overflow: 'visible' }}><Barras codigo={e.codigoBarras} alturaMm={el.alturaBarras ?? 3.6} larguraMm={(el.w ?? 20) + 1} fontePt={el.fonteNumeroPt ?? 7} /></div>;
+    case 'preco':
+      return c.etiquetaMostrarPreco ? <div style={caixa}>{reais(e.preco)}</div> : null;
+    case 'empresa':
+      return <div style={caixa}>{c.etiquetaTexto}</div>;
+    case 'tamanho':
+      return e.info?.tamanho ? <div style={caixa}>{e.info.tamanho}</div> : null;
+    case 'localizacao':
+      // No Jueri sai a localização; sem ela, a referência (se a configuração permitir).
+      return <div style={caixa}>{e.info?.localizacao || (c.etiquetaMostrarRef ? e.referencia : '')}</div>;
+    case 'referencia':
+      return c.etiquetaMostrarRef ? <div style={caixa}>{e.referencia}</div> : null;
+  }
+}
+
+function Folhas({ modelo, etqs, c, ajuste, contorno }: { modelo: ModeloEtiqueta; etqs: Etq[]; c: Impressao; ajuste: { esqMm: number; topoMm: number }; contorno: boolean }) {
+  const n = modelo.inicios.length;
+  const linhas: Etq[][] = [];
+  for (let i = 0; i < etqs.length; i += n) linhas.push(etqs.slice(i, i + n));
+  const css = `
+    @page { size: ${modelo.folhaL}mm ${modelo.folhaA}mm; margin: 0; }
+    @media print { body { margin: 0; } .acoes-impressao, .nota-tela { display: none !important; } .folha-etq { page-break-after: always; break-after: page; margin: 0 !important; box-shadow: none !important; } }
+    .folha-etq { position: relative; width: ${modelo.folhaL}mm; height: ${modelo.folhaA}mm; margin: 0 auto 4px; background: #fff; box-shadow: 0 0 0 1px #ddd; overflow: hidden; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  `;
+  return (
+    <>
+      <style>{css}</style>
+      {linhas.map((linha, i) => (
+        <div className="folha-etq" key={i}>
+          {linha.map((e, j) => (
+            <div key={j} style={{ position: 'absolute', left: `${modelo.inicios[j] + ajuste.esqMm}mm`, top: `${ajuste.topoMm}mm`, height: `${modelo.altura}mm` }}>
+              {contorno && modelo.partes.map((p, k) => <div key={k} style={{ position: 'absolute', left: `${p.x}mm`, top: 0, width: `${p.w}mm`, height: `${modelo.altura}mm`, outline: '.2mm solid #000', outlineOffset: '-.2mm' }} />)}
+              {modelo.elementos.map((el, k) => <Conteudo key={k} el={el} e={e} c={c} />)}
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Impressão de etiquetas: cada peça sai no modelo da categoria dela (como no Jueri). Um modelo por vez. */
 export function ImprimirEtiquetas() {
   const [itens, setItens] = useState<Item[] | null>(null);
   const [contorno, setContorno] = useState(false);
+  const [escolhido, setEscolhido] = useState<string | null>(null);
   const cfg = useQuery({ queryKey: ['config', 'impressao'], queryFn: () => api<Impressao>('/configuracoes/chave/impressao') });
+  const cfgEtq = useQuery({ queryKey: ['config', 'etiquetas'], queryFn: () => api<CfgEtiquetas>('/configuracoes/chave/etiquetas') });
+  const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; caminho: string }[]>('/produtos/categorias') });
+  const codigos = useMemo(() => [...new Set((itens ?? []).map((i) => i.codigoBarras))], [itens]);
+  const infos = useQuery({ queryKey: ['etiquetas-info', codigos], enabled: !!itens, queryFn: () => api<InfoProduto[]>('/produtos/etiquetas', { corpo: { codigos } }) });
   useEffect(() => {
     try {
       setItens(JSON.parse(localStorage.getItem(CHAVE_FILA) ?? '[]'));
@@ -74,78 +128,46 @@ export function ImprimirEtiquetas() {
     document.body.style.background = '#fff';
     return () => { document.body.style.background = ''; };
   }, []);
-  if (cfg.isLoading || !itens) return <Carregando />;
-  if (cfg.error) return <Erro erro={cfg.error} />;
+  if (cfg.isLoading || cfgEtq.isLoading || cats.isLoading || infos.isLoading || !itens) return <Carregando />;
+  const erro = cfg.error ?? cfgEtq.error ?? infos.error;
+  if (erro) return <Erro erro={erro} />;
   const c = cfg.data!;
-  const etiquetas = itens.flatMap((i) => Array.from({ length: Math.min(i.quantidade, 500) }, () => i));
-  const L = c.etiquetaLarguraMm;
-  const A = c.etiquetaAlturaMm;
-  const joia = c.etiquetaModelo === 'joia';
-  const cols = joia ? 1 : c.etiquetaColunas;
-  const area = Math.min(c.etiquetaAreaMm ?? 55, L);
-  const esq = c.etiquetaMargemEsqMm ?? 2;
-  const topo = c.etiquetaMargemTopoMm ?? 0;
-  // Joia: corpo baixo (10-13 mm). Barras ocupam a altura que sobra depois do número (≈1,8 mm) e das bordas.
-  const barrasJoia = Math.max(4, A - 1.6 - 2.2);
-  const linhas: Item[][] = [];
-  for (let i = 0; i < etiquetas.length; i += cols) linhas.push(etiquetas.slice(i, i + cols));
-  const css = `
-    html, body { background: #fff !important; }
-    @page { size: ${L * cols}mm ${A}mm; margin: 0; }
-    @media print { body { margin: 0; } .acoes-impressao, .nota-tela { display: none !important; } .linha-etq { page-break-after: always; break-after: page; margin: 0 !important; box-shadow: none !important; } }
-    .linha-etq { display: grid; grid-template-columns: repeat(${cols}, ${L}mm); width: ${L * cols}mm; height: ${A}mm; margin: 0 auto 4px; background: #fff; box-shadow: 0 0 0 1px #ddd; overflow: hidden; }
-    .etq { width: ${L}mm; height: ${A}mm; padding: 1.2mm 1.6mm; box-sizing: border-box; display: flex; flex-direction: column; color: #000; font-family: Arial, sans-serif; overflow: hidden; }
-    .etq .topo-etq { display: flex; justify-content: space-between; gap: 2mm; font-size: 7.5pt; line-height: 1.15; }
-    .etq .marca-etq { font-weight: 700; letter-spacing: .3px; }
-    .etq .desc { font-size: 6.5pt; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .etq .preco { font-weight: 700; font-size: 8.5pt; white-space: nowrap; }
-    .etq .barras { flex: 1; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
-    .etq.joia { display: block; padding: 0; position: relative; }
-    .etq.joia .corpo { position: absolute; left: ${esq}mm; top: ${0.8 + topo}mm; width: ${Math.max(10, area - esq - 1.5)}mm; height: ${A - 1.6}mm; display: flex; align-items: center; gap: 1.5mm; }
-    .etq.joia .txt { flex: 0 0 auto; max-width: 45%; display: flex; flex-direction: column; justify-content: center; line-height: 1.05; overflow: hidden; }
-    .etq.joia .txt .marca-etq { font-size: 5.5pt; }
-    .etq.joia .txt .preco { font-size: 8pt; }
-    .etq.joia .txt .ref { font-size: 5.5pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .etq.joia .barras { flex: 1; align-items: center; }
-    .contorno .etq.joia .corpo { outline: .2mm solid #000; }
-    .contorno .etq:not(.joia) { outline: .2mm solid #000; outline-offset: -.2mm; }
-    .acoes-impressao { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 5; }
-  `;
+  const ce = cfgEtq.data!;
+  const caminho = new Map((cats.data ?? []).map((x) => [x.id, x.caminho]));
+  const porCodigo = new Map(infos.data!.map((i) => [i.codigoBarras, i]));
+  // Agrupa por modelo, mantendo a ordem da fila.
+  const grupos = new Map<string, Etq[]>();
+  for (const i of itens) {
+    const info = porCodigo.get(i.codigoBarras);
+    const m = modeloPorId(modeloDaCategoria(ce, info?.categoriaId ?? null, info?.categoriaPaiId ?? null, info?.categoriaId ? caminho.get(info.categoriaId) ?? info.categoria : null)).id;
+    const lista = grupos.get(m) ?? [];
+    for (let k = 0; k < Math.min(i.quantidade, 500); k++) lista.push({ ...i, info });
+    grupos.set(m, lista);
+  }
+  const ids = MODELOS.map((m) => m.id).filter((id) => grupos.has(id));
+  const atual = escolhido && grupos.has(escolhido) ? escolhido : ids[0];
+  const modelo = atual ? modeloPorId(atual) : null;
   return (
     <>
-      <style>{css}</style>
-      <div className="acoes-impressao"><label className="check" style={{ background: '#fff', padding: '6px 10px', borderRadius: 6 }}><input type="checkbox" checked={contorno} onChange={(e) => setContorno(e.target.checked)} /> Contorno de teste</label><button className="botao" onClick={() => window.print()}>Imprimir</button><button className="botao claro" onClick={() => window.close()}>Fechar</button></div>
-      <div className="nota-tela" style={{ padding: '16px 16px 10px', maxWidth: 640, margin: '0 auto', fontSize: 14, color: '#555' }}>
-        {etiquetas.length} etiqueta(s) {joia ? `de joia de ${L} × ${A} mm (impressão nos ${area} mm do corpo)` : `de ${L} × ${A} mm, ${cols} por linha`}. Para acertar a posição, imprima uma com "Contorno de teste": o quadro tem que cair dentro do corpo da etiqueta. Na janela de impressão, escolha a impressora de etiquetas, tamanho de papel "personalizado" igual ao da etiqueta e margens "nenhuma".
+      <div className="acoes-impressao">
+        <label className="check" style={{ background: '#fff', padding: '6px 10px', borderRadius: 6 }}><input type="checkbox" checked={contorno} onChange={(e) => setContorno(e.target.checked)} /> Contorno de teste</label>
+        <button className="botao" disabled={!modelo} onClick={() => window.print()}>Imprimir</button>
+        <button className="botao claro" onClick={() => window.close()}>Fechar</button>
       </div>
-      {!etiquetas.length && <div className="vazio">A fila de etiquetas está vazia. Volte ao Estoque → Etiquetas.</div>}
-      <div className={contorno ? 'contorno' : ''}>
-      {linhas.map((linha, i) => (
-        <div className="linha-etq" key={i}>
-          {linha.map((e, j) => joia ? (
-            <div className="etq joia" key={j}>
-              <div className="corpo">
-                <div className="txt">
-                  {c.etiquetaTexto && <span className="marca-etq">{c.etiquetaTexto}</span>}
-                  {c.etiquetaMostrarPreco && <span className="preco">{reais(e.preco)}</span>}
-                  {c.etiquetaMostrarRef && <span className="ref">{e.referencia}</span>}
-                </div>
-                <div className="barras"><Barras codigo={e.codigoBarras} alturaMm={barrasJoia} larguraMm={Math.max(10, area - esq - 1.5) * 0.6} fonte="5pt" /></div>
-              </div>
+      <div className="nota-tela" style={{ padding: '16px 16px 10px', maxWidth: 720, margin: '0 auto', fontSize: 14, color: '#555' }}>
+        {!ids.length && <div className="vazio">A fila de etiquetas está vazia. Volte ao Estoque → Etiquetas.</div>}
+        {ids.length > 1 && (
+          <>
+            <p style={{ marginTop: 0 }}>As peças usam {ids.length} modelos de etiqueta (pela categoria). Imprima um de cada vez, trocando o rolo entre eles:</p>
+            <div className="flex" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              {ids.map((id) => <button key={id} className={`botao pequeno ${id === atual ? '' : 'claro'}`} onClick={() => setEscolhido(id)}>{modeloPorId(id).nome} · {grupos.get(id)!.length}</button>)}
             </div>
-          ) : (
-            <div className="etq" key={j}>
-              <div className="topo-etq">
-                <span className="marca-etq">{c.etiquetaTexto}</span>
-                {c.etiquetaMostrarPreco && <span className="preco">{reais(e.preco)}</span>}
-              </div>
-              <div className="desc">{c.etiquetaMostrarRef ? `${e.referencia} · ` : ''}{e.descricao}</div>
-              <div className="barras"><Barras codigo={e.codigoBarras} alturaMm={Math.max(4, A * 0.42)} larguraMm={L - 3.2} /></div>
-            </div>
-          ))}
-        </div>
-      ))}
+          </>
+        )}
+        {modelo && <p style={{ margin: 0 }}>{grupos.get(modelo.id)!.length} etiqueta(s) no modelo <b>{modelo.nome}</b>. Na janela de impressão: impressora de etiquetas, papel {modelo.folhaL} × {modelo.folhaA} mm e margens "nenhuma". Para acertar a posição, imprima uma com "Contorno de teste" e ajuste em Configurações › Avisos e regras › Etiquetas.</p>}
       </div>
+      <style>{`html, body { background: #fff !important; } .acoes-impressao { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 5; }`}</style>
+      {modelo && <Folhas modelo={modelo} etqs={grupos.get(modelo.id)!} c={c} ajuste={ce.ajustes[modelo.id] ?? { esqMm: 0, topoMm: 0 }} contorno={contorno} />}
     </>
   );
 }

@@ -137,7 +137,7 @@ export function Etiquetas({ locais }: { locais: Local[] }) {
   return (
     <div className="coluna">
       <div className="cartao">
-        <p className="muted" style={{ marginTop: 0 }}>Bipe ou digite as peças e a quantidade de etiquetas de cada uma. Tamanho, colunas e o que aparece na etiqueta ficam em Configurações → Avisos e regras.</p>
+        <p className="muted" style={{ marginTop: 0 }}>Bipe ou digite as peças e a quantidade de etiquetas de cada uma. Cada peça sai no modelo de etiqueta da categoria dela (como no Jueri); os modelos por categoria ficam em Configurações → Avisos e regras.</p>
         <div className="flex" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
           <select value={localId} onChange={(e) => setLocalId(e.target.value)}><option value="">Puxar tudo de um local…</option>{locais.filter((l) => l.tipo !== 'maleta').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
           <button className="botao claro pequeno" disabled={!localId} onClick={() => void puxarDoLocal()}>Carregar</button>

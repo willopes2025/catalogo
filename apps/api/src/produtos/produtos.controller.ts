@@ -1,6 +1,6 @@
 import { filtroBuscaProduto } from './busca';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
@@ -123,6 +123,19 @@ export class ProdutosController {
     return cs
       .map((c) => ({ ...c, caminho: c.paiId && porId.get(c.paiId) ? `${porId.get(c.paiId)!.nome} › ${c.nome}` : c.nome }))
       .sort((a, b) => a.caminho.localeCompare(b.caminho, 'pt-BR'));
+  }
+
+  /** Dados que a impressão de etiquetas precisa para escolher o modelo pela categoria (como no Jueri). */
+  @Post('etiquetas')
+  @Permissao('produtos', 'ver')
+  async paraEtiquetas(@Body() body: unknown) {
+    const { codigos } = validar(z.object({ codigos: z.array(z.string().trim().min(1).max(60)).max(3000) }), body);
+    if (!codigos.length) return [];
+    return this.db
+      .select({ codigoBarras: produtos.codigoBarras, categoriaId: produtos.categoriaId, categoriaPaiId: categorias.paiId, categoria: categorias.nome, tamanho: produtos.tamanho, localizacao: produtos.localizacao })
+      .from(produtos)
+      .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
+      .where(inArray(produtos.codigoBarras, [...new Set(codigos)]));
   }
 
   @Get(':id')

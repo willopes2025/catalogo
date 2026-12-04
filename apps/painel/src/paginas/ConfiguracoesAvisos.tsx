@@ -4,6 +4,7 @@ import { api, pode } from '../api';
 import { dataHora } from '../formato';
 import { Campo, Carregando, Erro } from '../componentes/ui';
 import { TextoComVariaveis } from '../componentes/TextoComVariaveis';
+import { MODELOS, modeloSugerido, type CfgEtiquetas } from './etiquetasModelos';
 
 /** Lê e grava uma configuração por chave (impressao, avisos, regras_garantia, regras_comissao). */
 function useConfig<T>(chave: string) {
@@ -200,31 +201,68 @@ function Avisos() {
   );
 }
 
-interface CfgImpressao { etiquetaModelo?: 'padrao' | 'joia'; etiquetaAreaMm?: number; etiquetaMargemEsqMm?: number; etiquetaMargemTopoMm?: number; etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string; rodapePedido: string }
+interface CfgImpressao { etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string; rodapePedido: string }
 
 function Impressao() {
   const { v, setV, salvar, carregando } = useConfig<CfgImpressao>('impressao');
   if (carregando || !v) return <Carregando />;
   return (
+    <>
     <div className="cartao form">
       <div className="secao">Etiquetas e impressos</div>
-      <Campo rotulo="Tipo de etiqueta" ajuda="Joia = etiqueta com rabinho que dobra na peça; só o corpo recebe impressão">
-        <select value={v.etiquetaModelo ?? 'padrao'} onChange={(e) => setV({ ...v, etiquetaModelo: e.target.value as 'padrao' | 'joia' })}><option value="padrao">Retangular comum</option><option value="joia">Joia (com rabinho)</option></select>
-      </Campo>
-      {v.etiquetaModelo === 'joia' && (
-        <>
-          <Campo rotulo="Largura do corpo, onde imprime (mm)" ajuda="Meça só a parte larga, sem o rabinho"><input type="number" min={10} max={120} value={v.etiquetaAreaMm ?? 55} onChange={(e) => setV({ ...v, etiquetaAreaMm: Number(e.target.value) })} /></Campo>
-          <Campo rotulo="Deslocar para a direita (mm)" ajuda="Ajuste fino se a impressão sair fora do corpo"><input type="number" step={0.5} min={0} max={60} value={v.etiquetaMargemEsqMm ?? 2} onChange={(e) => setV({ ...v, etiquetaMargemEsqMm: Number(e.target.value) })} /></Campo>
-          <Campo rotulo="Deslocar para baixo (mm)" ajuda="Negativo sobe a impressão"><input type="number" step={0.5} min={-5} max={10} value={v.etiquetaMargemTopoMm ?? 0} onChange={(e) => setV({ ...v, etiquetaMargemTopoMm: Number(e.target.value) })} /></Campo>
-        </>
-      )}
-      <Campo rotulo={v.etiquetaModelo === 'joia' ? 'Largura total, com o rabinho (mm)' : 'Largura da etiqueta (mm)'}><input type="number" min={15} max={120} value={v.etiquetaLarguraMm} onChange={(e) => setV({ ...v, etiquetaLarguraMm: Number(e.target.value) })} /></Campo>
-      <Campo rotulo="Altura da etiqueta (mm)"><input type="number" min={8} max={80} value={v.etiquetaAlturaMm} onChange={(e) => setV({ ...v, etiquetaAlturaMm: Number(e.target.value) })} /></Campo>
-      <Campo rotulo="Etiquetas por linha" ajuda="Colunas do rolo"><select value={v.etiquetaColunas} onChange={(e) => setV({ ...v, etiquetaColunas: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></Campo>
-      <Campo rotulo="Texto no topo"><input maxLength={30} value={v.etiquetaTexto} onChange={(e) => setV({ ...v, etiquetaTexto: e.target.value })} /></Campo>
+      <Campo rotulo="Nome da empresa na etiqueta" ajuda={'No Jueri sai "Aritana Semijoias"'}><input maxLength={30} value={v.etiquetaTexto} onChange={(e) => setV({ ...v, etiquetaTexto: e.target.value })} /></Campo>
       <label className="check"><input type="checkbox" checked={v.etiquetaMostrarPreco} onChange={(e) => setV({ ...v, etiquetaMostrarPreco: e.target.checked })} /> Mostrar o preço</label>
       <label className="check"><input type="checkbox" checked={v.etiquetaMostrarRef} onChange={(e) => setV({ ...v, etiquetaMostrarRef: e.target.checked })} /> Mostrar a referência</label>
       <Campo rotulo="Rodapé do pedido da maleta e do recibo" className="l2"><input maxLength={500} value={v.rodapePedido} onChange={(e) => setV({ ...v, rodapePedido: e.target.value })} placeholder="Ex.: trocas em até 7 dias com a etiqueta" /></Campo>
+      <Salvar s={salvar} valor={v} />
+    </div>
+    <EtiquetasPorCategoria />
+    </>
+  );
+}
+
+/** Modelo de etiqueta de cada categoria, como no Jueri (Produto › Categoria › Etiqueta Customizada). */
+function EtiquetasPorCategoria() {
+  const { v, setV, salvar, carregando } = useConfig<CfgEtiquetas>('etiquetas');
+  const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; paiId: string | null; caminho: string }[]>('/produtos/categorias') });
+  if (carregando || !v || cats.isLoading) return <Carregando />;
+  const lista = cats.data ?? [];
+  const efetivo = (c: { id: string; paiId: string | null; caminho: string }) => v.porCategoria[c.id] || (c.paiId && v.porCategoria[c.paiId]) || modeloSugerido(c.caminho, v.modeloPadrao);
+  const ajuste = (id: string) => v.ajustes[id] ?? { esqMm: 0, topoMm: 0 };
+  const mudarAjuste = (id: string, k: 'esqMm' | 'topoMm', n: number) => setV({ ...v, ajustes: { ...v.ajustes, [id]: { ...ajuste(id), [k]: n } } });
+  return (
+    <div className="cartao" style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="secao">Etiqueta de cada categoria</div>
+      <p className="muted" style={{ marginTop: 0 }}>Os modelos são os mesmos do Jueri. Na impressão, cada peça sai no modelo da categoria dela. Sem escolha, a subcategoria segue a categoria principal.</p>
+      <Campo rotulo="Modelo para categorias sem escolha"><select style={{ maxWidth: 360 }} value={v.modeloPadrao} onChange={(e) => setV({ ...v, modeloPadrao: e.target.value })}>{MODELOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></Campo>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="tabela">
+          <thead><tr><th>Categoria</th><th>Etiqueta</th></tr></thead>
+          <tbody>
+            {lista.map((c) => (
+              <tr key={c.id}>
+                <td>{c.caminho}</td>
+                <td>
+                  <select value={v.porCategoria[c.id] ?? ''} onChange={(e) => { const p = { ...v.porCategoria }; if (e.target.value) p[c.id] = e.target.value; else delete p[c.id]; setV({ ...v, porCategoria: p }); }}>
+                    <option value="">Automático ({MODELOS.find((m) => m.id === efetivo({ ...c, id: '' }))?.nome ?? ''})</option>
+                    {MODELOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                  </select>
+                </td>
+              </tr>
+            ))}
+            {!lista.length && <tr><td colSpan={2} className="vazio">Nenhuma categoria cadastrada.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="secao" style={{ marginTop: 8 }}>Acertar a posição na impressora</div>
+      <p className="muted" style={{ marginTop: 0 }}>Imprima uma etiqueta com "Contorno de teste". Se o quadro sair fora da etiqueta, desloque aqui (em mm; negativo volta para a esquerda ou para cima).</p>
+      {MODELOS.map((m) => (
+        <div key={m.id} className="flex" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 220 }}><b>{m.nome}</b><div className="muted" style={{ fontSize: 12 }}>{m.descricao}</div></div>
+          <Campo rotulo="Para a direita (mm)"><input type="number" step={0.5} min={-20} max={40} value={ajuste(m.id).esqMm} onChange={(e) => mudarAjuste(m.id, 'esqMm', Number(e.target.value))} /></Campo>
+          <Campo rotulo="Para baixo (mm)"><input type="number" step={0.5} min={-10} max={10} value={ajuste(m.id).topoMm} onChange={(e) => mudarAjuste(m.id, 'topoMm', Number(e.target.value))} /></Campo>
+        </div>
+      ))}
       <Salvar s={salvar} valor={v} />
     </div>
   );

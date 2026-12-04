@@ -21,13 +21,8 @@ export const CONFIGS = {
     schema: z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida').nullable() }),
   },
   impressao: {
-    padrao: { etiquetaLarguraMm: 50, etiquetaAlturaMm: 25, etiquetaColunas: 1, etiquetaMostrarPreco: true, etiquetaMostrarRef: true, etiquetaTexto: 'Aritana', rodapePedido: '', etiquetaModelo: 'padrao' as 'padrao' | 'joia', etiquetaAreaMm: 55, etiquetaMargemEsqMm: 2, etiquetaMargemTopoMm: 0 },
+    padrao: { etiquetaLarguraMm: 50, etiquetaAlturaMm: 25, etiquetaColunas: 1, etiquetaMostrarPreco: true, etiquetaMostrarRef: true, etiquetaTexto: 'Aritana', rodapePedido: '' },
     schema: z.object({
-      /** joia: etiqueta "rabicho" (corpo + rabinho que dobra na peça); só o corpo recebe impressão. */
-      etiquetaModelo: z.enum(['padrao', 'joia']).default('padrao'),
-      etiquetaAreaMm: z.number().min(10).max(120).default(55),
-      etiquetaMargemEsqMm: z.number().min(0).max(60).default(2),
-      etiquetaMargemTopoMm: z.number().min(-5).max(10).default(0),
       etiquetaLarguraMm: z.number().min(15).max(120),
       etiquetaAlturaMm: z.number().min(8).max(80),
       etiquetaColunas: z.number().int().min(1).max(4),
@@ -35,6 +30,15 @@ export const CONFIGS = {
       etiquetaMostrarRef: z.boolean(),
       etiquetaTexto: z.string().max(30),
       rodapePedido: z.string().max(500),
+    }),
+  },
+  /** Modelo de etiqueta de cada categoria, como no Jueri (Brincos → etiqueta de brinco, Anéis → fina...). */
+  etiquetas: {
+    padrao: { modeloPadrao: 'fina_92x10', porCategoria: {} as Record<string, string>, ajustes: {} as Record<string, { esqMm: number; topoMm: number }> },
+    schema: z.object({
+      modeloPadrao: z.string().max(40),
+      porCategoria: z.record(z.string().uuid(), z.string().max(40)),
+      ajustes: z.record(z.string().max(40), z.object({ esqMm: z.number().min(-20).max(40), topoMm: z.number().min(-10).max(10) })),
     }),
   },
   avisos: {

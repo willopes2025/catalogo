@@ -1,18 +1,22 @@
 {
-  "atualizadoEm": "2026-12-04T12:30:00-03:00",
+  "atualizadoEm": "2026-12-04T13:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
       "data": "2026-12-04",
-      "titulo": "Etiqueta de joia (com rabinho)",
+      "titulo": "Etiquetas por categoria, iguais às do Jueri",
       "itens": [
         {
           "area": "Produtos e estoque",
-          "texto": "Novo tipo de etiqueta \"Joia (com rabinho)\" em Configurações › Impressão: imprime só no corpo da etiqueta, com preço, referência e código de barras lado a lado."
+          "texto": "Cada peça sai na etiqueta da categoria dela, com os mesmos modelos do Jueri: Fina 92 × 10 (anéis, colares, pulseiras e demais), Brinco 50 × 15 (duas por linha) e Retangular 28 × 13 (acessórios, mostruário e taxa dos Correios)."
         },
         {
           "area": "Produtos e estoque",
-          "texto": "Ajuste fino da posição (para a direita e para baixo) e opção \"Contorno de teste\" na impressão, para acertar a etiqueta na Argox."
+          "texto": "Em Configurações › Avisos e regras › Etiqueta de cada categoria dá para trocar o modelo de qualquer categoria e acertar a posição de cada modelo na impressora."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Na impressão, a fila é separada por modelo (um de cada vez, trocando o rolo) e a opção \"Contorno de teste\" mostra onde a etiqueta vai cair."
         }
       ]
     },
@@ -607,8 +611,8 @@
       "situacao": "aguardando"
     },
     {
-      "titulo": "Medidas da etiqueta de joia",
-      "texto": "Medir a etiqueta com rabinho usada na Argox (largura total, largura do corpo e altura) e lançar em Configurações › Impressão.",
+      "titulo": "Teste das etiquetas na Argox",
+      "texto": "Imprimir uma etiqueta de cada modelo com \"Contorno de teste\" e, se precisar, ajustar a posição em Configurações › Avisos e regras.",
       "quem": "Aritana",
       "situacao": "aguardando"
     },
