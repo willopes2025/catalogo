@@ -38,7 +38,8 @@ function Saldos({ locais }: { locais: Local[] }) {
   const [localId, setLocalId] = useState('');
   const [busca, setBusca] = useState('');
   const [critico, setCritico] = useState(false);
-  const [comSaldo, setComSaldo] = useState(true);
+  const [zerados, setZerados] = useState(false);
+  const comSaldo = !zerados;
   const resumo = useQuery({ queryKey: ['estoque-resumo'], queryFn: () => api<{ locais: any[]; emMaletas: any }>('/estoque/resumo') });
   const q = useQuery({
     queryKey: ['saldos', localId, busca, critico, comSaldo],
@@ -68,11 +69,11 @@ function Saldos({ locais }: { locais: Local[] }) {
       <div className="busca">
         <select value={localId} onChange={(e) => setLocalId(e.target.value)}><option value="">Todos os locais (sem maletas)</option>{locais.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
         <input placeholder="Buscar: anel, brinco ouro, referência…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={comSaldo} onChange={(e) => setComSaldo(e.target.checked)} /> Só peças com estoque</label>
+        <label className="check"><input type="checkbox" checked={zerados} onChange={(e) => setZerados(e.target.checked)} /> Mostrar também os zerados</label>
         <label className="check"><input type="checkbox" checked={critico} onChange={(e) => setCritico(e.target.checked)} /> Só estoque crítico</label>
         <button className="botao claro pequeno" disabled={!tabela.filtrados.length} onClick={exportar}>Exportar (Excel/CSV)</button>
       </div>
-      {q.data && <div className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>{tabela.filtrados.length} produto(s) · {pecas} peça(s) · {reais(valor)} em venda{!comSaldo && q.data.length >= 300 ? ' · mostrando os primeiros 300; marque "Só peças com estoque" ou busque para ver o resto' : ''}</div>}
+      {q.data && <div className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>{tabela.filtrados.length} produto(s) · {pecas} peça(s) · {reais(valor)} em venda{!localId && zerados && q.data.length >= 300 ? ' · mostrando os primeiros 300; escolha um local ou busque para ver o resto' : ''}</div>}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead>

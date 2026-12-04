@@ -119,8 +119,9 @@ export class EstoqueController {
       .from(produtos)
       .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
       .where(and(...filtros, ...(comSaldo ? [sql`${total} > 0`] : [])))
-      .orderBy(asc(produtos.descricao))
-      .limit(comSaldo ? 20000 : 300)
+      // Com os zerados, as peças com estoque vêm primeiro; com um local escolhido, sem corte de 300.
+      .orderBy(...(comSaldo ? [] : [desc(total)]), asc(produtos.descricao))
+      .limit(comSaldo || localId ? 20000 : 300)
       .$dynamic();
     const linhas = await q;
     return critico ? linhas.filter((l) => l.quantidade <= l.estoqueMinimo) : linhas;
