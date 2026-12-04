@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04T15:00:00-03:00",
+  "atualizadoEm": "2026-12-04T19:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -681,6 +681,102 @@
       "texto": "Piloto em paralelo, importação final, treinamento da equipe, teste de restauração do backup e token do Jueri apagado.",
       "quem": "Aritana",
       "situacao": "em andamento"
+    },
+    {
+      "titulo": "Cadastrar loja nova (Guarapari)",
+      "texto": "Botão para criar loja com ou sem CNPJ em Configurações › Empresas, com estoque, caixa e relatórios separados; hoje as vendas de Guarapari estão saindo pela loja da matriz.",
+      "quem": "Wide",
+      "situacao": "em andamento"
+    },
+    {
+      "titulo": "Eventos: encerrar, separar e comparar edições",
+      "texto": "Inativar o evento quando acabar; dois centros de custo na mesma feira (semijoias e óculos, como em Piúma); comparar as edições do mesmo evento por data no ranking.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Cadastro de produto mais rápido",
+      "texto": "\"Salvar e cadastrar outro\"; referência não obrigatória; lançar estoque inicial e imprimir etiquetas (escolhendo a quantidade) no próprio cadastro.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Margem e preço no cadastro do produto",
+      "texto": "Corrigir o cálculo (custo 10 e preço 80 deve mostrar o lucro sobre o custo, ~700%); digitar o lucro % e o preço sair sozinho, como no Jueri; atacado sugerido pela metade do varejo.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Localização (gaveta) automática",
+      "texto": "Ao cadastrar, sugerir a próxima posição livre da gaveta pela tabela de localizações (categoria e banho), sair na etiqueta e buscar todas as peças de uma gaveta. Precisa da tabela de localizações.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Descrição, medidas e NCM por IA",
+      "texto": "Gerar a descrição para a internet, as medidas aproximadas da embalagem e sugerir o NCM a partir da foto da peça.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Leitura pelo celular (câmera e QR code)",
+      "texto": "Bipar peças no estoque pela câmera do celular e testar QR code na etiqueta para ler várias peças de uma vez.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Frete na venda",
+      "texto": "Campo de frete na venda para os pedidos que são enviados (cliente que retira na loja fica sem frete).",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Habilitação: dados do pré-cadastro no cadastro e no contrato",
+      "texto": "Levar os campos do formulário (e-mail, nascimento, cidade, onde trabalha, profissão, experiência, modelo de trabalho) para o cadastro e o card; bloquear o envio do contrato com dado faltando; cancelar link de contrato; botão de exceção para liberar sem documentos; conferir o link de documentos que não recebeu arquivos.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Mensagens automáticas por etapa do funil",
+      "texto": "Configurar as mensagens que a candidata recebe ao mudar de etapa no recrutamento.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Separar conversas por número de WhatsApp",
+      "texto": "A Heloísa está vendo as conversas do número da Emily; ajustar quem vê cada número.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Formulários da agência para dentro do sistema",
+      "texto": "Recriar os formulários e o quiz que estão na outra agência dentro do sistema, com rastreio e captura do lead mesmo com preenchimento parcial.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Conciliação bancária e maquininha no celular",
+      "texto": "Fazer a conexão do banco para a conciliação e ver a cobrança por aproximação no celular. Depende do acesso/contato do banco.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Kits montados pela Aritana",
+      "texto": "Definir como registrar os kits prontos (hoje feitos no nome da Aritana para a peça sair do estoque).",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Impressão de etiquetas pela rede",
+      "texto": "A Argox fica num computador só; ver compartilhamento na rede para imprimir de outras máquinas, e avaliar uma segunda impressora (uma para brinco, outra para a fina) e a troca do ribbon.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Nota de remessa para a feira de Piúma",
+      "texto": "Emitir a nota fiscal das peças que vão para a feira, com acompanhamento da Wide.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
     }
   ]
 }
