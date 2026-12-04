@@ -91,6 +91,8 @@ export class MaletasController {
         pecas: sql<number>`coalesce(sum(${maletaItens.enviada} - ${maletaItens.vendida} - ${maletaItens.devolvida} - ${maletaItens.perdida}),0)::int`,
         valor: sql<number>`coalesce(sum(${maletaItens.preco} * (${maletaItens.enviada} - ${maletaItens.vendida} - ${maletaItens.devolvida} - ${maletaItens.perdida})),0)::int`,
         valorEnviado: sql<number>`coalesce(sum(${maletaItens.preco} * ${maletaItens.enviada}),0)::int`,
+        // Vendido: o que os acertos registraram (inclui o histórico do Jueri, que não tem a quantidade por peça); sem acerto, pelas peças.
+        valorVendido: sql<number>`coalesce((select sum(coalesce((a.resultado->>'totalVendido')::int, 0)) from acertos a where a.maleta_id = ${maletas.id}), sum(${maletaItens.preco} * ${maletaItens.vendida}), 0)::int`,
         diasAtraso: sql<number>`case when ${maletas.status} = 'aberta' then greatest(${h}::date - ${maletas.dataLimite}, 0) else 0 end`,
         acertadaEm: maletas.acertadaEm,
         prebaixaPagaEm: maletas.prebaixaPagaEm,

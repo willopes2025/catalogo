@@ -54,11 +54,13 @@ export function Maletas() {
       && (!col.situacao || (col.situacao === 'atrasado' ? m.diasAtraso > 0 : col.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
   }), [q.data, col]);
   const total = linhas.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0);
+  const baixados = aba === 'acertadas';
+  const totalVendido = linhas.reduce((a, m) => a + (m.valorVendido ?? 0), 0);
   const filtrando = Object.values(col).some((v) => v?.trim());
   const campoTxt = campoData === 'acerto' ? 'acerto até' : campoData === 'baixa' ? 'baixa' : 'retirada';
   return (
     <>
-      <Topo eb="Pedidos" titulo="Consignado" sub={q.data && `${linhas.length} pedido${linhas.length === 1 ? '' : 's'}${filtrando ? ` (de ${q.data.length})` : ''} · ${reais(total)} em peças`} acoes={pode('maletas', 'criar') && <Link className="botao" to="/maletas/nova">Novo pedido</Link>} />
+      <Topo eb="Pedidos" titulo="Consignado" sub={q.data && `${linhas.length} pedido${linhas.length === 1 ? '' : 's'}${filtrando ? ` (de ${q.data.length})` : ''} · ${reais(total)} em peças${baixados ? ` · ${reais(totalVendido)} vendido` : ''}`} acoes={pode('maletas', 'criar') && <Link className="botao" to="/maletas/nova">Novo pedido</Link>} />
       <AutorizacoesDaMaleta />
       <Abas ativa={aba} mudar={(a) => setParams({ aba: a })} abas={[['abertas', 'Abertos'], ...(aba === 'atrasadas' ? [['atrasadas', 'Atrasados'] as [Aba, string]] : []), ...(aba === 'vencendo' ? [['vencendo', 'Acerto em 7 dias'] as [Aba, string]] : []), ['acertadas', 'Baixados'], ['canceladas', 'Cancelados'], ['pedidos', 'Solicitações das representantes']]} />
       {aba === 'pedidos' ? <PedidosRepresentantes /> : <>
@@ -92,13 +94,13 @@ export function Maletas() {
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead>
-            <tr><th>Nº</th><th>Representante</th><th>Cidade</th><th className="num">Peças</th><th className="num">Valor</th><th>Retirada</th><th>Acerto até</th><th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
+            <tr><th>Nº</th><th>Representante</th><th>Cidade</th><th className="num">Peças</th><th className="num">Valor</th>{baixados && <th className="num">Vendido</th>}<th>Retirada</th><th>Acerto até</th><th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
             {filtrosAbertos && (
               <tr className="filtros-cabecalho">
                 <th><input value={col.numero ?? ''} onChange={(e) => setCol({ ...col, numero: e.target.value })} placeholder="Nº" style={{ width: 70 }} /></th>
                 <th><input value={col.representante ?? ''} onChange={(e) => setCol({ ...col, representante: e.target.value })} placeholder="Nome" /></th>
                 <th><input value={col.cidade ?? ''} onChange={(e) => setCol({ ...col, cidade: e.target.value })} placeholder="Cidade" style={{ width: 110 }} /></th>
-                <th /><th /><th /><th />
+                <th /><th />{baixados && <th />}<th /><th />
                 <th><select value={col.entrega ?? ''} onChange={(e) => setCol({ ...col, entrega: e.target.value })}><option value="">Todas</option><option value="retirada">Retirada</option><option value="envio">Envio</option></select></th>
                 <th><select value={col.etapa ?? ''} onChange={(e) => setCol({ ...col, etapa: e.target.value })}><option value="">Todas</option>{ETAPAS_MALETA.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></th>
                 <th><select value={col.prebaixa ?? ''} onChange={(e) => setCol({ ...col, prebaixa: e.target.value })}><option value="">Todas</option><option value="sim">Informada</option><option value="pago">Boleto pago</option><option value="nao">Sem</option></select></th>
@@ -107,7 +109,7 @@ export function Maletas() {
             )}
           </thead>
           <tbody>
-            {!linhas.length && <tr><td colSpan={11} className="vazio">Nenhum pedido{faixa || filtrando || buscaAtiva ? ' com esses filtros' : ' nesta aba'}.</td></tr>}
+            {!linhas.length && <tr><td colSpan={baixados ? 12 : 11} className="vazio">Nenhum pedido{faixa || filtrando || buscaAtiva ? ' com esses filtros' : ' nesta aba'}.</td></tr>}
             {linhas.map((m) => (
               <tr key={m.id} className="clicavel" onClick={() => navegar(`/maletas/${m.id}`)}>
                 <td><b>{m.numero}</b></td>
@@ -115,6 +117,7 @@ export function Maletas() {
                 <td>{m.cidade ?? '—'}</td>
                 <td className="num">{m.status === 'aberta' ? m.pecas : '—'}</td>
                 <td className="num">{reais(m.status === 'aberta' ? m.valor : m.valorEnviado)}</td>
+                {baixados && <td className="num"><b>{reais(m.valorVendido ?? 0)}</b>{m.valorEnviado > 0 && <div className="muted" style={{ fontSize: 12 }}>{Math.round(((m.valorVendido ?? 0) * 100) / m.valorEnviado)}% do enviado</div>}</td>}
                 <td>{data(m.dataRetirada)}</td>
                 <td>{data(m.dataLimite)}{m.acertadaEm && <div className="muted" style={{ fontSize: 12 }}>baixado {data(String(m.acertadaEm).slice(0, 10))}</div>}</td>
                 <td>{m.entrega === 'envio' ? 'Envio' : 'Retirada'}</td>

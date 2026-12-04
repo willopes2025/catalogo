@@ -38,12 +38,24 @@ function Saldos({ locais }: { locais: Local[] }) {
   const [localId, setLocalId] = useState('');
   const [busca, setBusca] = useState('');
   const [critico, setCritico] = useState(false);
+  const [comSaldo, setComSaldo] = useState(true);
   const resumo = useQuery({ queryKey: ['estoque-resumo'], queryFn: () => api<{ locais: any[]; emMaletas: any }>('/estoque/resumo') });
   const q = useQuery({
-    queryKey: ['saldos', localId, busca, critico],
-    queryFn: () => api<any[]>(`/estoque/saldos?${new URLSearchParams({ ...(localId && { localId }), ...(busca && { busca }), ...(critico && { critico: '1' }) })}`),
+    queryKey: ['saldos', localId, busca, critico, comSaldo],
+    queryFn: () => api<any[]>(`/estoque/saldos?${new URLSearchParams({ ...(localId && { localId }), ...(busca && { busca }), ...(critico && { critico: '1' }), comSaldo: comSaldo ? '1' : '0' })}`),
   });
   const tabela = useFiltroColunas<any>(q.data ?? [], COLUNAS_SALDO);
+  const pecas = tabela.filtrados.reduce((a, s) => a + s.quantidade, 0);
+  const valor = tabela.filtrados.reduce((a, s) => a + s.quantidade * s.preco, 0);
+  const exportar = () => {
+    const nomeLocal = locais.find((l) => l.id === localId)?.nome ?? 'todos os locais';
+    const linhas = [['Código', 'Referência', 'Descrição', 'Categoria', 'Quantidade', 'Em maletas', 'Preço', 'Valor (venda)'], ...tabela.filtrados.map((s) => [s.codigoBarras, s.referencia, s.descricao, s.categoria ?? '', s.quantidade, s.emMaletas, (s.preco / 100).toFixed(2).replace('.', ','), ((s.quantidade * s.preco) / 100).toFixed(2).replace('.', ',')])];
+    const csv = '\ufeff' + linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `estoque-${nomeLocal.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.csv`;
+    a.click();
+  };
   return (
     <>
       {resumo.data && (
@@ -56,8 +68,11 @@ function Saldos({ locais }: { locais: Local[] }) {
       <div className="busca">
         <select value={localId} onChange={(e) => setLocalId(e.target.value)}><option value="">Todos os locais (sem maletas)</option>{locais.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
         <input placeholder="Buscar: anel, brinco ouro, referência…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <label className="check"><input type="checkbox" checked={comSaldo} onChange={(e) => setComSaldo(e.target.checked)} /> Só peças com estoque</label>
         <label className="check"><input type="checkbox" checked={critico} onChange={(e) => setCritico(e.target.checked)} /> Só estoque crítico</label>
+        <button className="botao claro pequeno" disabled={!tabela.filtrados.length} onClick={exportar}>Exportar (Excel/CSV)</button>
       </div>
+      {q.data && <div className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>{tabela.filtrados.length} produto(s) · {pecas} peça(s) · {reais(valor)} em venda{!comSaldo && q.data.length >= 300 ? ' · mostrando os primeiros 300; marque "Só peças com estoque" ou busque para ver o resto' : ''}</div>}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead>

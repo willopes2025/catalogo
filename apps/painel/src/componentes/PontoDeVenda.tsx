@@ -22,11 +22,20 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const [descTexto, setDescTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
   const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda') });
-  const tipoCliente = tipo === 'revenda' ? 'representante' : 'cliente';
+  // Na loja e na venda avulsa, a compradora pode ser cliente ou revendedora; na revenda, só revendedora.
+  const tipos: ('cliente' | 'representante')[] = tipo === 'revenda' ? ['representante'] : ['cliente', 'representante'];
   const clientes = useQuery({
-    queryKey: ['busca-cliente', tipoCliente, buscaCliente],
-    queryFn: () => api<{ itens: any[] }>(`/pessoas?tipo=${tipoCliente}&status=ativo&busca=${encodeURIComponent(buscaCliente)}`),
+    queryKey: ['busca-cliente', tipos.join(','), buscaCliente],
+    queryFn: async () => {
+      const listas = await Promise.all(tipos.map((t) => api<{ itens: any[] }>(`/pessoas?tipo=${t}&status=ativo&busca=${encodeURIComponent(buscaCliente)}`).then((r) => r.itens.map((c) => ({ ...c, tipo: t }))).catch(() => [] as any[])));
+      return { itens: listas.flat().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')) };
+    },
     enabled: buscaCliente.trim().length >= 2,
+  });
+  const [nova, setNova] = useState<{ nome: string; telefone1: string; documento: string; cidade: string } | null>(null);
+  const cadastrar = useMutation({
+    mutationFn: (d: NonNullable<typeof nova>) => api<{ id: string; nome: string }>('/pessoas', { corpo: { tipo: 'cliente', status: 'ativo', nome: d.nome, telefone1: d.telefone1 || null, documento: d.documento || null, cidade: d.cidade || null } }),
+    onSuccess: (p) => { setCliente({ id: p.id, nome: p.nome }); setNova(null); setBuscaCliente(''); qc.invalidateQueries({ queryKey: ['busca-cliente'] }); },
   });
 
   // Revenda usa o preço de atacado de cada peça.
@@ -85,15 +94,32 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
       </div>
       <div className="coluna" style={{ position: 'sticky', top: 20 }}>
         <div className="cartao coluna">
-          <Campo rotulo={tipo === 'revenda' ? 'Representante (compradora)' : 'Cliente (opcional)'}>
+          <Campo rotulo={tipo === 'revenda' ? 'Representante (compradora)' : 'Cliente ou revendedora (opcional)'}>
             {cliente ? (
               <div className="flex entre"><b>{cliente.nome}</b><button className="botao claro pequeno" onClick={() => setCliente(null)}>Trocar</button></div>
+            ) : nova ? (
+              <div className="coluna" style={{ gap: 6 }}>
+                <input placeholder="Nome completo" value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} autoFocus />
+                <input placeholder="Telefone / WhatsApp" inputMode="tel" value={nova.telefone1} onChange={(e) => setNova({ ...nova, telefone1: e.target.value })} />
+                <input placeholder="CPF (opcional)" inputMode="numeric" value={nova.documento} onChange={(e) => setNova({ ...nova, documento: e.target.value })} />
+                <input placeholder="Cidade (opcional)" value={nova.cidade} onChange={(e) => setNova({ ...nova, cidade: e.target.value })} />
+                {cadastrar.error && <Erro erro={cadastrar.error} />}
+                <div className="flex" style={{ gap: 6 }}>
+                  <button className="botao pequeno" disabled={nova.nome.trim().length < 2 || cadastrar.isPending} onClick={() => cadastrar.mutate(nova)}>{cadastrar.isPending ? 'Salvando…' : 'Cadastrar e usar'}</button>
+                  <button className="botao claro pequeno" onClick={() => setNova(null)}>Cancelar</button>
+                </div>
+              </div>
             ) : (
               <>
                 <input placeholder="Nome, CPF ou telefone" value={buscaCliente} onChange={(e) => setBuscaCliente(e.target.value)} />
-                {clientes.data?.itens.slice(0, 6).map((c) => (
-                  <button key={c.id} className="botao claro pequeno" style={{ justifyContent: 'flex-start' }} onClick={() => { setCliente({ id: c.id, nome: c.nome }); setBuscaCliente(''); }}>{c.nome}{c.cidade ? ` · ${c.cidade}` : ''}</button>
+                {clientes.data?.itens.slice(0, 8).map((c) => (
+                  <button key={`${c.tipo}-${c.id}`} className="botao claro pequeno" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', textAlign: 'left', height: 'auto' }} onClick={() => { setCliente({ id: c.id, nome: c.nome }); setBuscaCliente(''); }}>
+                    {c.nome}{c.cidade ? ` · ${c.cidade}` : ''}{tipos.length > 1 && <span className={`etiqueta ${c.tipo === 'representante' ? 'ok' : 'neutra'}`} style={{ marginLeft: 6 }}>{c.tipo === 'representante' ? 'Revendedora' : 'Cliente'}</span>}
+                  </button>
                 ))}
+                {tipo !== 'revenda' && pode('cadastros', 'criar') && (
+                  <button className="botao claro pequeno" style={{ justifyContent: 'flex-start' }} onClick={() => setNova({ nome: /\d/.test(buscaCliente) ? '' : buscaCliente.trim(), telefone1: /^[\d\s()+-]{8,}$/.test(buscaCliente.trim()) ? buscaCliente.trim() : '', documento: '', cidade: '' })}>+ Cadastrar nova cliente</button>
+                )}
               </>
             )}
           </Campo>

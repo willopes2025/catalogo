@@ -1,10 +1,10 @@
 {
-  "atualizadoEm": "2026-12-04T13:30:00-03:00",
+  "atualizadoEm": "2026-12-04T14:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
       "data": "2026-12-04",
-      "titulo": "Etiquetas por categoria, iguais às do Jueri",
+      "titulo": "Etiquetas por categoria, vendido nos pedidos baixados e cadastro na venda da loja",
       "itens": [
         {
           "area": "Produtos e estoque",
@@ -17,6 +17,22 @@
         {
           "area": "Produtos e estoque",
           "texto": "Na impressão, a fila é separada por modelo (um de cada vez, trocando o rolo) e a opção \"Contorno de teste\" mostra onde a etiqueta vai cair."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Na aba Baixados, cada pedido mostra o valor vendido e a porcentagem do que foi enviado, e o topo soma o total vendido do filtro."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Na venda da loja e na venda avulsa, a busca encontra clientes e revendedoras (com um selo para diferenciar)."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Botão \"+ Cadastrar nova cliente\" direto na tela de venda: nome, telefone, CPF e cidade, e a cliente já fica escolhida."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Estoque › Saldos: escolhendo um local (por exemplo, Feira do Sol), aparecem todas as peças com estoque lá, sem o limite de 300, com total de peças e valor, e botão para exportar."
         }
       ]
     },
