@@ -1,7 +1,21 @@
 {
-  "atualizadoEm": "2026-12-03T19:30:00-03:00",
+  "atualizadoEm": "2026-12-04T12:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-04",
+      "titulo": "Etiqueta de joia (com rabinho)",
+      "itens": [
+        {
+          "area": "Produtos e estoque",
+          "texto": "Novo tipo de etiqueta \"Joia (com rabinho)\" em Configurações › Impressão: imprime só no corpo da etiqueta, com preço, referência e código de barras lado a lado."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Ajuste fino da posição (para a direita e para baixo) e opção \"Contorno de teste\" na impressão, para acertar a etiqueta na Argox."
+        }
+      ]
+    },
     {
       "data": "2026-12-03",
       "titulo": "Habilitação das candidatas, loja online e envio pelos Correios",
@@ -593,8 +607,8 @@
       "situacao": "aguardando"
     },
     {
-      "titulo": "Tamanho da etiqueta da Argox",
-      "texto": "Confirmar a medida da etiqueta usada na Argox 214 Plus (o sistema usa 50x25 mm).",
+      "titulo": "Medidas da etiqueta de joia",
+      "texto": "Medir a etiqueta com rabinho usada na Argox (largura total, largura do corpo e altura) e lançar em Configurações › Impressão.",
       "quem": "Aritana",
       "situacao": "aguardando"
     },

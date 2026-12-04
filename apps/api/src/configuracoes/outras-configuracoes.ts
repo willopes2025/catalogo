@@ -21,8 +21,13 @@ export const CONFIGS = {
     schema: z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida').nullable() }),
   },
   impressao: {
-    padrao: { etiquetaLarguraMm: 50, etiquetaAlturaMm: 25, etiquetaColunas: 1, etiquetaMostrarPreco: true, etiquetaMostrarRef: true, etiquetaTexto: 'Aritana', rodapePedido: '' },
+    padrao: { etiquetaLarguraMm: 50, etiquetaAlturaMm: 25, etiquetaColunas: 1, etiquetaMostrarPreco: true, etiquetaMostrarRef: true, etiquetaTexto: 'Aritana', rodapePedido: '', etiquetaModelo: 'padrao' as 'padrao' | 'joia', etiquetaAreaMm: 55, etiquetaMargemEsqMm: 2, etiquetaMargemTopoMm: 0 },
     schema: z.object({
+      /** joia: etiqueta "rabicho" (corpo + rabinho que dobra na peça); só o corpo recebe impressão. */
+      etiquetaModelo: z.enum(['padrao', 'joia']).default('padrao'),
+      etiquetaAreaMm: z.number().min(10).max(120).default(55),
+      etiquetaMargemEsqMm: z.number().min(0).max(60).default(2),
+      etiquetaMargemTopoMm: z.number().min(-5).max(10).default(0),
       etiquetaLarguraMm: z.number().min(15).max(120),
       etiquetaAlturaMm: z.number().min(8).max(80),
       etiquetaColunas: z.number().int().min(1).max(4),

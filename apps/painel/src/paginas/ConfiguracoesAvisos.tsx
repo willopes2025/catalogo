@@ -200,7 +200,7 @@ function Avisos() {
   );
 }
 
-interface CfgImpressao { etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string; rodapePedido: string }
+interface CfgImpressao { etiquetaModelo?: 'padrao' | 'joia'; etiquetaAreaMm?: number; etiquetaMargemEsqMm?: number; etiquetaMargemTopoMm?: number; etiquetaLarguraMm: number; etiquetaAlturaMm: number; etiquetaColunas: number; etiquetaMostrarPreco: boolean; etiquetaMostrarRef: boolean; etiquetaTexto: string; rodapePedido: string }
 
 function Impressao() {
   const { v, setV, salvar, carregando } = useConfig<CfgImpressao>('impressao');
@@ -208,7 +208,17 @@ function Impressao() {
   return (
     <div className="cartao form">
       <div className="secao">Etiquetas e impressos</div>
-      <Campo rotulo="Largura da etiqueta (mm)"><input type="number" min={15} max={120} value={v.etiquetaLarguraMm} onChange={(e) => setV({ ...v, etiquetaLarguraMm: Number(e.target.value) })} /></Campo>
+      <Campo rotulo="Tipo de etiqueta" ajuda="Joia = etiqueta com rabinho que dobra na peça; só o corpo recebe impressão">
+        <select value={v.etiquetaModelo ?? 'padrao'} onChange={(e) => setV({ ...v, etiquetaModelo: e.target.value as 'padrao' | 'joia' })}><option value="padrao">Retangular comum</option><option value="joia">Joia (com rabinho)</option></select>
+      </Campo>
+      {v.etiquetaModelo === 'joia' && (
+        <>
+          <Campo rotulo="Largura do corpo, onde imprime (mm)" ajuda="Meça só a parte larga, sem o rabinho"><input type="number" min={10} max={120} value={v.etiquetaAreaMm ?? 55} onChange={(e) => setV({ ...v, etiquetaAreaMm: Number(e.target.value) })} /></Campo>
+          <Campo rotulo="Deslocar para a direita (mm)" ajuda="Ajuste fino se a impressão sair fora do corpo"><input type="number" step={0.5} min={0} max={60} value={v.etiquetaMargemEsqMm ?? 2} onChange={(e) => setV({ ...v, etiquetaMargemEsqMm: Number(e.target.value) })} /></Campo>
+          <Campo rotulo="Deslocar para baixo (mm)" ajuda="Negativo sobe a impressão"><input type="number" step={0.5} min={-5} max={10} value={v.etiquetaMargemTopoMm ?? 0} onChange={(e) => setV({ ...v, etiquetaMargemTopoMm: Number(e.target.value) })} /></Campo>
+        </>
+      )}
+      <Campo rotulo={v.etiquetaModelo === 'joia' ? 'Largura total, com o rabinho (mm)' : 'Largura da etiqueta (mm)'}><input type="number" min={15} max={120} value={v.etiquetaLarguraMm} onChange={(e) => setV({ ...v, etiquetaLarguraMm: Number(e.target.value) })} /></Campo>
       <Campo rotulo="Altura da etiqueta (mm)"><input type="number" min={8} max={80} value={v.etiquetaAlturaMm} onChange={(e) => setV({ ...v, etiquetaAlturaMm: Number(e.target.value) })} /></Campo>
       <Campo rotulo="Etiquetas por linha" ajuda="Colunas do rolo"><select value={v.etiquetaColunas} onChange={(e) => setV({ ...v, etiquetaColunas: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></Campo>
       <Campo rotulo="Texto no topo"><input maxLength={30} value={v.etiquetaTexto} onChange={(e) => setV({ ...v, etiquetaTexto: e.target.value })} /></Campo>
