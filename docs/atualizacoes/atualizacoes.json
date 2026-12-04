@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04T14:00:00-03:00",
+  "atualizadoEm": "2026-12-04T13:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -33,6 +33,10 @@
         {
           "area": "Produtos e estoque",
           "texto": "Estoque › Saldos: escolhendo um local (por exemplo, Feira do Sol), aparecem todas as peças com estoque lá, sem o limite de 300, com total de peças e valor, e botão para exportar."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Produtos › Catálogo ganhou o filtro \"Só ativos / Só inativos / Ativos e inativos\", com o selo \"Inativo\" na lista, para achar as peças inativas que vieram do Jueri."
         }
       ]
     },

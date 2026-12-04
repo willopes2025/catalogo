@@ -53,11 +53,13 @@ export class ProdutosController {
 
   @Get()
   @Permissao('produtos', 'ver')
-  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string) {
+  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string) {
     const pagina = Math.max(1, Number(paginaQ) || 1);
     const porPagina = 50;
     const f: SQL[] = [];
-    if (!inativos) f.push(eq(produtos.ativo, true));
+    // situacao: ativos (padrão), inativos ou todos; "inativos=1" (antigo) = todos.
+    if (situacao === 'inativos') f.push(eq(produtos.ativo, false));
+    else if (situacao !== 'todos' && !inativos) f.push(eq(produtos.ativo, true));
     if (categoriaId) f.push(eq(produtos.categoriaId, categoriaId));
     if (busca?.trim()) f.push(filtroBuscaProduto(busca)!);
     // Só o que tem no local (ex.: caixa do evento, depósito de onde sai a maleta).

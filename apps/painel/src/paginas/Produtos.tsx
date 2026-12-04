@@ -22,12 +22,17 @@ export function Produtos() {
   const [porFoto, setPorFoto] = useState(false);
   return (
     <>
-      <Topo eb="Produtos" titulo="Catálogo" sub={q.data ? `${q.data.total} produtos ativos` : undefined} acoes={<><Link className="botao claro" to="/produtos/precificacao">Precificação</Link>{pode('produtos', 'criar') && <Link className="botao" to="/produtos/novo">Novo produto</Link>}</>} />
+      <Topo eb="Produtos" titulo="Catálogo" sub={q.data ? `${q.data.total} produto(s) ${params.get('situacao') === 'inativos' ? 'inativos' : params.get('situacao') === 'todos' ? 'ativos e inativos' : 'ativos'}` : undefined} acoes={<><Link className="botao claro" to="/produtos/precificacao">Precificação</Link>{pode('produtos', 'criar') && <Link className="botao" to="/produtos/novo">Novo produto</Link>}</>} />
       <form className="busca" onSubmit={(e) => { e.preventDefault(); const p = new URLSearchParams(params); busca ? p.set('busca', busca) : p.delete('busca'); setParams(p); }}>
         <input placeholder="Descrição, referência ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus />
         <select value={params.get('categoriaId') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); e.target.value ? p.set('categoriaId', e.target.value) : p.delete('categoriaId'); setParams(p); }}>
           <option value="">Todas as categorias</option>
           {cats.data?.map((c) => <option key={c.id} value={c.id}>{c.caminho}</option>)}
+        </select>
+        <select value={params.get('situacao') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); e.target.value ? p.set('situacao', e.target.value) : p.delete('situacao'); setParams(p); }} aria-label="Situação">
+          <option value="">Só ativos</option>
+          <option value="inativos">Só inativos</option>
+          <option value="todos">Ativos e inativos</option>
         </select>
         <button className="botao claro">Buscar</button>
         {ia.data?.texto && <button type="button" className="botao claro" aria-expanded={porFoto} onClick={() => setPorFoto((v) => !v)}>📷 Buscar por foto</button>}
@@ -44,7 +49,7 @@ export function Produtos() {
                 <td><FotoPeca src={p.foto} alt={p.descricao} /></td>
                 <td className="muted">{p.codigoBarras}</td>
                 <td>{p.referencia}</td>
-                <td><b>{p.descricao}</b></td>
+                <td><b>{p.descricao}</b>{!p.ativo && <span className="etiqueta neutra" style={{ marginLeft: 6 }}>Inativo</span>}</td>
                 <td>{p.categoria ?? '—'}</td>
                 <td className="num">{reais(p.custo)}</td>
                 <td className="num">{reais(p.preco)}</td>
