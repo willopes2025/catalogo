@@ -31,6 +31,8 @@ export interface DadosVenda {
   clienteId?: string | null;
   itens: { codigoBarras: string; quantidade: number; desconto?: number }[];
   descontoTotal?: number;
+  /** Frete cobrado da cliente (pedido enviado); quem retira na loja fica sem frete. */
+  frete?: number;
   pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null }[];
   observacao?: string | null;
   semEstoque?: boolean;
@@ -163,8 +165,9 @@ export class VendasService {
       const descontoItens = linhas.reduce((a, l) => a + l.desconto, 0);
       const descontoTotal = d.descontoTotal ?? 0;
       const desconto = descontoItens + descontoTotal;
-      const total = subtotal - desconto;
-      if (total < 0) throw new BadRequestException('Desconto maior que o total da venda.');
+      const frete = Math.max(0, d.frete ?? 0);
+      if (subtotal - desconto < 0) throw new BadRequestException('Desconto maior que o total da venda.');
+      const total = subtotal - desconto + frete;
       if (d.tipo !== 'revenda' && desconto > aplicarPercentual(subtotal, regras.descontoMaximoPb) && !podePassarDesconto) {
         throw new ForbiddenException(`Desconto acima do limite de ${regras.descontoMaximoPb / 100}%. Peça autorização da gerência.`);
       }
@@ -185,7 +188,7 @@ export class VendasService {
 
       const [venda] = await tx
         .insert(vendas)
-        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, total, troco, observacao: d.observacao ?? null })
+        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, total, troco, observacao: d.observacao ?? null })
         .returning();
 
       for (const l of linhas) {
@@ -231,7 +234,7 @@ export class VendasService {
           });
         }
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, itens: linhas.length } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, itens: linhas.length } }, tx);
       return venda;
     });
   }
@@ -290,7 +293,8 @@ export class VendasService {
       // Valor devolvido = preço do item já com o desconto dele, menos a parte proporcional do desconto geral da venda.
       const todos = await tx.select().from(vendaItens).where(eq(vendaItens.vendaId, id));
       const somaItens = todos.reduce((a, i) => a + i.total, 0);
-      const fator = somaItens > 0 ? v.total / somaItens : 1;
+      // O frete não volta na devolução das peças.
+      const fator = somaItens > 0 ? (v.total - (v.frete ?? 0)) / somaItens : 1;
       let valor = 0;
       const pedidos = new Map<string, number>();
       for (const d of itens) pedidos.set(d.produtoId, (pedidos.get(d.produtoId) ?? 0) + d.quantidade);

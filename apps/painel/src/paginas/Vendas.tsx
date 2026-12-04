@@ -104,6 +104,7 @@ export function DetalheVenda() {
           <div className="cartao">
             <div className="resumo-linha"><span>Subtotal</span><span>{reais(v.subtotal)}</span></div>
             {v.desconto > 0 && <div className="resumo-linha"><span>Desconto</span><span className="menos">− {reais(v.desconto)}</span></div>}
+            {v.frete > 0 && <div className="resumo-linha"><span>Frete</span><span>{reais(v.frete)}</span></div>}
             <div className="resumo-linha total"><span>Total</span><span>{reais(v.total)}</span></div>
             {v.pagamentos.map((p: any) => <div key={p.id} className="resumo-linha"><span className="muted">{nomeForma(p.forma)}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}{p.maquininha ? ` · ${p.maquininha}` : ''}</span><span>{reais(p.valor)}</span></div>)}
             {v.troco > 0 && <div className="resumo-linha"><span className="muted">Troco</span><span>{reais(v.troco)}</span></div>}

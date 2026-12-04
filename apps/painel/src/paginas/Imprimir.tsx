@@ -223,6 +223,7 @@ export function ImprimirVenda() {
         <table><tbody>
           <tr><td>Subtotal</td><td className="num">{reais(v.subtotal)}</td></tr>
           {v.desconto > 0 && <tr><td>Desconto</td><td className="num">- {reais(v.desconto)}</td></tr>}
+          {v.frete > 0 && <tr><td>Frete</td><td className="num">{reais(v.frete)}</td></tr>}
           <tr><th>Total</th><th className="num">{reais(v.total)}</th></tr>
           {v.pagamentos.map((p: any) => <tr key={p.id}><td>{({ dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Cartão de débito', credito: 'Cartão de crédito', credito_loja: 'Crédito da loja', boleto: 'Boleto / crediário' } as Record<string, string>)[p.forma] ?? p.forma}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}</td><td className="num">{reais(p.valor)}</td></tr>)}
           {v.troco > 0 && <tr><td>Troco</td><td className="num">{reais(v.troco)}</td></tr>}

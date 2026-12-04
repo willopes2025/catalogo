@@ -80,7 +80,8 @@ export class PessoasController {
     if (p.tipo !== 'representante' || p.status !== 'ativo') return null;
     const [ja] = await tx.select({ id: documentos.id }).from(documentos).where(and(eq(documentos.pessoaId, p.id), eq(documentos.tipo, 'contrato'), sql`${documentos.status} <> 'cancelado'`)).limit(1);
     if (ja) return null;
-    const doc = await this.documentosSvc.gerar(tx, { pessoaId: p.id, tipo: 'contrato' }, usuarioId, false);
+    // Cadastro ainda sem os dados que o contrato usa: o contrato fica para quando completar (o cadastro salva normalmente).
+    const doc = await this.documentosSvc.gerar(tx, { pessoaId: p.id, tipo: 'contrato' }, usuarioId, false).catch(() => null);
     return doc?.id ?? null;
   }
 

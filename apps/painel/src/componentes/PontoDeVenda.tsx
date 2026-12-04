@@ -20,6 +20,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const [buscaCliente, setBuscaCliente] = useState('');
   const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
   const [descTexto, setDescTexto] = useState('');
+  const [freteTexto, setFreteTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
   const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda') });
   // Na loja e na venda avulsa, a compradora pode ser cliente ou revendedora; na revenda, só revendedora.
@@ -42,7 +43,8 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const linhas = itens.map((i) => ({ ...i, precoUsado: tipo === 'revenda' ? i.precoAtacado ?? i.preco : i.preco }));
   const subtotal = linhas.reduce((a, i) => a + i.precoUsado * i.quantidade, 0);
   const desconto = Math.min(paraCentavos(descTexto || '0'), subtotal);
-  const total = subtotal - desconto;
+  const frete = paraCentavos(freteTexto || '0');
+  const total = subtotal - desconto + frete;
   const pago = pags.reduce((a, p) => a + paraCentavos(p.valor || '0'), 0);
   const falta = Math.max(0, total - pago);
   const troco = Math.max(0, pago - total);
@@ -69,6 +71,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           clienteId: cliente?.id ?? null,
           itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })),
           descontoTotal: desconto || undefined,
+          frete: frete || undefined,
           pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null })),
           semEstoque: semEstoque === true || undefined,
         },
@@ -77,6 +80,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
       setItens([]);
       setCliente(null);
       setDescTexto('');
+      setFreteTexto('');
       setPags([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
       qc.invalidateQueries({ queryKey: ['caixa-atual'] });
       qc.invalidateQueries({ queryKey: ['vendas'] });
@@ -129,6 +133,10 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
             <input style={{ maxWidth: 120, textAlign: 'right' }} inputMode="decimal" value={descTexto} onChange={(e) => setDescTexto(e.target.value)} placeholder="0,00" />
           </div>
           {acimaLimite && <span className="muted" style={{ color: 'var(--erro)' }}>Acima do limite de {limitePct}%.</span>}
+          <div className="flex entre">
+            <span title="Só para pedido enviado; quem retira na loja fica sem frete">Frete (R$)</span>
+            <input style={{ maxWidth: 120, textAlign: 'right' }} inputMode="decimal" value={freteTexto} onChange={(e) => setFreteTexto(e.target.value)} placeholder="0,00" />
+          </div>
           <div className="resumo-linha total"><span>Total</span><span>{reais(total)}</span></div>
         </div>
         <div className="cartao coluna">

@@ -477,6 +477,13 @@
       "when": 1796329373613,
       "tag": "0067_loja_online",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796422326417,
+      "tag": "0068_habilitacao_excecao_frete",
+      "breakpoints": true
     }
   ]
 }

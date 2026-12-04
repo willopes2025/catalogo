@@ -335,6 +335,96 @@ export function Empresas() {
           </div>
         );
       })}
+      <Lojas empresasLista={q.data!} editavel={editavel} />
+    </div>
+  );
+}
+
+interface LojaLinha { id: string; nome: string; cidade: string | null; ativo: boolean; empresaId: string; empresa: string; empresaCnpj: string | null }
+
+/** Lojas (pontos de venda fixos): cada uma tem estoque, caixa e relatórios próprios; vende pelo CNPJ próprio ou de outra empresa. */
+function Lojas({ empresasLista, editavel }: { empresasLista: any[]; editavel: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['lojas-cadastro'], queryFn: () => api<LojaLinha[]>('/empresas/lojas') });
+  const [nova, setNova] = useState<null | { nome: string; cidade: string; cnpjProprio: boolean; empresaId: string; cnpj: string; razaoSocial: string; inscricaoEstadual: string; uf: string; endereco: string }>(null);
+  const [edit, setEdit] = useState<Record<string, Partial<LojaLinha>>>({});
+  const cnpj = useConsulta('cnpj');
+  const atualizar = () => { qc.invalidateQueries({ queryKey: ['lojas-cadastro'] }); qc.invalidateQueries({ queryKey: ['empresas'] }); qc.invalidateQueries({ queryKey: ['locais'] }); };
+  const criar = useMutation({
+    mutationFn: (n: NonNullable<typeof nova>) => api('/empresas/lojas', { corpo: { nome: n.nome, cidade: n.cidade || null, cnpjProprio: n.cnpjProprio, ...(n.cnpjProprio ? { empresa: { nome: n.nome, cnpj: n.cnpj, razaoSocial: n.razaoSocial || null, inscricaoEstadual: n.inscricaoEstadual || null, cidade: n.cidade || null, uf: n.uf || null, endereco: n.endereco || null } } : { empresaId: n.empresaId }) } }),
+    onSuccess: () => { setNova(null); atualizar(); },
+  });
+  const salvar = useMutation({
+    mutationFn: ({ id, d }: { id: string; d: Partial<LojaLinha> }) => api(`/empresas/lojas/${id}`, { metodo: 'PATCH', corpo: d }),
+    onSuccess: (_r, v) => { setEdit((x) => { const n = { ...x }; delete n[v.id]; return n; }); atualizar(); },
+  });
+  const matriz = empresasLista.find((e) => e.tipo === 'matriz');
+  return (
+    <div className="cartao" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="flex" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div className="secao" style={{ margin: 0 }}>Lojas</div>
+        {editavel && !nova && <button className="botao" onClick={() => setNova({ nome: '', cidade: '', cnpjProprio: false, empresaId: matriz?.id ?? empresasLista[0]?.id ?? '', cnpj: '', razaoSocial: '', inscricaoEstadual: '', uf: 'ES', endereco: '' })}>+ Nova loja</button>}
+      </div>
+      <p className="muted" style={{ margin: 0 }}>Cada loja tem estoque, caixa e vendas próprios (Vendas › Lojas) e aparece separada nos relatórios. Feiras e bazares são cadastrados em Vendas › Lojas › Eventos.</p>
+      {nova && (
+        <div className="form" style={{ border: '1px solid var(--linha)', borderRadius: 8, padding: 12 }}>
+          <Campo rotulo="Nome da loja" className="l2" ajuda="Como aparece no caixa e nos relatórios, ex.: Loja Guarapari"><input value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} autoFocus /></Campo>
+          <Campo rotulo="Cidade"><input value={nova.cidade} onChange={(e) => setNova({ ...nova, cidade: e.target.value })} /></Campo>
+          <Campo rotulo="CNPJ da loja">
+            <select value={nova.cnpjProprio ? 'sim' : 'nao'} onChange={(e) => setNova({ ...nova, cnpjProprio: e.target.value === 'sim' })}>
+              <option value="nao">Vende pelo CNPJ de outra empresa</option>
+              <option value="sim">Tem CNPJ próprio</option>
+            </select>
+          </Campo>
+          {!nova.cnpjProprio ? (
+            <Campo rotulo="Vende pelo CNPJ de" className="l2"><select value={nova.empresaId} onChange={(e) => setNova({ ...nova, empresaId: e.target.value })}>{empresasLista.map((e) => <option key={e.id} value={e.id}>{e.nome}{e.cnpj ? ` · ${e.cnpj}` : ''}</option>)}</select></Campo>
+          ) : (
+            <>
+              <Campo rotulo="CNPJ" erro={cnpj.aviso?.alvo === 'nova' && cnpj.aviso.erro ? cnpj.aviso.texto : undefined} ajuda={cnpj.aviso?.alvo === 'nova' ? cnpj.aviso.texto : undefined}>
+                <input inputMode="numeric" value={nova.cnpj} onChange={(e) => { const v = e.target.value; setNova({ ...nova, cnpj: v }); cnpj.buscar(v, (d) => setNova((x) => (x ? { ...x, ...soVazios(x, { razaoSocial: d.razaoSocial, inscricaoEstadual: d.inscricaoEstadual, cidade: d.cidade, uf: d.uf }) } : x)), 'nova'); }} />
+              </Campo>
+              <Campo rotulo="Razão social" className="l2"><input value={nova.razaoSocial} onChange={(e) => setNova({ ...nova, razaoSocial: e.target.value })} /></Campo>
+              <Campo rotulo="Inscrição estadual"><input value={nova.inscricaoEstadual} onChange={(e) => setNova({ ...nova, inscricaoEstadual: e.target.value })} /></Campo>
+              <Campo rotulo="UF"><input maxLength={2} value={nova.uf} onChange={(e) => setNova({ ...nova, uf: e.target.value.toUpperCase() })} /></Campo>
+              <Campo rotulo="Endereço" className="l2"><input value={nova.endereco} onChange={(e) => setNova({ ...nova, endereco: e.target.value })} /></Campo>
+            </>
+          )}
+          {criar.error && <div className="l4"><Erro erro={criar.error} /></div>}
+          <div className="l4 flex" style={{ gap: 8 }}>
+            <button className="botao" disabled={nova.nome.trim().length < 2 || criar.isPending} onClick={() => criar.mutate(nova)}>{criar.isPending ? 'Criando…' : 'Criar loja'}</button>
+            <button className="botao claro" onClick={() => setNova(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {salvar.error && <Erro erro={salvar.error} />}
+      {q.isLoading ? <Carregando /> : (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tabela">
+            <thead><tr><th>Loja</th><th>Cidade</th><th>Vende pelo CNPJ de</th><th>Situação</th>{editavel && <th />}</tr></thead>
+            <tbody>
+              {(q.data ?? []).map((l) => {
+                const e = { ...l, ...edit[l.id] };
+                const mudar = (d: Partial<LojaLinha>) => setEdit({ ...edit, [l.id]: { ...edit[l.id], ...d } });
+                return (
+                  <tr key={l.id} style={{ opacity: l.ativo ? 1 : 0.6 }}>
+                    <td>{editavel ? <input value={e.nome} onChange={(ev) => mudar({ nome: ev.target.value })} /> : l.nome}</td>
+                    <td>{editavel ? <input value={e.cidade ?? ''} onChange={(ev) => mudar({ cidade: ev.target.value })} /> : l.cidade ?? '—'}</td>
+                    <td>{editavel ? <select value={e.empresaId} onChange={(ev) => mudar({ empresaId: ev.target.value })}>{empresasLista.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</select> : l.empresa}</td>
+                    <td>{l.ativo ? <span className="etiqueta ok">Ativa</span> : <span className="etiqueta neutra">Desativada</span>}</td>
+                    {editavel && (
+                      <td className="flex" style={{ gap: 6 }}>
+                        <button className="botao pequeno" disabled={!edit[l.id] || salvar.isPending} onClick={() => salvar.mutate({ id: l.id, d: { nome: e.nome, cidade: e.cidade || null, empresaId: e.empresaId } })}>Salvar</button>
+                        <button className="botao claro pequeno" disabled={salvar.isPending} onClick={() => salvar.mutate({ id: l.id, d: { ativo: !l.ativo } })}>{l.ativo ? 'Desativar' : 'Reativar'}</button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {!q.data?.length && <tr><td colSpan={5} className="vazio">Nenhuma loja.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

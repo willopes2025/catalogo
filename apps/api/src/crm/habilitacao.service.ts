@@ -34,6 +34,7 @@ import {
 } from '../db/schema';
 import { CanaisService } from './canais.service';
 import { CrmService } from './crm.service';
+import { dadosDoCard } from './dados-do-card';
 import { dentroDaJanela } from './fila-envio.service';
 import { normalizarTelefone } from './telefone';
 
@@ -188,7 +189,7 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     if (!h?.comercialEm && !p) throw new BadRequestException('Falta a aprovação comercial. Use "Aprovação comercial" no card.');
     if (e.chave === 'documentos') return;
     const s = await this.situacao(l.id, db);
-    if (!s.completo) {
+    if (!s.completo && !h?.excecaoEm) {
       const falta = [...s.faltaEnviar.map((i) => i.nome), ...s.aConferir.map((i) => `${i.nome} (conferir)`), ...(s.refsFaltando ? [`${s.refsFaltando} referência(s)`] : [])];
       throw new BadRequestException(`A documentação não está completa. Falta: ${falta.join(', ')}.`);
     }
@@ -250,6 +251,9 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       aConferir: s.aConferir.length,
       completo: s.completo,
       contrato: contrato ? { id: contrato.id, status: contrato.status, assinadoEm: contrato.assinadoEm, link: `${urlPublica()}/assinar/${contrato.token}` } : null,
+      // Dados do cadastro que o contrato precisa e estão vazios (o contrato não sai sem eles).
+      dadosFaltando: pessoaId && contrato?.status !== 'assinado' ? await this.dadosFaltando(leadId).catch(() => []) : [],
+      excecao: h.excecaoEm ? { em: h.excecaoEm, por: await nomes(h.excecaoPor), motivo: h.excecaoMotivo } : null,
       lembretes: h.lembretes,
       ultimoLembreteEm: h.ultimoLembreteEm,
       // Fotos e PDFs que a candidata mandou no WhatsApp: viram documento com um clique.
@@ -297,6 +301,9 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       const [c] = await tx.select().from(candidaturas).where(eq(candidaturas.id, candidaturaId)).for('update');
       if (!c) throw new NotFoundException('Candidata não encontrada.');
       const [card] = await tx.select().from(crmLeads).where(eq(crmLeads.candidaturaId, candidaturaId));
+      const [ctCard] = card ? await tx.select({ ex: crmContatos.camposExtras, email: crmContatos.email }).from(crmContatos).where(eq(crmContatos.id, card.contatoId)) : [];
+      // Respostas dos formulários guardadas no card e no contato (CPF, e-mail, nascimento, endereço, onde trabalha…).
+      const doCard = dadosDoCard(card?.camposExtras as Record<string, unknown>, ctCard?.ex);
       const destino = cfg.ativo ? 'documentos' : 'aprovada';
       // Já aprovada (o card foi arrastado de volta sem querer): só devolve o card, sem criar outra revendedora.
       if (c.pessoaId) {
@@ -310,8 +317,9 @@ export class HabilitacaoService implements OnApplicationBootstrap {
         }
         return { pessoaId: c.pessoaId, jaAprovada: true, habilitacao: cfg.ativo };
       }
-      if (c.cpf) {
-        const [dup] = await tx.select({ id: pessoas.id, nome: pessoas.nome }).from(pessoas).where(and(eq(pessoas.documento, c.cpf), eq(pessoas.tipo, 'representante')));
+      const cpfDup = c.cpf ?? doCard.documento;
+      if (cpfDup) {
+        const [dup] = await tx.select({ id: pessoas.id, nome: pessoas.nome }).from(pessoas).where(and(eq(pessoas.documento, cpfDup), eq(pessoas.tipo, 'representante')));
         if (dup) throw new BadRequestException(`Já existe representante com este CPF: ${dup.nome}.`);
       }
       const regras = await this.config.regras(tx);
@@ -324,13 +332,14 @@ export class HabilitacaoService implements OnApplicationBootstrap {
         .values({
           tipo: 'representante',
           tipoDocumento: 'cpf',
-          documento: c.cpf,
+          ...doCard,
+          documento: c.cpf ?? doCard.documento ?? null,
           nome: c.nome,
           telefone1: c.telefone,
-          email: c.email,
-          cidade: c.cidade,
-          uf: c.uf,
-          instagram: c.instagram,
+          email: c.email ?? doCard.email ?? ctCard?.email ?? null,
+          cidade: c.cidade ?? doCard.cidade ?? null,
+          uf: c.uf ?? doCard.uf ?? null,
+          instagram: c.instagram ?? doCard.instagram ?? null,
           modeloTrabalho,
           limiteCredito: regras.limiteInicial,
           status: cfg.ativo ? 'triagem' : 'ativo',
@@ -358,7 +367,8 @@ export class HabilitacaoService implements OnApplicationBootstrap {
         if (alvo && card.etapaId !== alvo.etapaId) await this.crm.moverLead(card.id, alvo.etapaId, { usuarioId: u.id, origem: 'habilitacao' }, tx);
       }
       // Fluxo antigo: contrato já gerado. Na habilitação, o contrato só sai com a documentação completa.
-      const contrato = cfg.ativo ? null : await this.documentosSvc.gerar(tx, { pessoaId: p.id, tipo: 'contrato' }, u.id, false);
+      // Faltando dado no cadastro, a aprovação vale e o contrato fica para depois (é gerado no cadastro quando completar).
+      const contrato = cfg.ativo ? null : await this.documentosSvc.gerar(tx, { pessoaId: p.id, tipo: 'contrato' }, u.id, false).catch(() => null);
       return { pessoaId: p.id, contratoId: contrato?.id ?? null, habilitacao: cfg.ativo };
     });
   }
@@ -503,15 +513,80 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     return p;
   }
 
+  /** Caso excepcional: o jurídico deixa seguir para o contrato sem a documentação completa (fica registrado com o motivo). */
+  async liberarExcecao(leadId: string, motivo: string, u: UsuarioLogado) {
+    if (!(await this.podeJuridico(u))) throw new ForbiddenException('Só o jurídico libera a candidata sem a documentação completa.');
+    await this.garantir(leadId);
+    await this.db.update(habilitacoes).set({ excecaoEm: new Date(), excecaoPor: u.id, excecaoMotivo: motivo, atualizadoEm: new Date() }).where(eq(habilitacoes.leadId, leadId));
+    await this.crm.evento(leadId, 'sistema', `⚠ Liberada sem a documentação completa por ${u.nome}. Motivo: ${motivo}`, u.id);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'liberar_excecao', entidade: 'habilitacao', entidadeId: leadId, dados: { motivo } });
+    const l = await this.lead(leadId);
+    const etapa = await this.etapaDoLead(l);
+    if (etapa?.chave === 'documentos') await this.irPara(leadId, 'contrato', u.id);
+    return this.garantirContrato(leadId, u.id, true).catch((e) => ({ ok: false, motivo: (e as Error).message }));
+  }
+
+  /** Cancela o link do contrato que ainda não foi assinado (dados errados, modelo errado…). Depois, "Gerar contrato" faz outro. */
+  async cancelarContrato(leadId: string, u: UsuarioLogado) {
+    const l = await this.lead(leadId);
+    const c = await this.contratoAtual(l);
+    if (!c) throw new BadRequestException('Não há contrato para cancelar.');
+    if (c.status === 'assinado') throw new BadRequestException('O contrato já foi assinado; não dá para cancelar o link.');
+    await this.db.update(documentos).set({ status: 'cancelado' }).where(eq(documentos.id, c.id));
+    await this.db.update(habilitacoes).set({ contratoId: null, atualizadoEm: new Date() }).where(eq(habilitacoes.leadId, leadId));
+    await this.crm.evento(leadId, 'sistema', `🚫 Link do contrato cancelado por ${u.nome}. Se a candidata abrir, o link não vale mais.`, u.id);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'cancelar_contrato', entidade: 'documento', entidadeId: c.id });
+    return { ok: true };
+  }
+
+  /** Passa para o cadastro da revendedora o que a candidata respondeu nos formulários e ainda está vazio no cadastro. */
+  async completarCadastro(leadId: string, db: Executor = this.db) {
+    const l = await this.lead(leadId, db);
+    const pessoaId = await this.pessoaDoLead(l, db);
+    if (!pessoaId) return [];
+    const [ct] = await db.select({ ex: crmContatos.camposExtras, email: crmContatos.email }).from(crmContatos).where(eq(crmContatos.id, l.contatoId));
+    const d = dadosDoCard(l.camposExtras as Record<string, unknown>, ct?.ex);
+    if (ct?.email && !d.email) d.email = ct.email;
+    const [p] = await db.select().from(pessoas).where(eq(pessoas.id, pessoaId));
+    if (!p) return [];
+    const mapa: Record<keyof typeof d, keyof typeof p> = { documento: 'documento', email: 'email', nascimento: 'nascimento', rg: 'rg', profissao: 'profissao', estadoCivil: 'estadoCivil', localTrabalho: 'localTrabalho', cep: 'cep', logradouro: 'logradouro', numero: 'numero', complemento: 'complemento', bairro: 'bairro', cidade: 'cidade', uf: 'uf', instagram: 'instagram' };
+    const set: Record<string, string> = {};
+    for (const [k, v] of Object.entries(d) as [keyof typeof d, string][]) if (v && !p[mapa[k]]) set[mapa[k]] = v;
+    if (set.documento) {
+      const [dup] = await db.select({ id: pessoas.id }).from(pessoas).where(and(eq(pessoas.documento, set.documento), eq(pessoas.tipo, 'representante'), sql`${pessoas.id} <> ${pessoaId}`));
+      if (dup) delete set.documento;
+    }
+    if (Object.keys(set).length) await db.update(pessoas).set(set).where(eq(pessoas.id, pessoaId));
+    return Object.keys(set);
+  }
+
+  /** O que falta no cadastro para o contrato sair (usa os campos que o modelo de contrato tem). */
+  async dadosFaltando(leadId: string) {
+    const l = await this.lead(leadId);
+    const pessoaId = await this.pessoaDoLead(l);
+    if (!pessoaId) return [];
+    await this.completarCadastro(leadId);
+    return this.documentosSvc.faltando(pessoaId, 'contrato');
+  }
+
   private async gerarContrato(leadId: string, usuarioId: string | null, reenviar: boolean) {
     const l = await this.lead(leadId);
     const pessoaId = await this.pessoaDoLead(l);
     if (!pessoaId) throw new BadRequestException('Falta a aprovação comercial (a revendedora ainda não foi criada).');
     const s = await this.situacao(leadId);
-    if (!s.completo) throw new BadRequestException('O contrato só sai com a documentação completa.');
+    const [h] = await this.db.select({ excecaoEm: habilitacoes.excecaoEm }).from(habilitacoes).where(eq(habilitacoes.leadId, leadId));
+    if (!s.completo && !h?.excecaoEm) throw new BadRequestException('O contrato só sai com a documentação completa (ou com a liberação excepcional do jurídico).');
     let c = await this.contratoAtual(l);
     let novo = false;
     if (!c) {
+      const falta = await this.dadosFaltando(leadId);
+      if (falta.length) {
+        const msg = `Faltam no cadastro: ${falta.join(', ')}. Complete o cadastro da revendedora e use "Gerar contrato".`;
+        await this.crm.evento(leadId, 'sistema', `⚠ Contrato não gerado. ${msg}`, usuarioId);
+        if (reenviar) throw new BadRequestException(`O contrato não foi gerado. ${msg}`);
+        await this.tarefaParaJuridico(leadId, 'Completar o cadastro para gerar o contrato', 1).catch(() => undefined);
+        return { ok: false, motivo: msg };
+      }
       const g = await this.documentosSvc.gerar(this.db, { pessoaId, tipo: 'contrato' }, usuarioId, false);
       if (!g) {
         await this.crm.evento(leadId, 'sistema', '⚠ Não há modelo de contrato ativo (Configurações › Modelos de documento): o contrato não foi gerado.', usuarioId);
@@ -565,7 +640,10 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     const pessoaId = await this.pessoaDoLead(l);
     if (!pessoaId) throw new BadRequestException('Falta a aprovação comercial.');
     const s = await this.situacao(leadId);
-    if (!s.completo) throw new BadRequestException('A documentação não está completa.');
+    if (!s.completo) {
+      const [hx] = await this.db.select({ excecaoEm: habilitacoes.excecaoEm }).from(habilitacoes).where(eq(habilitacoes.leadId, leadId));
+      if (!hx?.excecaoEm) throw new BadRequestException('A documentação não está completa.');
+    }
     const c = await this.contratoAtual(l);
     if (c?.status !== 'assinado') throw new BadRequestException('O contrato ainda não foi assinado.');
     await this.garantir(leadId);

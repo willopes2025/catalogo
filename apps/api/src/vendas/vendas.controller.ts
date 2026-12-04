@@ -18,6 +18,7 @@ const vendaSchema = z.object({
   observacao: z.string().max(500).nullable().optional(),
   /** Vender mesmo sem saldo no local: o estoque fica negativo e é acertado no inventário. */
   semEstoque: z.boolean().optional(),
+  frete: centavos.optional(),
 });
 
 @Controller()

@@ -138,7 +138,29 @@ export class DocumentosService {
     return lista[0] ?? null;
   }
 
+  /**
+   * Dados do cadastro que o modelo usa e estão vazios (ex.: CPF, endereço, e-mail). O contrato não sai com
+   * buraco: sem esses dados ele não é gerado nem enviado.
+   */
+  async faltando(pessoaId: string, tipo: TipoDoc, db: Tx | Db = this.db): Promise<string[]> {
+    const regras = await this.config.regrasDaRepresentante(pessoaId, db as Tx);
+    const { pessoa, valores } = await this.valores(db, pessoaId, null, regras);
+    const modelo = await this.modeloPara(db, tipo, pessoa.modeloTrabalho);
+    const usadas = new Set([...`${modelo?.titulo ?? ''}\n${modelo?.conteudo ?? ''}`.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1].toLowerCase()));
+    const doCadastro = ['nome', 'cpf', 'rg', 'endereco', 'cidade', 'uf', 'cep', 'telefone', 'email', 'estado_civil', 'profissao', 'modelo_trabalho'];
+    // Sempre: nome, CPF (a assinatura confere) e um jeito de mandar o link.
+    const exigir = new Set(['nome', 'cpf', ...doCadastro.filter((v) => usadas.has(v))]);
+    const rotulo = new Map<string, string>(VARIAVEIS.map(([k, r]) => [k, r]));
+    const falta = [...exigir].filter((k) => !valores[k]?.toString().trim()).map((k) => rotulo.get(k) ?? k);
+    if (!valores.email && !valores.telefone) falta.push('E-mail ou telefone (para mandar o link)');
+    return falta;
+  }
+
   async gerar(tx: Tx | Db, d: { pessoaId: string; tipo: TipoDoc; maletaId?: string | null; modeloId?: string }, usuarioId: string | null, exigirModelo = true) {
+    if (d.tipo === 'contrato') {
+      const falta = await this.faltando(d.pessoaId, 'contrato', tx);
+      if (falta.length) throw new BadRequestException(`O contrato não foi gerado: faltam no cadastro ${falta.join(', ')}. Complete o cadastro e gere de novo.`);
+    }
     const regras = await this.config.regrasDaRepresentante(d.pessoaId, tx as Tx);
     const { pessoa, valores } = await this.valores(tx, d.pessoaId, d.maletaId ?? null, regras);
     const modelo = await this.modeloPara(tx, d.tipo, pessoa.modeloTrabalho, d.modeloId);

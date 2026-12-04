@@ -81,6 +81,11 @@ export function FichaProduto() {
   const [f, setF] = useState<Record<string, any>>({ exibeCatalogo: true, ativo: true, estoqueMinimo: 0 });
   const [din, setDin] = useState<Record<string, string>>({ custo: '', preco: '', precoAtacado: '' });
   const [extra, setExtra] = useState<Record<string, string>>({});
+  const [inicial, setInicial] = useState({ localId: '', quantidade: '' });
+  const [salvo, setSalvo] = useState<{ id: string; codigoBarras: string; descricao: string; pecas: number } | null>(null);
+  const [qtdEtq, setQtdEtq] = useState('1');
+  const [outro, setOutro] = useState(false);
+  const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<{ id: string; nome: string; tipo: string }[]>('/estoque/locais'), enabled: novo });
   const q = useQuery({ queryKey: ['produto', id], queryFn: () => api<Record<string, any>>(`/produtos/${id}`), enabled: !novo });
   const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; nome: string; caminho: string }[]>('/produtos/categorias') });
   const lotes = useQuery({ queryKey: ['lotes'], queryFn: () => api<{ id: string; codigo: string }[]>('/lotes') });
@@ -98,7 +103,7 @@ export function FichaProduto() {
     }
   }, [q.data]);
   const salvar = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const { estoque, fornecedor, criadoEm, atualizadoEm, id: _i, fotos, idJueri, ...c } = f;
       c.loteBanhoId = c.loteBanhoId || null;
       for (const k of DINHEIRO) c[k] = din[k] ? paraCentavos(din[k]) : k === 'precoAtacado' ? null : 0;
@@ -108,10 +113,58 @@ export function FichaProduto() {
       for (const [k] of PCTS) c[k] = textoPb(extra[k] ?? '');
       c.medidas = Object.fromEntries(MEDIDAS.filter(([k]) => extra[`m_${k}`]?.trim()).map(([k]) => [k, Number(extra[`m_${k}`].replace(',', '.')) || 0]));
       c.marketplaces = (extra.marketplaces ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-      return novo ? api<any>('/produtos', { corpo: c }) : api<any>(`/produtos/${id}`, { metodo: 'PATCH', corpo: c });
+      if (!novo) return api<any>(`/produtos/${id}`, { metodo: 'PATCH', corpo: c });
+      const p = await api<any>('/produtos', { corpo: c });
+      // Estoque inicial já no cadastro (vira uma entrada de mercadoria no local escolhido).
+      const qtd = Number(inicial.quantidade) || 0;
+      if (qtd > 0 && inicial.localId) await api('/estoque/entradas', { corpo: { destinoId: inicial.localId, motivo: 'Estoque inicial no cadastro do produto', itens: [{ codigoBarras: p.codigoBarras, quantidade: qtd }] } });
+      return { ...p, pecas: qtd > 0 && inicial.localId ? qtd : 0 };
     },
-    onSuccess: (p) => { qc.invalidateQueries({ queryKey: ['produtos'] }); if (novo) navegar(`/produtos/${p.id}`, { replace: true }); },
+    onSuccess: (p) => {
+      qc.invalidateQueries({ queryKey: ['produtos'] });
+      if (!novo) return;
+      setSalvo({ id: p.id, codigoBarras: p.codigoBarras, descricao: p.descricao, pecas: p.pecas });
+      setQtdEtq(String(p.pecas || 1));
+      if (outro) {
+        // Cadastrar outro: mantém o que costuma repetir (categoria, banho, fiscal, custo e preços) e limpa o resto.
+        setF((x) => ({ exibeCatalogo: x.exibeCatalogo, ativo: true, estoqueMinimo: 0, categoriaId: x.categoriaId, tipoBanho: x.tipoBanho, pesoBanho: x.pesoBanho, milesimos: x.milesimos, loteBanhoId: x.loteBanhoId, ncm: x.ncm, cfop: x.cfop, cor: x.cor }));
+        setInicial((x) => ({ ...x, quantidade: '' }));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else navegar(`/produtos/${p.id}`, { replace: true, state: { salvo: true } });
+    },
   });
+  /** Etiquetas desta peça direto na impressão (sem mexer na fila do Estoque). */
+  const imprimir = (prod: { codigoBarras: string; referencia?: string; descricao: string; preco?: number }, qtd: number) => {
+    try { localStorage.setItem('aritana-etiquetas-avulsas', JSON.stringify([{ codigoBarras: prod.codigoBarras, referencia: prod.referencia ?? prod.codigoBarras, descricao: prod.descricao, preco: prod.preco ?? 0, quantidade: Math.max(1, Math.min(500, qtd || 1)) }])); } catch { /* sem armazenamento: abre a fila normal */ }
+    window.open('/imprimir/etiquetas?avulso=1', '_blank');
+  };
+  // Preço x lucro, como no Jueri: digitar o lucro calcula o preço; digitar o preço calcula o lucro. Atacado sugerido = metade do varejo.
+  const lucroDe = (precoC: number, custoC: number) => (custoC > 0 ? String(Math.round(((precoC - custoC) * 10000) / custoC) / 100).replace('.', ',') : '');
+  const precoPorLucro = (custoC: number, lucroTxt: string) => { const l = Number(lucroTxt.replace(',', '.')); return custoC > 0 && Number.isFinite(l) && lucroTxt.trim() ? Math.round(custoC * (1 + l / 100)) : null; };
+  const mudarPreco = (txt: string) => {
+    const c = paraCentavos(din.custo || '0');
+    const pv = paraCentavos(txt || '0');
+    const atacadoAuto = !din.precoAtacado || paraCentavos(din.precoAtacado) === Math.round(paraCentavos(din.preco || '0') / 2);
+    const pa = atacadoAuto && pv ? Math.round(pv / 2) : paraCentavos(din.precoAtacado || '0');
+    setDin({ ...din, preco: txt, ...(atacadoAuto && pv ? { precoAtacado: centavosParaTexto(pa) } : {}) });
+    setExtra((x) => ({ ...x, lucroVarejoPb: pv ? lucroDe(pv, c) : x.lucroVarejoPb, ...(atacadoAuto && pv ? { lucroAtacadoPb: lucroDe(pa, c) } : {}) }));
+  };
+  const mudarLucro = (k: 'lucroVarejoPb' | 'lucroAtacadoPb', txt: string) => {
+    const c = paraCentavos(din.custo || '0');
+    const novoPreco = precoPorLucro(c, txt);
+    setExtra((x) => ({ ...x, [k]: txt }));
+    if (novoPreco == null) return;
+    if (k === 'lucroVarejoPb') {
+      const atacadoAuto = !din.precoAtacado || paraCentavos(din.precoAtacado) === Math.round(paraCentavos(din.preco || '0') / 2);
+      setDin({ ...din, preco: centavosParaTexto(novoPreco), ...(atacadoAuto ? { precoAtacado: centavosParaTexto(Math.round(novoPreco / 2)) } : {}) });
+      if (atacadoAuto) setExtra((x) => ({ ...x, [k]: txt, lucroAtacadoPb: lucroDe(Math.round(novoPreco / 2), c) }));
+    } else setDin({ ...din, precoAtacado: centavosParaTexto(novoPreco) });
+  };
+  const mudarCusto = (txt: string) => {
+    const c = paraCentavos(txt || '0');
+    const pv = precoPorLucro(c, extra.lucroVarejoPb ?? '');
+    setDin({ ...din, custo: txt, ...(pv != null ? { preco: centavosParaTexto(pv) } : {}) });
+  };
   const campos = salvar.error instanceof ErroApi ? salvar.error.dados.campos ?? {} : {};
   if (!novo && q.isLoading) return <Carregando />;
   const editavel = novo ? pode('produtos', 'criar') : pode('produtos', 'editar');
@@ -121,14 +174,31 @@ export function FichaProduto() {
   const preco = paraCentavos(din.preco || '0');
   return (
     <>
-      <Topo eb={novo ? 'Produtos · Novo' : `Produtos · ${f.codigoBarras ?? ''}`} titulo={novo ? 'Novo produto' : f.descricao} acoes={editavel && <button className="botao" onClick={() => salvar.mutate()} disabled={salvar.isPending}>Salvar</button>} />
-      {salvar.isSuccess && <div className="aviso ok" style={{ marginBottom: 12 }}>Produto salvo.</div>}
+      <Topo eb={novo ? 'Produtos · Novo' : `Produtos · ${f.codigoBarras ?? ''}`} titulo={novo ? 'Novo produto' : f.descricao} acoes={<div className="flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {!novo && f.codigoBarras && (
+          <span className="flex" style={{ gap: 4, alignItems: 'center' }}>
+            <input type="number" min={1} max={500} value={qtdEtq} onChange={(e) => setQtdEtq(e.target.value)} style={{ width: 64 }} aria-label="Quantidade de etiquetas" />
+            <button className="botao claro" onClick={() => imprimir({ codigoBarras: f.codigoBarras, referencia: f.referencia, descricao: f.descricao, preco: paraCentavos(din.preco || '0') }, Number(qtdEtq))}>Imprimir etiquetas</button>
+          </span>
+        )}
+        {editavel && novo && <button className="botao claro" onClick={() => { setOutro(true); salvar.mutate(); }} disabled={salvar.isPending}>Salvar e cadastrar outro</button>}
+        {editavel && <button className="botao" onClick={() => { setOutro(false); salvar.mutate(); }} disabled={salvar.isPending}>Salvar</button>}
+      </div>} />
+      {salvo && novo && (
+        <div className="aviso ok flex" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>Produto <b>{salvo.descricao}</b> salvo · código <b>{salvo.codigoBarras}</b>{salvo.pecas ? ` · ${salvo.pecas} peça(s) no estoque` : ''}.</span>
+          <input type="number" min={1} max={500} value={qtdEtq} onChange={(e) => setQtdEtq(e.target.value)} style={{ width: 64 }} aria-label="Quantidade de etiquetas" />
+          <button className="botao pequeno" onClick={() => imprimir({ codigoBarras: salvo.codigoBarras, descricao: salvo.descricao }, Number(qtdEtq))}>Imprimir etiquetas</button>
+          <Link to={`/produtos/${salvo.id}`}>Abrir o produto</Link>
+        </div>
+      )}
+      {salvar.isSuccess && !novo && <div className="aviso ok" style={{ marginBottom: 12 }}>Produto salvo.</div>}
       {salvar.error && <div style={{ marginBottom: 12 }}><Erro erro={salvar.error} /></div>}
       <div className="grade" style={{ gridTemplateColumns: '2fr 1fr' }}>
         <div className="cartao form">
           <div className="secao">Dados</div>
           {inp('descricao', 'Descrição', 'l2')}
-          {inp('referencia', 'Referência')}
+          {inp('referencia', 'Referência', '', { placeholder: 'Opcional (fica o código)' })}
           {inp('codigoBarras', 'Código de barras', '', { placeholder: novo ? 'Gerado se ficar vazio' : '' })}
           {inp('ean', 'EAN de fábrica', '', { placeholder: 'Se diferente do código de barras' })}
           <Campo rotulo="Categoria"><select value={f.categoriaId ?? ''} onChange={(e) => setF({ ...f, categoriaId: e.target.value || null })} disabled={!editavel}><option value="">—</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.caminho}</option>)}</select></Campo>
@@ -144,11 +214,12 @@ export function FichaProduto() {
           {inp('estoqueMaximo', 'Estoque máximo', '', { type: 'number', min: 0 })}
           <Campo rotulo="Descrição completa (catálogo)" className="l4"><textarea rows={2} value={f.descricaoCompleta ?? ''} onChange={set('descricaoCompleta')} disabled={!editavel} /></Campo>
           <div className="secao">Valores</div>
-          <Campo rotulo="Custo (R$)" erro={campos.custo}><input value={din.custo} onChange={(e) => setDin({ ...din, custo: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>
-          <Campo rotulo="Preço de varejo (R$)" erro={campos.preco}><input value={din.preco} onChange={(e) => setDin({ ...din, preco: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>
-          <Campo rotulo="Preço de atacado (R$)"><input value={din.precoAtacado} onChange={(e) => setDin({ ...din, precoAtacado: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>
-          <Campo rotulo="Margem"><input value={preco ? pct(Math.round(((preco - custo) * 10000) / preco)) : '—'} disabled /></Campo>
-          {PCTS.slice(0, 2).map(([k, r]) => <Campo key={k} rotulo={r}><input value={extra[k] ?? ''} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>)}
+          <Campo rotulo="Custo (R$)" erro={campos.custo}><input value={din.custo} onChange={(e) => mudarCusto(e.target.value)} inputMode="decimal" disabled={!editavel} /></Campo>
+          <Campo rotulo="Lucro varejo (%)" ajuda="Digite o lucro e o preço sai sozinho"><input value={extra.lucroVarejoPb ?? ''} onChange={(e) => mudarLucro('lucroVarejoPb', e.target.value)} inputMode="decimal" disabled={!editavel} /></Campo>
+          <Campo rotulo="Preço de varejo (R$)" erro={campos.preco}><input value={din.preco} onChange={(e) => mudarPreco(e.target.value)} inputMode="decimal" disabled={!editavel} /></Campo>
+          <Campo rotulo="Lucro sobre o custo" ajuda={preco ? `Margem sobre o preço: ${pct(Math.round(((preco - custo) * 10000) / preco))}` : undefined}><input value={custo > 0 && preco ? `${pct(Math.round(((preco - custo) * 10000) / custo))} · ${(preco / custo).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}×` : '—'} disabled /></Campo>
+          <Campo rotulo="Lucro atacado (%)"><input value={extra.lucroAtacadoPb ?? ''} onChange={(e) => mudarLucro('lucroAtacadoPb', e.target.value)} inputMode="decimal" disabled={!editavel} /></Campo>
+          <Campo rotulo="Preço de atacado (R$)" ajuda="Sugerido: metade do varejo"><input value={din.precoAtacado} onChange={(e) => { const c = paraCentavos(din.custo || '0'); setDin({ ...din, precoAtacado: e.target.value }); setExtra((x) => ({ ...x, lucroAtacadoPb: e.target.value ? lucroDe(paraCentavos(e.target.value), c) : '' })); }} inputMode="decimal" disabled={!editavel} /></Campo>
           <details className="l4"><summary className="muted">Composição do custo</summary><div className="form" style={{ marginTop: 8 }}>
             {CUSTOS.map(([k, r]) => <Campo key={k} rotulo={`${r} (R$)`}><input value={extra[`c_${k}`] ?? ''} onChange={(e) => setExtra({ ...extra, [`c_${k}`]: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>)}
           </div></details>
@@ -164,6 +235,13 @@ export function FichaProduto() {
           <div className="campo l2"><label>&nbsp;</label><div className="flex"><label className="check"><input type="checkbox" checked={!!f.exibeCatalogo} onChange={(e) => setF({ ...f, exibeCatalogo: e.target.checked })} disabled={!editavel || !pode('configuracoes', 'editar')} title={pode('configuracoes', 'editar') ? undefined : 'Só a gestão libera peças no catálogo'} /> Aparece no catálogo</label><label className="check"><input type="checkbox" checked={!!f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} disabled={!editavel} /> Ativo</label></div></div>
         </div>
         <div className="cartao">
+          {novo && (
+            <div className="form" style={{ marginBottom: 14 }}>
+              <div className="secao l4">Estoque inicial</div>
+              <Campo rotulo="Local" className="l2"><select value={inicial.localId} onChange={(e) => setInicial({ ...inicial, localId: e.target.value })} disabled={!editavel || !pode('estoque', 'criar')}><option value="">Não lançar agora</option>{locais.data?.filter((l) => l.tipo !== 'maleta').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
+              <Campo rotulo="Quantidade" className="l2"><input type="number" min={0} value={inicial.quantidade} onChange={(e) => setInicial({ ...inicial, quantidade: e.target.value })} disabled={!editavel || !inicial.localId} /></Campo>
+            </div>
+          )}
           {novo ? <p className="muted">Salve o produto para colocar as fotos.</p> : <FotosProduto produtoId={f.id} fotos={f.fotos ?? []} mudou={(fotos) => setF((x: any) => ({ ...x, fotos }))} />}
           <h3 style={{ marginBottom: 10 }}>Estoque por local</h3>
           {f.estoque?.length ? f.estoque.map((e: any, i: number) => <div key={i} className="resumo-linha"><span>{e.local}</span><b>{e.quantidade}</b></div>) : <p className="muted">Sem estoque.</p>}

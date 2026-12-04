@@ -23,6 +23,8 @@ export function Eventos() {
   const [ate, setAte] = useState('');
   const [form, setForm] = useState<Partial<Evento> | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [busca, setBusca] = useState('');
+  const [esconderEncerrados, setEsconderEncerrados] = useState(false);
   const verResultado = pode('financeiro', 'ver');
   const eventos = useQuery({ queryKey: ['eventos'], queryFn: () => api<Evento[]>('/eventos') });
   const res = useQuery({
@@ -30,7 +32,11 @@ export function Eventos() {
     queryFn: () => api<{ eventos: Resultado[] }>(`/financeiro/eventos/resultado?${new URLSearchParams({ ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(visao ? { empresaId: visao } : {}) })}`),
     enabled: verResultado,
   });
-  const lista = (eventos.data ?? []).filter((e) => !visao || e.empresaId === visao);
+  const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const lista = (eventos.data ?? []).filter((e) => (!visao || e.empresaId === visao) && (!esconderEncerrados || e.ativo) && (!busca.trim() || semAcento(`${e.nome} ${e.cidade ?? ''}`).includes(semAcento(busca.trim()))));
+  // Mesmo evento repetido (várias edições): conta quantas vezes aconteceu, para comparar uma edição com a outra.
+  const edicoes = new Map<string, number>();
+  for (const e of eventos.data ?? []) edicoes.set(semAcento(e.nome), (edicoes.get(semAcento(e.nome)) ?? 0) + 1);
   const porId = new Map((res.data?.eventos ?? []).map((r) => [r.id, r]));
   const soma = (k: keyof Resultado) => lista.reduce((a, e) => a + Number(porId.get(e.id)?.[k] ?? 0), 0);
 
@@ -47,7 +53,11 @@ export function Eventos() {
           </div>
         }
       />
-      {form && <FormEvento ev={form} fechar={() => setForm(null)} />}
+      {form && <FormEvento key={form.id ?? `novo-${form.nome ?? ""}-${form.cidade ?? ""}`} ev={form} fechar={() => setForm(null)} />}
+      <div className="busca" style={{ marginBottom: 6 }}>
+        <input placeholder="Buscar evento (ex.: Feira do Sol, para comparar as edições)" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ minWidth: 260 }} />
+        <label className="check"><input type="checkbox" checked={esconderEncerrados} onChange={(e) => setEsconderEncerrados(e.target.checked)} /> Esconder encerrados</label>
+      </div>
       {verResultado && (
         <div className="busca">
           <label className="flex" style={{ gap: 6 }}>De <input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
@@ -77,7 +87,7 @@ export function Eventos() {
                 return (
                   <tr key={e.id} className={aberto === e.id ? 'selecionada' : ''}>
                     <td>
-                      <b>{e.nome}</b> {!e.ativo && <span className="etiqueta neutra">Encerrado</span>}
+                      <b>{e.nome}</b> {!e.ativo && <span className="etiqueta neutra">Encerrado</span>}{(edicoes.get(semAcento(e.nome)) ?? 0) > 1 && <button className="link" style={{ marginLeft: 6, fontSize: 12 }} onClick={() => setBusca(e.nome)}>{edicoes.get(semAcento(e.nome))} edições</button>}
                       <div className="muted" style={{ fontSize: 12 }}>{periodoTexto(e)}{e.cidade ? ` · ${e.cidade}` : ''}{eventos.data!.some((x) => x.empresaId !== e.empresaId) ? ` · ${e.empresa}` : ''}</div>
                     </td>
                     {verResultado && (
@@ -93,6 +103,7 @@ export function Eventos() {
                       <div className="flex" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                         {verResultado && <button className="botao claro pequeno" onClick={() => setAberto(aberto === e.id ? null : e.id)}>{aberto === e.id ? 'Fechar' : 'Detalhes'}</button>}
                         {pode('lojas', 'editar') && <button className="botao claro pequeno" onClick={() => setForm(e)}>Editar</button>}
+                        {pode('lojas', 'editar') && <button className="botao claro pequeno" title="Cria o mesmo evento com datas novas (centro de custo separado, para comparar as edições)" onClick={() => setForm({ nome: e.nome, empresaId: e.empresaId, cidade: e.cidade, observacao: e.observacao, latitude: e.latitude, longitude: e.longitude, raioM: e.raioM, ativo: true })}>Nova edição</button>}
                       </div>
                     </td>
                   </tr>

@@ -23,6 +23,8 @@ export interface EstadoHabilitacao {
   aConferir: number;
   completo: boolean;
   contrato: { id: string; status: string; assinadoEm: string | null; link: string } | null;
+  dadosFaltando?: string[];
+  excecao?: { em: string; por: string | null; motivo: string | null } | null;
   lembretes: number;
   ultimoLembreteEm: string | null;
   midiasConversa: { id: string; tipo: string; midia: string; midiaNome: string | null; criadoEm: string }[];
@@ -74,6 +76,7 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
   const [modelo, setModelo] = useState('consignado');
   const [recusa, setRecusa] = useState<{ id: string; motivo: string } | null>(null);
   const [refs, setRefs] = useState<{ nome: string; telefone: string; relacao: string }[] | null>(null);
+  const [excecao, setExcecao] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [usar, setUsar] = useState<{ mensagemId: string; item: string } | null>(null);
   const atualizar = () => {
@@ -209,16 +212,40 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
 
           <div className="bloco">
             <h3>Contrato e aprovação final</h3>
-            {!h.completo ? (
-              <p className="muted">O contrato é gerado e enviado sozinho quando todos os documentos estiverem aprovados e as referências preenchidas.</p>
+            {!!h.dadosFaltando?.length && h.pessoa && (
+              <div className="aviso alerta" style={{ marginBottom: 10 }}>
+                <b>O contrato não sai sem estes dados no cadastro:</b> {h.dadosFaltando.join(', ')}.
+                <div className="flex" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                  <Link className="botao pequeno" to={`/rede/${h.pessoa.id}`}>Completar o cadastro</Link>
+                  <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/completar-cadastro` })}>Puxar das respostas do formulário</button>
+                </div>
+              </div>
+            )}
+            {h.excecao && <div className="aviso" style={{ marginBottom: 10 }}>Liberada sem a documentação completa por {h.excecao.por} em {dataHora(h.excecao.em)}{h.excecao.motivo ? `: ${h.excecao.motivo}` : ''}.</div>}
+            {!h.completo && !h.excecao ? (
+              <>
+                <p className="muted">O contrato é gerado e enviado sozinho quando todos os documentos estiverem aprovados e as referências preenchidas.</p>
+                {h.podeJuridico && h.comercial && (
+                  excecao === null ? <button className="botao claro pequeno" onClick={() => setExcecao('')}>Caso excepcional: seguir sem a documentação completa</button> : (
+                    <div className="coluna" style={{ gap: 6 }}>
+                      <textarea rows={2} placeholder="Motivo (fica registrado no card)" value={excecao} onChange={(e) => setExcecao(e.target.value)} />
+                      <div className="flex" style={{ gap: 6 }}>
+                        <button className="botao pequeno" disabled={excecao.trim().length < 5 || acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/excecao`, corpo: { motivo: excecao.trim() } }, { onSuccess: () => setExcecao(null) })}>Liberar e gerar o contrato</button>
+                        <button className="botao claro pequeno" onClick={() => setExcecao(null)}>Cancelar</button>
+                      </div>
+                    </div>
+                  )
+                )}
+              </>
             ) : h.contrato ? (
               <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className={`etiqueta ${h.contrato.status === 'assinado' ? 'ok' : 'alerta'}`}>{h.contrato.status === 'assinado' ? `Assinado ${dataHora(h.contrato.assinadoEm)}` : 'Aguardando assinatura'}</span>
                 {h.contrato.status !== 'assinado' && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato` })}>Reenviar contrato</button>}
+                {h.contrato.status !== 'assinado' && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => window.confirm('Cancelar o link deste contrato? A candidata não vai conseguir assinar por ele; depois gere outro.') && acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato/cancelar` })}>Cancelar link do contrato</button>}
                 <button className="link" onClick={() => window.open(h.contrato!.link, '_blank')}>Ver contrato</button>
               </div>
             ) : (
-              <button className="botao claro" disabled={acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato` })}>Gerar e enviar contrato</button>
+              <button className="botao claro" disabled={acao.isPending || !!h.dadosFaltando?.length} title={h.dadosFaltando?.length ? 'Complete o cadastro antes' : undefined} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato` })}>Gerar e enviar contrato</button>
             )}
             {h.final ? (
               <div className="aviso ok" style={{ marginTop: 10 }}>Aprovada por {h.final.por} em {dataHora(h.final.em)}. Revendedora ativa e liberada para o pedido. {h.pessoa && <Link to={`/rede/${h.pessoa.id}`}>Abrir a ficha</Link>}</div>

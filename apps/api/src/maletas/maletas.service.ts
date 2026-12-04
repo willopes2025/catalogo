@@ -189,7 +189,7 @@ export class MaletasService {
       .orderBy(sql`${documentos.status} = 'assinado' desc`, sql`${documentos.criadoEm} desc`)
       .limit(1);
     if (c) return c.id;
-    const novo = await this.documentos.gerar(tx, { pessoaId, tipo: 'contrato' }, usuarioId, false);
+    const novo = await this.documentos.gerar(tx, { pessoaId, tipo: 'contrato' }, usuarioId, false).catch(() => null);
     return novo?.id ?? null;
   }
 

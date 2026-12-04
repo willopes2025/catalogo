@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04T19:30:00-03:00",
+  "atualizadoEm": "2026-12-04T21:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -41,6 +41,34 @@
         {
           "area": "Produtos e estoque",
           "texto": "Etiquetas agora saem em PDF, como no Jueri: botão \"Gerar PDF para imprimir\" abre o PDF no tamanho exato da etiqueta (fina: o mesmo tamanho de página do Jueri), com o código de barras desenhado em barras de 2 pontos da Argox. Imprimir pelo leitor de PDF em \"Tamanho real\"."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Configurações › Empresas › Lojas: cadastrar loja nova (como a Loja Guarapari) com CNPJ próprio ou vendendo pelo CNPJ de outra empresa; renomear, trocar o CNPJ e desativar. Cada loja tem estoque, caixa e relatórios próprios."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "O contrato só é gerado com o cadastro completo: o card mostra o que falta (CPF, endereço, CEP, estado civil, profissão…) e o botão \"Puxar das respostas do formulário\" completa o cadastro com o que a candidata respondeu."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "\"Cancelar link do contrato\" para invalidar um contrato enviado com erro, e \"Caso excepcional\" para o jurídico liberar a candidata sem a documentação completa (fica registrado com o motivo)."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Cadastro de produto: \"Salvar e cadastrar outro\", referência opcional, estoque inicial já no cadastro e botão \"Imprimir etiquetas\" com a quantidade."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Preço e lucro como no Jueri: digitar o lucro % calcula o preço (e o contrário); o atacado já vem com a metade do varejo; o lucro sobre o custo aparece certo (custo R$ 10 e preço R$ 80 = 700%, 8×)."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Campo de frete na venda (para pedido enviado), somado no total e no recibo; na devolução, o frete não entra."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Eventos: busca para comparar as edições do mesmo evento, \"Esconder encerrados\" e botão \"Nova edição\" (mesmo evento com datas novas e centro de custo próprio)."
         }
       ]
     },
@@ -683,30 +711,6 @@
       "situacao": "em andamento"
     },
     {
-      "titulo": "Cadastrar loja nova (Guarapari)",
-      "texto": "Botão para criar loja com ou sem CNPJ em Configurações › Empresas, com estoque, caixa e relatórios separados; hoje as vendas de Guarapari estão saindo pela loja da matriz.",
-      "quem": "Wide",
-      "situacao": "em andamento"
-    },
-    {
-      "titulo": "Eventos: encerrar, separar e comparar edições",
-      "texto": "Inativar o evento quando acabar; dois centros de custo na mesma feira (semijoias e óculos, como em Piúma); comparar as edições do mesmo evento por data no ranking.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Cadastro de produto mais rápido",
-      "texto": "\"Salvar e cadastrar outro\"; referência não obrigatória; lançar estoque inicial e imprimir etiquetas (escolhendo a quantidade) no próprio cadastro.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Margem e preço no cadastro do produto",
-      "texto": "Corrigir o cálculo (custo 10 e preço 80 deve mostrar o lucro sobre o custo, ~700%); digitar o lucro % e o preço sair sozinho, como no Jueri; atacado sugerido pela metade do varejo.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
       "titulo": "Localização (gaveta) automática",
       "texto": "Ao cadastrar, sugerir a próxima posição livre da gaveta pela tabela de localizações (categoria e banho), sair na etiqueta e buscar todas as peças de uma gaveta. Precisa da tabela de localizações.",
       "quem": "Aritana",
@@ -721,18 +725,6 @@
     {
       "titulo": "Leitura pelo celular (câmera e QR code)",
       "texto": "Bipar peças no estoque pela câmera do celular e testar QR code na etiqueta para ler várias peças de uma vez.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Frete na venda",
-      "texto": "Campo de frete na venda para os pedidos que são enviados (cliente que retira na loja fica sem frete).",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Habilitação: dados do pré-cadastro no cadastro e no contrato",
-      "texto": "Levar os campos do formulário (e-mail, nascimento, cidade, onde trabalha, profissão, experiência, modelo de trabalho) para o cadastro e o card; bloquear o envio do contrato com dado faltando; cancelar link de contrato; botão de exceção para liberar sem documentos; conferir o link de documentos que não recebeu arquivos.",
       "quem": "Wide",
       "situacao": "aguardando"
     },

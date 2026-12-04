@@ -587,6 +587,8 @@ export const vendas = pgTable(
     vendedorId: uuid('vendedor_id').references(() => usuarios.id),
     subtotal: integer('subtotal').notNull(),
     desconto: integer('desconto').notNull().default(0),
+    /** Frete cobrado da cliente (centavos), já somado no total. */
+    frete: integer('frete').notNull().default(0),
     total: integer('total').notNull(),
     troco: integer('troco').notNull().default(0),
     /** Quanto desta venda já voltou em devoluções (centavos). Venda líquida = total − devolvido. */
@@ -1226,6 +1228,10 @@ export const habilitacoes = pgTable('habilitacoes', {
   finalPor: uuid('final_por').references(() => usuarios.id, { onDelete: 'set null' }),
   finalEm: timestamp('final_em', { withTimezone: true }),
   contratoId: uuid('contrato_id'),
+  /** Caso excepcional: o jurídico libera seguir sem a documentação completa (com motivo). */
+  excecaoEm: timestamp('excecao_em', { withTimezone: true }),
+  excecaoPor: uuid('excecao_por').references(() => usuarios.id, { onDelete: 'set null' }),
+  excecaoMotivo: text('excecao_motivo'),
   /** Lembretes de pendência já mandados para a candidata e quando foi o último. */
   lembretes: integer('lembretes').notNull().default(0),
   ultimoLembreteEm: timestamp('ultimo_lembrete_em', { withTimezone: true }),

@@ -61,7 +61,7 @@ test('cadastro de representante valida CPF e cria', async () => {
   assert.ok(ruim.dados.campos.documento);
   const p = await ok('POST', '/pessoas', {
     tipo: 'representante', nome: 'Representante Teste E2E', documento: '390.533.447-05', telefone1: '27999990000', email: 'teste.e2e@exemplo.com',
-    cidade: 'Vitória', uf: 'ES', modeloTrabalho: 'consignado', limiteCredito: 100000,
+    cep: '29100000', logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Vitória', uf: 'ES', modeloTrabalho: 'consignado', limiteCredito: 100000,
     referencias: [{ nome: 'Referência 1', telefone: '27988887777', relacao: 'vizinha' }],
   });
   ctx.rep = p;
@@ -593,6 +593,7 @@ test('Asaas: Pix gerado para o título e baixa automática pelo aviso de pagamen
 
 test('NF-e de remessa da maleta: exige endereço, depois processa e autoriza', async () => {
   const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[1].codigoBarras, quantidade: 1 }] });
+  await ok('PATCH', `/pessoas/${ctx.rep.id}`, { logradouro: null, numero: null, bairro: null, cep: null });
   const sem = await chamar('POST', `/fiscal/nfe/maleta/${m.id}`);
   assert.match(sem.dados.mensagem, /endereço/);
   await ok('PATCH', `/pessoas/${ctx.rep.id}`, { logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', cidade: 'Vitória', uf: 'ES', cep: '29000000' });
@@ -1076,6 +1077,19 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
     await ok('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'cpf', mime: 'image/png', base64: png });
     h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
     assert.equal(h.itens.find((i) => i.chave === 'cpf').arquivos[1].nome, 'CPF (2) - Candidata Habilitação Teste.png');
+    // Contrato só sai com o cadastro completo: o card mostra o que falta e as respostas do formulário (no card) completam o cadastro.
+    assert.ok(h.dadosFaltando?.length, 'mostra os dados que faltam para o contrato');
+    await ok('PATCH', `/pessoas/${ap.pessoaId}`, { cep: '29880000', logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Mucurici', uf: 'ES' });
+    {
+      const pg0 = createRequire(import.meta.url)('pg');
+      const banco0 = new pg0.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+      await banco0.connect();
+      await banco0.query(`update crm_leads set campos_extras = campos_extras || '{"E-mail":"habilitacao.e2e@exemplo.com","Qual seu CPF?":"46820135726","Data de nascimento":"05/03/1990"}'::jsonb where id = $1`, [card.id]);
+      await banco0.end();
+    }
+    const comp = await ok('POST', `/crm/leads/${card.id}/habilitacao/completar-cadastro`);
+    assert.ok(comp.preenchidos.includes('documento') && comp.preenchidos.includes('nascimento'), `CPF e nascimento vieram das respostas do formulário: ${JSON.stringify(comp)}`);
+    assert.deepEqual(comp.faltando, [], 'cadastro completo para o contrato');
     for (const i of h.itens) for (const a of i.arquivos.filter((x) => x.status === 'enviado')) await ok('PATCH', `/crm/habilitacao/documentos/${a.id}`, { aprovado: true });
     // Documentação completa: o card vai sozinho para o contrato, que é gerado uma vez só.
     await new Promise((r) => setTimeout(r, 400));
@@ -1095,7 +1109,7 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
     // Assina pelo link: vai para a aprovação final.
     const tc = h.contrato.link.split('/').pop();
     const cod = await ok('POST', `/publico/documentos/${tc}/codigo`, { via: 'email' });
-    await ok('POST', `/publico/documentos/${tc}/assinar`, { codigo: cod.codigoDev, nome: 'Candidata Habilitação Teste', aceite: true });
+    await ok('POST', `/publico/documentos/${tc}/assinar`, { codigo: cod.codigoDev, nome: 'Candidata Habilitação Teste', cpf: '46820135726', aceite: true });
     assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovacao_final').id, 'contrato assinado → aprovação final');
     const pulo = await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovada').id });
     assert.equal(pulo.status, 400, 'não pula a aprovação final arrastando');
@@ -5345,7 +5359,7 @@ test('contrato assinado: a consultora recebe no WhatsApp como instalar o app (um
   const cpf = (base) => { const d = String(base).padStart(9, '0').slice(0, 9).split('').map(Number); for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += d[i] * (n + 1 - i); const r = (s * 10) % 11; d.push(r === 10 ? 0 : r); } return d.join(''); };
   const canais = await ok('GET', '/crm/canais');
   if (!canais.some((c) => c.ativo)) await ok('POST', '/crm/canais', { nome: 'Celular boas-vindas', tipo: 'evolution' });
-  const rep = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Consultora App E2E', documento: cpf(271828182), telefone1: '27999995151', email: 'app.e2e@exemplo.com', cidade: 'Vitória', uf: 'ES', modeloTrabalho: 'consignado' });
+  const rep = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Consultora App E2E', documento: cpf(271828182), telefone1: '27999995151', email: 'app.e2e@exemplo.com', cep: '29100000', logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Vitória', uf: 'ES', modeloTrabalho: 'consignado' });
   const doc = await ok('POST', '/documentos', { pessoaId: rep.id, tipo: 'contrato' });
   const salvo = token;
   token = '';
@@ -5370,7 +5384,7 @@ test('itens 14–21: contrato no cadastro com código no WhatsApp, etapa da male
   if (!canais.some((c) => c.ativo)) await ok('POST', '/crm/canais', { nome: 'Celular itens 14', tipo: 'evolution' });
 
   // 14. Contrato gerado no cadastro, link e código pelo WhatsApp.
-  const rep = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Consultora Contrato Cadastro', documento: cpf(314159265), telefone1: '27999994141', cidade: 'Serra', uf: 'ES', modeloTrabalho: 'consignado', status: 'ativo' });
+  const rep = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Consultora Contrato Cadastro', documento: cpf(314159265), telefone1: '27999994141', email: 'contrato.cadastro@exemplo.com', cep: '29100000', logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Serra', uf: 'ES', modeloTrabalho: 'consignado', status: 'ativo' });
   assert.ok(rep.contratoId, 'contrato gerado no cadastro');
   const ficha = await ok('GET', `/pessoas/${rep.id}`);
   const contrato = ficha.documentos.find((d) => d.id === rep.contratoId);

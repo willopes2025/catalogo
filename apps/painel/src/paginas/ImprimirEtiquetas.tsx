@@ -125,7 +125,9 @@ export function ImprimirEtiquetas() {
   const infos = useQuery({ queryKey: ['etiquetas-info', codigos], enabled: !!itens, queryFn: () => api<InfoProduto[]>('/produtos/etiquetas', { corpo: { codigos } }) });
   useEffect(() => {
     try {
-      setItens(JSON.parse(localStorage.getItem(CHAVE_FILA) ?? '[]'));
+      // ?avulso=1: etiquetas de uma peça pedidas no cadastro do produto (não mexe na fila do Estoque).
+      const avulso = new URLSearchParams(window.location.search).get('avulso') ? localStorage.getItem('aritana-etiquetas-avulsas') : null;
+      setItens(JSON.parse(avulso ?? localStorage.getItem(CHAVE_FILA) ?? '[]'));
     } catch {
       setItens([]);
     }

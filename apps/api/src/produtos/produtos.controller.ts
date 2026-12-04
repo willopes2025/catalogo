@@ -11,7 +11,8 @@ import { categorias, locaisEstoque, pessoas, produtos, saldos } from '../db/sche
 
 const produtoSchema = z.object({
   codigoBarras: z.string().trim().max(30).optional(),
-  referencia: z.string().trim().min(1, 'Informe a referência').max(40),
+  // Opcional: sem referência, fica o próprio código de barras (a Aritana usa o código; no Jueri a referência virava localização).
+  referencia: z.string().trim().max(40).optional().nullable(),
   descricao: z.string().trim().min(2, 'Informe a descrição').max(200),
   categoriaId: z.string().uuid().optional().nullable(),
   tamanho: opcional(30),
@@ -158,9 +159,10 @@ export class ProdutosController {
   async criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(produtoSchema, body);
     if (!d.codigoBarras) d.codigoBarras = await proximoCodigoInterno(this.db);
+    if (!d.referencia) d.referencia = d.codigoBarras;
     // Peça nova entra fora do catálogo; só a gestão libera (como no Jueri).
     const libera = d.exibeCatalogo && temPermissao(u.permissoes, 'configuracoes', 'editar');
-    const [p] = await this.db.insert(produtos).values({ ...d, exibeCatalogo: libera, ...(libera ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {}), codigoBarras: d.codigoBarras }).returning();
+    const [p] = await this.db.insert(produtos).values({ ...d, exibeCatalogo: libera, ...(libera ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {}), codigoBarras: d.codigoBarras, referencia: d.referencia || d.codigoBarras }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'produto', entidadeId: p.id });
     return p;
   }
@@ -173,7 +175,7 @@ export class ProdutosController {
     const d = validar(produtoSchema, { ...atual, ...(body as object) });
     if (d.exibeCatalogo !== atual.exibeCatalogo && !temPermissao(u.permissoes, 'configuracoes', 'editar')) throw new ForbiddenException('Só a gestão libera ou tira peças do catálogo.');
     const catalogo = d.exibeCatalogo !== atual.exibeCatalogo ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {};
-    const [p] = await this.db.update(produtos).set({ ...d, ...catalogo, codigoBarras: d.codigoBarras ?? atual.codigoBarras, atualizadoEm: new Date() }).where(eq(produtos.id, id)).returning();
+    const [p] = await this.db.update(produtos).set({ ...d, ...catalogo, codigoBarras: d.codigoBarras ?? atual.codigoBarras, referencia: d.referencia || d.codigoBarras || atual.referencia, atualizadoEm: new Date() }).where(eq(produtos.id, id)).returning();
     // O que mudou (antes → depois), para o histórico do estoque mostrar quem alterou o quê.
     const mudou: Record<string, [unknown, unknown]> = {};
     for (const k of Object.keys(d) as (keyof typeof p)[]) {

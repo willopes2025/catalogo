@@ -89,6 +89,27 @@ export class HabilitacaoController {
     return this.svc.garantirContrato(id, u.id, true);
   }
 
+  @Post('leads/:id/habilitacao/contrato/cancelar')
+  @Permissao('crm', 'editar')
+  cancelarContrato(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.cancelarContrato(id, u);
+  }
+
+  /** Puxa para o cadastro da revendedora o que ela respondeu nos formulários (só preenche o que está vazio). */
+  @Post('leads/:id/habilitacao/completar-cadastro')
+  @Permissao('crm', 'editar')
+  async completar(@Param('id', ParseUUIDPipe) id: string) {
+    const preenchidos = await this.svc.completarCadastro(id);
+    return { preenchidos, faltando: await this.svc.dadosFaltando(id) };
+  }
+
+  @Post('leads/:id/habilitacao/excecao')
+  @Permissao('crm', 'editar')
+  excecao(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ motivo: z.string().trim().min(5, 'Explique o motivo').max(500) }), body);
+    return this.svc.liberarExcecao(id, d.motivo, u);
+  }
+
   @Post('leads/:id/habilitacao/aprovar-final')
   @Permissao('crm', 'editar')
   aprovarFinal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
