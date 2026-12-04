@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04T13:40:00-03:00",
+  "atualizadoEm": "2026-12-04T15:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -37,6 +37,10 @@
         {
           "area": "Produtos e estoque",
           "texto": "Produtos › Catálogo ganhou o filtro \"Só ativos / Só inativos / Ativos e inativos\", com o selo \"Inativo\" na lista, para achar as peças inativas que vieram do Jueri."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Etiquetas agora saem em PDF, como no Jueri: botão \"Gerar PDF para imprimir\" abre o PDF no tamanho exato da etiqueta (fina: o mesmo tamanho de página do Jueri), com o código de barras desenhado em barras de 2 pontos da Argox. Imprimir pelo leitor de PDF em \"Tamanho real\"."
         }
       ]
     },

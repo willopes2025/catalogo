@@ -38,13 +38,14 @@ export const MODELOS: ModeloEtiqueta[] = [
     id: 'fina_92x10',
     nome: 'Fina 92 × 10 (com rabinho)',
     descricao: 'Anéis, colares, pulseiras e a maioria das categorias. Duas partes de 30 mm: código de barras de um lado, nome e preço do outro.',
-    folhaL: 120,
-    folhaA: 11,
+    // Mesmo tamanho de página do PDF do Jueri (340,8 × 31,24 pt).
+    folhaL: 120.23,
+    folhaA: 11.02,
     inicios: [5],
     partes: [{ x: 0, w: 30 }, { x: 30, w: 30 }],
     altura: 11,
     elementos: [
-      { campo: 'localizacao', x: 0, y: 0.13, w: 10.7, fontePt: 7.5 },
+      { campo: 'localizacao', x: 0, y: 0.39, w: 19, fontePt: 7.5 },
       { campo: 'tamanho', x: 12.3, y: 0.26, w: 7.3, fontePt: 7.5 },
       { campo: 'barras', x: 1.45, y: 3.05, w: 16.3, centro: true, alturaBarras: 3.6, fonteNumeroPt: 7.5 },
       { campo: 'empresa', x: 31.07, y: 0.53, w: 18, centro: true, fontePt: 6 },

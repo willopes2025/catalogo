@@ -5,6 +5,7 @@ import { api } from '../api';
 import { reais } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
 import { CHAVE_FILA } from './EstoqueExtra';
+import { gerarPdfEtiquetas } from './etiquetasPdf';
 import { MODELOS, modeloDaCategoria, modeloPorId, type CfgEtiquetas, type Elemento, type ModeloEtiqueta } from './etiquetasModelos';
 
 interface Item { codigoBarras: string; referencia: string; descricao: string; preco: number; quantidade: number }
@@ -47,7 +48,7 @@ function Barras({ codigo, alturaMm, larguraMm, fontePt = 6.5 }: { codigo: string
       f = 'CODE128';
       modulos = medir(f);
     }
-    const modulo = [0.375, 0.25, 0.125].find((m) => modulos * m <= larguraMm) ?? 0.125;
+    const modulo = [0.25, 0.125].find((m) => modulos * m <= larguraMm) ?? 0.125;
     JsBarcode(svg, codigo, { format: f, displayValue: false, height: Math.round(alturaMm / modulo), margin: 0, width: 1, flat: true });
     svg.setAttribute('viewBox', `0 0 ${modulos} ${Math.round(alturaMm / modulo)}`);
     svg.style.width = `${(modulos * modulo).toFixed(3)}mm`;
@@ -68,7 +69,7 @@ function Conteudo({ el, e, c }: { el: Elemento; e: Etq; c: Impressao }) {
   const caixa: React.CSSProperties = { position: 'absolute', left: `${el.x}mm`, top: `${el.y}mm`, width: el.w ? `${el.w}mm` : undefined, textAlign: el.centro ? 'center' : 'left', fontSize: `${el.fontePt ?? 7}pt`, fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
   switch (el.campo) {
     case 'barras':
-      return <div style={{ ...caixa, display: 'flex', justifyContent: el.centro ? 'center' : 'flex-start', overflow: 'visible' }}><Barras codigo={e.codigoBarras} alturaMm={el.alturaBarras ?? 3.6} larguraMm={(el.w ?? 20) + 1} fontePt={el.fonteNumeroPt ?? 7} /></div>;
+      return <div style={{ ...caixa, display: 'flex', justifyContent: el.centro ? 'center' : 'flex-start', overflow: 'visible' }}><Barras codigo={e.codigoBarras} alturaMm={el.alturaBarras ?? 3.6} larguraMm={(el.w ?? 20) + 3} fontePt={el.fonteNumeroPt ?? 7} /></div>;
     case 'preco':
       return c.etiquetaMostrarPreco ? <div style={caixa}>{reais(e.preco)}</div> : null;
     case 'empresa':
@@ -114,6 +115,9 @@ export function ImprimirEtiquetas() {
   const [itens, setItens] = useState<Item[] | null>(null);
   const [contorno, setContorno] = useState(false);
   const [escolhido, setEscolhido] = useState<string | null>(null);
+  const [gerando, setGerando] = useState(false);
+  const [erroPdf, setErroPdf] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ url: string; nome: string } | null>(null);
   const cfg = useQuery({ queryKey: ['config', 'impressao'], queryFn: () => api<Impressao>('/configuracoes/chave/impressao') });
   const cfgEtq = useQuery({ queryKey: ['config', 'etiquetas'], queryFn: () => api<CfgEtiquetas>('/configuracoes/chave/etiquetas') });
   const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; caminho: string }[]>('/produtos/categorias') });
@@ -147,11 +151,29 @@ export function ImprimirEtiquetas() {
   const ids = MODELOS.map((m) => m.id).filter((id) => grupos.has(id));
   const atual = escolhido && grupos.has(escolhido) ? escolhido : ids[0];
   const modelo = atual ? modeloPorId(atual) : null;
+  async function abrirPdf() {
+    if (!modelo) return;
+    setGerando(true);
+    setErroPdf(null);
+    try {
+      const etqs = grupos.get(modelo.id)!;
+      const bytes = await gerarPdfEtiquetas(modelo, etqs.map((e) => ({ codigoBarras: e.codigoBarras, referencia: e.referencia, preco: e.preco, localizacao: e.info?.localizacao ?? null, tamanho: e.info?.tamanho ?? null })), { empresa: c.etiquetaTexto, mostrarPreco: c.etiquetaMostrarPreco, mostrarRef: c.etiquetaMostrarRef, ajuste: ce.ajustes[modelo.id] ?? { esqMm: 0, topoMm: 0 }, contorno });
+      if (pdf) URL.revokeObjectURL(pdf.url);
+      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
+      setPdf({ url, nome: `etiquetas-${modelo.id}.pdf` });
+      window.open(url, '_blank');
+    } catch (e) {
+      setErroPdf((e as Error).message);
+    } finally {
+      setGerando(false);
+    }
+  }
   return (
     <>
       <div className="acoes-impressao">
         <label className="check" style={{ background: '#fff', padding: '6px 10px', borderRadius: 6 }}><input type="checkbox" checked={contorno} onChange={(e) => setContorno(e.target.checked)} /> Contorno de teste</label>
-        <button className="botao" disabled={!modelo} onClick={() => window.print()}>Imprimir</button>
+        <button className="botao" disabled={!modelo || gerando} onClick={() => void abrirPdf()}>{gerando ? 'Gerando…' : 'Gerar PDF para imprimir'}</button>
+        <button className="botao claro" disabled={!modelo} onClick={() => window.print()} title="Imprime direto pelo navegador">Imprimir pelo navegador</button>
         <button className="botao claro" onClick={() => window.close()}>Fechar</button>
       </div>
       <div className="nota-tela" style={{ padding: '16px 16px 10px', maxWidth: 720, margin: '0 auto', fontSize: 14, color: '#555' }}>
@@ -164,7 +186,9 @@ export function ImprimirEtiquetas() {
             </div>
           </>
         )}
-        {modelo && <p style={{ margin: 0 }}>{grupos.get(modelo.id)!.length} etiqueta(s) no modelo <b>{modelo.nome}</b>. Na janela de impressão: impressora de etiquetas, papel {modelo.folhaL} × {modelo.folhaA} mm e margens "nenhuma". Para acertar a posição, imprima uma com "Contorno de teste" e ajuste em Configurações › Avisos e regras › Etiquetas.</p>}
+        {modelo && <p style={{ margin: 0 }}>{grupos.get(modelo.id)!.length} etiqueta(s) no modelo <b>{modelo.nome}</b>. Use <b>"Gerar PDF para imprimir"</b>, como no Jueri: o PDF abre no tamanho exato da etiqueta ({modelo.folhaL} × {modelo.folhaA} mm); imprima pelo leitor de PDF (Adobe ou o do navegador) em <b>"Tamanho real"</b> (sem "Ajustar à página"), na Argox. Para acertar a posição, gere com "Contorno de teste" e ajuste em Configurações › Avisos e regras.</p>}
+        {erroPdf && <div className="aviso erro" style={{ marginTop: 8 }}>Não consegui gerar o PDF: {erroPdf}</div>}
+        {pdf && <div className="aviso ok flex" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>PDF pronto. Se não abriu sozinho: <a className="botao pequeno" href={pdf.url} target="_blank" rel="noreferrer">Abrir PDF</a><a className="botao claro pequeno" href={pdf.url} download={pdf.nome}>Baixar PDF</a></div>}
       </div>
       <style>{`html, body { background: #fff !important; } .acoes-impressao { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 5; }`}</style>
       {modelo && <Folhas modelo={modelo} etqs={grupos.get(modelo.id)!} c={c} ajuste={ce.ajustes[modelo.id] ?? { esqMm: 0, topoMm: 0 }} contorno={contorno} />}
