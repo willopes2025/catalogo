@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -85,6 +85,7 @@ export function ImprimirMaleta() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const via = params.get('via') === 'separacao' ? 'separacao' : 'pedido';
+  if (params.get('via') === 'termo') return <TermoDetalhado id={id!} />;
   // O que sai junto com o pedido: promissória, contrato e/ou boleto de garantia (escolhido na maleta).
   const partes = new Set((params.get('partes') ?? 'pedido').split(','));
   const q = useQuery({ queryKey: ['maleta', id], queryFn: () => api<any>(`/maletas/${id}`) });
@@ -142,6 +143,183 @@ export function ImprimirMaleta() {
         </div>
       )}
     </Folha>
+  );
+}
+
+const estiloTermo = `
+  @page { size: A4; margin: 10mm 10mm 14mm; }
+  body { background: #fff; }
+  .termo, .termo * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .termo { max-width: 190mm; margin: 0 auto; padding: 12px 0; background: #fff; color: #000; font-family: Helvetica, Arial, sans-serif; font-size: 11px; }
+  .termo table { width: 100%; border-collapse: collapse; margin-bottom: 7px; }
+  .termo th, .termo td { border: 1px solid #000; padding: 2px 5px; vertical-align: middle; }
+  .termo th { background: #eee; font-weight: 700; text-align: center; }
+  .termo .c { text-align: center; }
+  .termo .b { font-weight: 700; }
+  .termo .peq { font-size: 9.5px; }
+  .termo h1 { font-size: 17px; margin: 0; text-align: center; }
+  .termo .logo { width: 82px; text-align: center; }
+  .termo .logo img { width: 70px; }
+  .termo .cod { color: #1a0dab; text-decoration: underline; }
+  .termo .foto { width: 44px; height: 44px; padding: 1px; }
+  .termo .foto img, .termo .foto .foto-imp { width: 42px; height: 42px; object-fit: cover; border-radius: 0; }
+  .termo .sem-foto { width: 42px; height: 42px; background: #c5cfd9; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; }
+  .termo .tp { display: inline-block; width: 11px; height: 11px; background: #4aa3df; border: 1px solid #1d5f8a; vertical-align: middle; }
+  .termo .itens tr { break-inside: avoid; page-break-inside: avoid; }
+  .termo .itens td { height: 46px; }
+  .termo .sub td:first-child { padding-left: 5px; }
+  .termo .verde { color: #0a9a2a; font-weight: 700; }
+  .termo .assina { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 26px; }
+  .termo .assina .linha { width: 62%; border-bottom: 1px solid #000; }
+  @media print { .acoes-impressao { display: none; } }
+`;
+
+const STATUS_PEDIDO: Record<string, string> = { aberta: 'EM ABERTO', acertada: 'BAIXADO', cancelada: 'CANCELADO' };
+const FORMA_PAG: Record<string, string> = { pix: 'Pix', boleto: 'Boleto', dinheiro: 'Dinheiro', debito: 'Cartão de débito', credito: 'Cartão de crédito', cartao: 'Cartão', deposito: 'Depósito', transferencia: 'Transferência', promissoria: 'Promissória' };
+const cpfCnpj = (d: string | null) => {
+  const n = (d ?? '').replace(/\D/g, '');
+  if (n.length === 11) return n.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  if (n.length === 14) return n.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  return d ?? '';
+};
+const cepFmt = (c: string | null) => { const n = (c ?? '').replace(/\D/g, ''); return n.length === 8 ? `${n.slice(0, 2)}.${n.slice(2, 5)}-${n.slice(5)}` : c ?? ''; };
+const corta = (t: string, n = 42) => (t.length > n ? `${t.slice(0, n).trimEnd()}...` : t);
+
+/** Termo de entrega de mercadoria - detalhado: o mesmo formato do "Pedido detalhado" do Jueri, para o acerto. */
+function TermoDetalhado({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['maleta-termo', id], queryFn: () => api<any>(`/maletas/${id}/termo`) });
+  useEffect(() => {
+    document.body.style.background = '#fff';
+    return () => { document.body.style.background = ''; };
+  }, []);
+  if (q.isLoading) return <Carregando />;
+  if (q.error) return <Erro erro={q.error} />;
+  const t = q.data;
+  const e = t.empresa;
+  const c = t.consignataria;
+  const pd = t.pedido;
+  const tt = t.totais;
+  // Resumo por categoria: a categoria principal e, embaixo, as subcategorias (como no Jueri).
+  const grupos = new Map<string, { qtd: number; valor: number; subs: Map<string, { qtd: number; valor: number }> }>();
+  for (const i of t.itens) {
+    const principal = i.categoriaPai ?? i.categoria ?? 'Sem categoria';
+    const g = grupos.get(principal) ?? { qtd: 0, valor: 0, subs: new Map() };
+    g.qtd += i.quantidade;
+    g.valor += i.quantidade * i.preco;
+    if (i.categoriaPai && i.categoria) {
+      const s = g.subs.get(i.categoria) ?? { qtd: 0, valor: 0 };
+      s.qtd += i.quantidade;
+      s.valor += i.quantidade * i.preco;
+      g.subs.set(i.categoria, s);
+    }
+    grupos.set(principal, g);
+  }
+  // Data e hora completas (dd/mm/aaaa hh:mm), como no Jueri.
+  const dh = (x: string | null) => {
+    if (!x) return '';
+    const d = new Date(x);
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  return (
+    <>
+      <style>{estiloTermo}</style>
+      <div className="acoes-impressao"><button className="botao" onClick={() => window.print()}>Imprimir ou salvar PDF</button><button className="botao claro" onClick={() => window.close()}>Fechar</button></div>
+      <div className="termo">
+        <table>
+          <tbody>
+            <tr><td rowSpan={4} className="logo"><img src="/logo-marrom.png" alt="Aritana" /></td><td colSpan={2}><h1>TERMO DE ENTREGA DE MERCADORIA - DETALHADO</h1></td></tr>
+            <tr><td>{(e.nome ?? '').toUpperCase()}</td><td style={{ width: '25%' }}>CNPJ: {cpfCnpj(e.cnpj)}</td></tr>
+            <tr><td>{(e.endereco ?? [e.cidade, e.uf].filter(Boolean).join('/')).toUpperCase()}</td><td></td></tr>
+            <tr><td>{telefone(e.telefone)}</td><td></td></tr>
+          </tbody>
+        </table>
+        <table>
+          <tbody>
+            <tr><td colSpan={4} className="b peq">Tipo de Preço (TP): <span className="tp" /> Varejo</td></tr>
+            <tr>
+              <td className="b" style={{ width: '45%' }}>{c.nome}{c.cidade ? ` - ${c.cidade}` : ''}{c.lider ? ` (Líder: ${c.lider})` : ''}{c.telefone ? ` - ${telefone(c.telefone)}` : ''}</td>
+              <td className="b c" colSpan={2}>Data Acerto: {pd.baixadoEm ? dh(pd.baixadoEm) : data(pd.dataLimite)}</td>
+              <td className="b c">{c.documento ? `CPF: ${cpfCnpj(c.documento)}` : ''}</td>
+            </tr>
+            <tr><td colSpan={4} className="b">Endereço: {c.endereco}{c.cep ? ` - CEP: ${cepFmt(c.cep)}` : ''}</td></tr>
+            <tr>
+              <td className="b c" style={{ width: '15%' }}>Pedido Nº {pd.numero}</td>
+              <td className="b c">Data Criação: {dh(pd.criadoEm)}</td>
+              <td className="b c" colSpan={2}>Usuário: {pd.criadoPor ?? ''}</td>
+            </tr>
+            <tr>
+              <td className={`c ${pd.status === 'acertada' ? 'verde' : 'b'}`}>{STATUS_PEDIDO[pd.status] ?? pd.status.toUpperCase()}</td>
+              <td className="b c">{pd.baixadoEm ? `Data Baixa: ${dh(pd.baixadoEm)}` : `Acerto até: ${data(pd.dataLimite)}`}</td>
+              <td className="b c" colSpan={2}>{pd.baixadoPor ? `Usuário: ${pd.baixadoPor}` : ''}</td>
+            </tr>
+          </tbody>
+        </table>
+        <table className="itens">
+          <thead><tr><th style={{ width: 46 }}>Foto</th><th>Cód. Barras</th><th>Referência</th><th>Descrição</th><th>Qtde</th><th>Valor Unit.</th><th>V. Total</th><th>TP</th></tr></thead>
+          <tbody>
+            {t.itens.map((i: any, n: number) => (
+              <tr key={n}>
+                <td className="foto">{i.foto ? <FotoLeve src={i.foto} /> : <div className="sem-foto">▣</div>}</td>
+                <td className="c"><span className="cod">{i.codigoBarras}</span></td>
+                <td>{i.referencia}</td>
+                <td>{corta(i.descricao)}</td>
+                <td className="c">{i.quantidade}</td>
+                <td className="c">{reais(i.preco)}</td>
+                <td className="c">{reais(i.preco * i.quantidade)}</td>
+                <td className="c"><span className="tp" /></td>
+              </tr>
+            ))}
+            {!t.itens.length && <tr><td colSpan={8} className="c" style={{ height: 24 }}>Nenhuma peça vendida neste pedido.</td></tr>}
+          </tbody>
+        </table>
+        <table>
+          <tbody><tr><td className="b c">Desconto Total Itens: {reais(0)}</td><td className="b c">Valor Total Itens: {reais(tt.valorVendido)}</td></tr></tbody>
+        </table>
+        <table>
+          <thead><tr><th style={{ width: '58%' }}>Categoria / Subcategoria</th><th>Qtde</th><th>Valor Total</th></tr></thead>
+          <tbody>
+            {[...grupos.entries()].map(([nome, g]) => (
+              <Fragment key={nome}>
+                <tr><td className="b">{nome}</td><td className="c">{g.qtd}</td><td className="c">{reais(g.valor)}</td></tr>
+                {[...g.subs.entries()].map(([sub, s]) => <tr key={sub} className="sub"><td>{sub}</td><td className="c">{s.qtd}</td><td className="c">{reais(s.valor)}</td></tr>)}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+        <table>
+          <thead><tr><th style={{ width: '45%' }}>Tipo de Preço</th><th>Qtde</th><th>Valor Total</th></tr></thead>
+          <tbody><tr><td>Varejo</td><td className="c">{tt.quantidadeVendida}</td><td className="c">{reais(tt.valorVendido)}</td></tr></tbody>
+        </table>
+        <table>
+          <tbody>
+            <tr><th colSpan={2}>Quantidade Total: {tt.quantidade}</th><th colSpan={3}>Valor Total: {reais(tt.valor)}</th></tr>
+            <tr><th colSpan={2}>Quantidade Total Vendida: {tt.quantidadeVendida}</th><th colSpan={3}>Valor Total Vendido: {reais(tt.valorVendido)} ({tt.percentualVendido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)</th></tr>
+            <tr className="peq"><th>Crédito: {reais(tt.credito)}</th><th>Desconto: {reais(0)}</th><th>Acréscimo: {reais(tt.acrescimo)}</th><th>Frete: {reais(0)}</th><th>Valor Líquido: {reais(tt.valorLiquido)}</th></tr>
+            <tr className="peq"><th colSpan={3}>Comissão: {reais(tt.comissao)} ({(tt.comissaoPb / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)</th><th colSpan={2}>Valor a Pagar: {reais(tt.valorAPagar)}</th></tr>
+          </tbody>
+        </table>
+        <table><tbody><tr><td className="b">Pontos: {t.pontos}</td></tr></tbody></table>
+        <table>
+          <thead>
+            <tr><th colSpan={3}>Forma Pagamento</th></tr>
+            <tr><th>Tipo Pagamento</th><th>Valor</th><th>Informações</th></tr>
+          </thead>
+          <tbody>
+            {t.pagamentos.map((g: any, n: number) => (
+              <tr key={n}>
+                <td className="c">{FORMA_PAG[g.forma] ?? g.forma ?? '-'}</td>
+                <td className="c">{reais(g.valor)}</td>
+                <td className="c">(Vencimento: {data(g.vencimento)}){g.totalParcelas > 1 ? ` · Parcela ${g.parcela}/${g.totalParcelas}` : ''}{g.status === 'pago' ? ' · Pago' : ''}</td>
+              </tr>
+            ))}
+            {!t.pagamentos.length && <tr><td colSpan={3} className="c">{pd.status === 'aberta' ? 'Acerto ainda não feito' : 'Sem valor a pagar'}</td></tr>}
+          </tbody>
+        </table>
+        <p className="c" style={{ marginTop: 14 }}>ASSINO E DATO ABAIXO AFIRMANDO QUE TODOS OS DADOS ACIMA RELATADOS SÃO DE INTEIRA VERACIDADE.</p>
+        <div className="assina"><div className="linha" /><div>__/__/__</div></div>
+      </div>
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T11:05:00-03:00",
+  "atualizadoEm": "2026-12-05T11:45:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -25,6 +25,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Nova OS interna na Garantia, para peça da própria Aritana: a peça sai do estoque escolhido enquanto está no conserto e volta para lá quando a OS é concluída (ou cancelada)."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Novo \"Pedido detalhado (acerto)\" na maleta, no mesmo formato do termo de entrega detalhado do Jueri: dados da empresa e da consignatária, peças vendidas com foto, resumo por categoria, totais (vendido, %, crédito, acréscimo, comissão, valor a pagar), pontos, forma de pagamento e campo de assinatura."
         }
       ]
     },

@@ -1,11 +1,12 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { and, asc, desc, eq, gte, lte, lt, sql, type SQL, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, lt, sql, type SQL, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { dataISO, validar } from '../comum/validacao';
-import { contas, empresas, maletaItens, maletas, notasFiscais, pessoas, produtos, titulos } from '../db/schema';
+import { acertos, categorias, contas, empresas, maletaItens, maletas, notasFiscais, pessoas, pontos, produtos, titulos, usuarios } from '../db/schema';
+import { alias } from 'drizzle-orm/pg-core';
 import { ETAPAS_MALETA, MaletasService, hoje, type DadosAcerto } from './maletas.service';
 import { BoletoPrebaixaService } from './boleto-prebaixa.service';
 import { AvisarMaletaService } from './avisar-maleta.service';
@@ -299,6 +300,101 @@ export class MaletasController {
     const r = await this.svc.receberParcela(id, d, u.id);
     if (r.cobrancaAnterior) await this.asaas.informarPagamentoManual(r.cobrancaAnterior, r.pagoEm, r.valor);
     return { ok: true };
+  }
+
+  /**
+   * Termo de entrega de mercadoria - detalhado (como o "Pedido detalhado" do Jueri): empresa, consignatária,
+   * peças vendidas com foto, resumo por categoria, totais do acerto, pontos e forma de pagamento.
+   */
+  @Get(':id/termo')
+  @Permissao('maletas', 'ver')
+  async termo(@Param('id', ParseUUIDPipe) id: string) {
+    const lider = alias(pessoas, 'lider');
+    const criador = alias(usuarios, 'criador');
+    const [m] = await this.db
+      .select({ m: maletas, p: pessoas, lider: lider.nome, e: empresas, criadoPor: criador.nome })
+      .from(maletas)
+      .innerJoin(pessoas, eq(pessoas.id, maletas.representanteId))
+      .innerJoin(empresas, eq(empresas.id, maletas.empresaId))
+      .leftJoin(lider, eq(lider.id, pessoas.liderId))
+      .leftJoin(criador, eq(criador.id, maletas.usuarioId))
+      .where(eq(maletas.id, id));
+    if (!m) throw new NotFoundException('Maleta não encontrada.');
+    const pai = alias(categorias, 'pai');
+    const itens = await this.db
+      .select({
+        codigoBarras: produtos.codigoBarras,
+        referencia: produtos.referencia,
+        descricao: produtos.descricao,
+        foto: sql<string | null>`${produtos.fotos}->>0`,
+        preco: maletaItens.preco,
+        enviada: maletaItens.enviada,
+        vendida: maletaItens.vendida,
+        perdida: maletaItens.perdida,
+        categoria: categorias.nome,
+        categoriaPai: pai.nome,
+      })
+      .from(maletaItens)
+      .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))
+      .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
+      .leftJoin(pai, eq(pai.id, categorias.paiId))
+      .where(eq(maletaItens.maletaId, id))
+      .orderBy(asc(produtos.codigoBarras));
+    const hist = await this.db.select({ a: acertos, por: usuarios.nome }).from(acertos).leftJoin(usuarios, eq(usuarios.id, acertos.usuarioId)).where(eq(acertos.maletaId, id)).orderBy(asc(acertos.criadoEm));
+    const ids = hist.map((h) => h.a.id);
+    const [parcelas, pts] = ids.length
+      ? await Promise.all([
+          this.db.select({ valor: titulos.valor, vencimento: titulos.vencimento, forma: titulos.formaPagamento, status: titulos.status, parcela: titulos.parcela, totalParcelas: titulos.totalParcelas }).from(titulos).where(and(eq(titulos.origemTipo, 'acerto'), inArray(titulos.origemId, ids), sql`${titulos.status} <> 'cancelado'`)).orderBy(asc(titulos.vencimento)),
+          this.db.select({ total: sql<number>`coalesce(sum(${pontos.pontos}),0)::int` }).from(pontos).where(and(eq(pontos.origemTipo, 'acerto'), inArray(pontos.origemId, ids))),
+        ])
+      : [[], [{ total: 0 }]];
+    // Soma dos acertos (parciais + final), como o Jueri mostra no pedido baixado.
+    const soma = (k: string) => hist.reduce((t, h) => t + Number((h.a.resultado as Record<string, unknown>)[k] ?? 0), 0);
+    const vendidas = itens.filter((i) => i.vendida > 0);
+    const valorVendido = vendidas.reduce((t, i) => t + i.vendida * i.preco, 0);
+    const valorEnviado = itens.reduce((t, i) => t + i.enviada * i.preco, 0);
+    const comissao = soma('comissao');
+    const ultimo = hist.at(-1);
+    const p = m.p;
+    return {
+      empresa: { nome: m.e.razaoSocial || m.e.nome, cnpj: m.e.cnpj, endereco: m.e.endereco, cidade: m.e.cidade, uf: m.e.uf, telefone: m.e.telefone },
+      consignataria: {
+        nome: p.nome,
+        cidade: p.cidade,
+        lider: m.lider,
+        telefone: p.telefone1,
+        documento: p.documento,
+        endereco: [[p.logradouro, p.numero].filter(Boolean).join(', '), p.complemento, p.bairro, [p.cidade, p.uf].filter(Boolean).join('/')].filter(Boolean).join(' - '),
+        cep: p.cep,
+      },
+      pedido: {
+        numero: m.m.numero,
+        status: m.m.status,
+        criadoEm: m.m.criadoEm,
+        criadoPor: m.criadoPor,
+        dataRetirada: m.m.dataRetirada,
+        dataLimite: m.m.dataLimite,
+        baixadoEm: ultimo?.a.criadoEm ?? null,
+        baixadoPor: ultimo?.por ?? null,
+        dataAcerto: ultimo?.a.data ?? null,
+      },
+      itens: vendidas.map((i) => ({ codigoBarras: i.codigoBarras, referencia: i.referencia, descricao: i.descricao, foto: i.foto, quantidade: i.vendida, preco: i.preco, categoria: i.categoria, categoriaPai: i.categoriaPai })),
+      totais: {
+        quantidade: itens.reduce((t, i) => t + i.enviada, 0),
+        valor: valorEnviado,
+        quantidadeVendida: vendidas.reduce((t, i) => t + i.vendida, 0),
+        valorVendido,
+        percentualVendido: valorEnviado ? Math.round((valorVendido / valorEnviado) * 10000) / 100 : 0,
+        credito: soma('creditoUsado'),
+        acrescimo: soma('multa') + soma('juros') + soma('perdidas'),
+        comissao,
+        comissaoPb: ultimo ? Number((ultimo.a.resultado as Record<string, unknown>).comissaoPb ?? 0) : 0,
+        valorLiquido: valorVendido + soma('multa') + soma('juros') + soma('perdidas') - soma('creditoUsado'),
+        valorAPagar: hist.reduce((t, h) => t + h.a.totalAPagar, 0),
+      },
+      pontos: pts[0]?.total ?? 0,
+      pagamentos: parcelas,
+    };
   }
 
   /** Comprovante de pagamento (PDF) de uma parcela do acerto já paga, pela própria maleta. */

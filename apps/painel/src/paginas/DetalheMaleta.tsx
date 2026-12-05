@@ -62,6 +62,7 @@ export function DetalheMaleta() {
           <>
             <button className="botao claro" onClick={() => setModo(modo === 'imprimir' ? 'ver' : 'imprimir')}>Imprimir…</button>
             {aberta && <a className="botao claro" href={`/imprimir/maleta/${id}?via=separacao`} target="_blank" rel="noreferrer">Separação</a>}
+            {m.acertos?.length > 0 && <a className="botao claro" href={`/imprimir/maleta/${id}?via=termo`} target="_blank" rel="noreferrer">Pedido detalhado (acerto)</a>}
             {aberta && <button className="botao claro" onClick={() => setModo(modo === 'correios' ? 'ver' : 'correios')}>Envio pelos Correios</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'incluir' ? 'ver' : 'incluir'); setItens([]); }}>Incluir peças</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'retirar' ? 'ver' : 'retirar'); setItens([]); }}>Retirar peças</button>}
@@ -515,6 +516,7 @@ function EscolherImpressao({ m, fechar }: { m: any; fechar: () => void }) {
       <div className="flex">
         <button className="botao" disabled={precisaBoleto} onClick={abrir}>Imprimir</button>
         <a className="botao claro" href={`/imprimir/maleta/${m.id}?via=separacao`} target="_blank" rel="noreferrer">Lista de separação</a>
+        {m.acertos?.length > 0 && <a className="botao claro" href={`/imprimir/maleta/${m.id}?via=termo`} target="_blank" rel="noreferrer">Pedido detalhado (acerto)</a>}
         <button className="botao claro" onClick={fechar}>Fechar</button>
       </div>
     </div>

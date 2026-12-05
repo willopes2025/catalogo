@@ -254,6 +254,15 @@ test('conferência da maleta: saída (tira o que faltou) e volta com pré-baixa 
   assert.equal(fim.status, 'acertada');
   assert.equal(fim.conferencias.length, 2);
   assert.equal((await chamar('POST', `/maletas/${m.id}/conferencia`, { tipo: 'volta', itens: [] })).status, 400, 'maleta acertada não confere mais');
+  // Pedido detalhado (termo de entrega, como o do Jueri): só as vendidas, com totais e forma de pagamento.
+  const termo = await ok('GET', `/maletas/${m.id}/termo`);
+  assert.equal(termo.pedido.status, 'acertada');
+  assert.ok(termo.pedido.baixadoEm);
+  assert.deepEqual(termo.itens.map((i) => i.quantidade), [1]);
+  assert.equal(termo.totais.quantidadeVendida, 1);
+  assert.equal(termo.totais.valorVendido, termo.itens[0].preco);
+  assert.ok(termo.totais.acrescimo > 0, 'a peça perdida entra como acréscimo');
+  assert.equal(termo.pagamentos.length, 1);
 });
 
 test('alterar a maleta: trocar a consignatária (crédito e promissória) e mudar a data do acerto (gerência direto, os outros pedem autorização)', async () => {
