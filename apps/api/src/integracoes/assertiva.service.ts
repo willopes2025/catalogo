@@ -78,6 +78,20 @@ export class AssertivaService {
     return j.access_token;
   }
 
+  async consultarCredito(cpf: string): Promise<DadosCredito> {
+    const caminho = (process.env.ASSERTIVA_CREDITO_PATH ?? '/score/v3/pf/credito/{cpf}?acoes=true&positivo=true&idFinalidade={finalidade}')
+      .replace('{cpf}', cpf)
+      .replace('{finalidade}', process.env.ASSERTIVA_FINALIDADE_CREDITO ?? '2');
+    const r = await fetch(this.url + caminho, { headers: { authorization: `Bearer ${await this.obterToken()}` }, signal: AbortSignal.timeout(30_000) });
+    if (r.status === 202) throw new HttpException({ mensagem: 'CPF não localizado na análise de crédito.' }, 404);
+    if (r.status === 403) throw new HttpException({ mensagem: 'A conta da Aritana na Assertiva não tem a análise de crédito liberada para a API.' }, 403);
+    if (!r.ok) {
+      this.log.error(`Análise de crédito falhou: ${r.status}`);
+      throw new ServiceUnavailableException(`A análise de crédito não respondeu (${r.status}).`);
+    }
+    return normalizarCredito(await r.json());
+  }
+
   async consultarCpf(cpf: string): Promise<DadosCpf & { bruto: unknown }> {
     if (!this.configurada) throw new ServiceUnavailableException('A consulta pela Assertiva ainda não foi ligada: faltam as credenciais da Aritana.');
     const caminho = (process.env.ASSERTIVA_CPF_PATH ?? '/localize/v3/cpf?cpf={cpf}&idFinalidade={finalidade}')
@@ -94,6 +108,46 @@ export class AssertivaService {
     d.completo.protocolo = d.completo.protocolo ?? r.headers.get('protocolo');
     return { ...d, bruto };
   }
+}
+
+/**
+ * Análise de crédito (Análise 360 / restritiva da Assertiva): score, cadastro positivo, protestos, débitos (negativações),
+ * cheques sem fundo, ações judiciais, últimas consultas e renda presumida. É uma consulta paga à parte do Localize.
+ */
+export interface DadosCredito {
+  protocolo: string | null;
+  score: { classe: string | null; pontos: number | null; faixa: string | null; descricao: string | null } | null;
+  cadastroPositivo: { indicador: string; descricao: string | null; valor: number | null; risco: string | null }[];
+  rendaPresumida: number | null;
+  /** Cada grupo restritivo: quantidade, valor total, última ocorrência e a lista como veio. */
+  grupos: { chave: string; titulo: string; quantidade: number; valorTotal: number | null; ultimaOcorrencia: string | null; itens: Record<string, unknown>[]; incompleto?: boolean }[];
+  bruto: unknown;
+}
+
+const TITULOS: Record<string, string> = { protestosPublicos: 'Protestos', protestos: 'Protestos', registrosDebitos: 'Débitos (negativações)', cheques: 'Cheques sem fundo', acoes: 'Ações judiciais', ultimasConsultas: 'Últimas consultas ao CPF', dividasAtivasUniao: 'Dívida ativa da União' };
+
+export function normalizarCredito(j: unknown): DadosCredito {
+  const r = ((j as { resposta?: unknown })?.resposta ?? {}) as Record<string, unknown>;
+  const sc = (r.score ?? null) as Record<string, unknown> | null;
+  const faixa = (sc?.faixa ?? {}) as Record<string, unknown>;
+  const cp = (sc?.cadastroPositivo ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
+  const grupos: DadosCredito['grupos'] = [];
+  for (const [k, v] of Object.entries(r)) {
+    if (['score', 'rendaPresumida'].includes(k) || v === null || v === undefined) continue;
+    const o = (Array.isArray(v) ? { list: v } : v) as Record<string, unknown>;
+    const lista = (Array.isArray(o.list) ? o.list : []) as Record<string, unknown>[];
+    const qtd = Number(Object.entries(o).find(([n]) => /^qtd/i.test(n))?.[1] ?? lista.length) || 0;
+    grupos.push({ chave: k, titulo: TITULOS[k] ?? k, quantidade: qtd, valorTotal: num(o.valorTotal), ultimaOcorrencia: (o.ultimaOcorrencia as string) ?? null, itens: lista, incompleto: o.protestoCompleto === false || o.erroProtestos === true || undefined });
+  }
+  return {
+    protocolo: (j as { protocolo?: string })?.protocolo ?? null,
+    score: sc ? { classe: (sc.classe as string) ?? null, pontos: num(sc.pontos), faixa: (faixa.titulo as string) ?? null, descricao: (faixa.descricao as string) ?? null } : null,
+    cadastroPositivo: Object.entries(cp).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => { const o = v as Record<string, unknown>; return { indicador: k, descricao: (o.descricao as string) ?? null, valor: num(o.valor), risco: (o.risco as string) ?? null }; }),
+    rendaPresumida: num((r.rendaPresumida as Record<string, unknown> | null)?.valor),
+    grupos,
+    bruto: j,
+  };
 }
 
 /** Lê a resposta procurando os campos pelos nomes usuais, sem depender de uma estrutura exata. */

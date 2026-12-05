@@ -18,6 +18,7 @@ export interface ConsultaCpf {
   telefones: string[];
   emails: string[];
   endereco: Endereco | null;
+  credito?: Credito | { erro: string } | null;
   completo?: {
     protocolo: string | null;
     cadastro: { idade: number | null; signo: string | null; rg: string | null; ufRg: string | null; obitoProvavel: boolean | null; situacaoCadastral: string | null; dataSituacaoCadastral: string | null; maeNome: string | null; maeCpf: string | null; maeNascimento: string | null };
@@ -31,6 +32,12 @@ export interface ConsultaCpf {
     consultasPorSegmento: { total: number | null; segmentos: { segmento: string; quantidade: number }[] };
   };
 }
+export interface Credito {
+  score: { classe: string | null; pontos: number | null; faixa: string | null; descricao: string | null } | null;
+  cadastroPositivo: { indicador: string; descricao: string | null; valor: number | null; risco: string | null }[];
+  rendaPresumida: number | null;
+  grupos: { chave: string; titulo: string; quantidade: number; valorTotal: number | null; ultimaOcorrencia: string | null; itens: Record<string, unknown>[]; incompleto?: boolean }[];
+}
 interface Endereco { cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; latitude?: number | null; longitude?: number | null }
 
 const cpfFmt = (c?: string | null) => (c ?? '').replace(/\D/g, '').replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
@@ -43,6 +50,50 @@ function Linha({ r, v }: { r: string; v: React.ReactNode }) {
   return <div className="resumo-linha"><span className="muted">{r}</span><span style={{ textAlign: 'right' }}>{v}</span></div>;
 }
 
+const brl = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+const rotulo = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+/** Texto de um item da lista (protesto, débito, ação...): os campos como vieram, legíveis. */
+function itemTexto(o: Record<string, unknown>): string {
+  return Object.entries(o)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => {
+      if (typeof v === 'object') { const x = v as Record<string, unknown>; return `${rotulo(k)}: ${String(x.titulo ?? x.descricao ?? x.nome ?? JSON.stringify(v))}`; }
+      if (/valor/i.test(k) && typeof v === 'number') return `${rotulo(k)}: ${brl(v)}`;
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return `${rotulo(k)}: ${data(v.slice(0, 10))}`;
+      return `${rotulo(k)}: ${String(v)}`;
+    })
+    .join(' · ');
+}
+const CORES_CLASSE: Record<string, string> = { A: '#2e7d32', B: '#558b2f', C: '#b0813f', D: '#e65100', E: '#b3261e', F: '#b3261e' };
+
+/** Bloco de crédito e restrições (Análise 360 da Assertiva). */
+export function CreditoAssertiva({ c }: { c: Credito | { erro: string } }) {
+  if ('erro' in c) return <div className="aviso" style={{ gridColumn: '1 / -1' }}>Análise de crédito não veio: {c.erro}</div>;
+  const restritivos = c.grupos.filter((g) => g.chave !== 'ultimasConsultas');
+  const total = restritivos.reduce((t, g) => t + g.quantidade, 0);
+  return (
+    <div className="cartao" style={{ padding: 12, gridColumn: '1 / -1' }}>
+      <div className="secao" style={{ marginTop: 0 }}>Crédito e restrições (Análise 360)</div>
+      <div className="grade g4" style={{ gap: 10, marginBottom: 10 }}>
+        <div><div className="muted">Score</div><div style={{ fontSize: 26, fontWeight: 700, color: CORES_CLASSE[c.score?.classe ?? ''] }}>{c.score?.pontos ?? '—'} {c.score?.classe && <span style={{ fontSize: 16 }}>classe {c.score.classe}</span>}</div><div className="muted" style={{ fontSize: 12 }}>{c.score?.faixa}{c.score?.descricao ? ` · ${c.score.descricao}` : ''}</div></div>
+        <div><div className="muted">Restrições</div><div style={{ fontSize: 26, fontWeight: 700, color: total ? 'var(--erro, #b3261e)' : '#2e7d32' }}>{total ? total : 'Nenhuma'}</div><div className="muted" style={{ fontSize: 12 }}>{restritivos.filter((g) => g.quantidade).map((g) => `${g.quantidade} ${g.titulo.toLowerCase()}`).join(' · ')}</div></div>
+        <div><div className="muted">Valor em restrições</div><div style={{ fontSize: 26, fontWeight: 700 }}>{brl(restritivos.reduce((t, g) => t + (g.valorTotal ?? 0), 0))}</div></div>
+        <div><div className="muted">Renda presumida</div><div style={{ fontSize: 26, fontWeight: 700 }}>{c.rendaPresumida != null ? brl(c.rendaPresumida) : '—'}</div></div>
+      </div>
+      {!!c.cadastroPositivo.length && <>
+        <div className="muted" style={{ fontWeight: 600, margin: '6px 0' }}>Cadastro positivo</div>
+        {c.cadastroPositivo.map((i) => <div key={i.indicador} className="resumo-linha"><span>{rotulo(i.indicador)}<br /><span className="muted" style={{ fontSize: 12 }}>{i.descricao}</span></span><span>{i.valor != null ? `${i.valor}%` : ''} {i.risco && <span className={`etiqueta ${/alto/i.test(i.risco) ? 'alerta' : 'neutra'}`}>risco {i.risco.toLowerCase()}</span>}</span></div>)}
+      </>}
+      {c.grupos.map((g) => (
+        <div key={g.chave} style={{ marginTop: 10 }}>
+          <div className="resumo-linha" style={{ fontWeight: 600 }}><span>{g.titulo} ({g.quantidade}){g.incompleto ? ' · lista incompleta, consulte de novo em alguns minutos' : ''}</span><span>{[brl(g.valorTotal), g.ultimaOcorrencia ? `última ${dt(g.ultimaOcorrencia)}` : null].filter(Boolean).join(' · ')}</span></div>
+          {g.itens.map((it, i) => <div key={i} className="muted" style={{ fontSize: 13, padding: '3px 0 3px 10px', borderLeft: '2px solid var(--linha, #e5d9c6)' }}>{itemTexto(it)}</div>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Todos os dados da consulta, em blocos. */
 export function DadosAssertiva({ d }: { d: ConsultaCpf }) {
   const c = d.completo;
@@ -52,6 +103,7 @@ export function DadosAssertiva({ d }: { d: ConsultaCpf }) {
   const bloco = (titulo: string, filhos: React.ReactNode) => <div className="cartao" style={{ padding: 12 }}><div className="secao" style={{ marginTop: 0 }}>{titulo}</div>{filhos}</div>;
   return (
     <div className="grade g2" style={{ gap: 12 }}>
+      {d.credito && <CreditoAssertiva c={d.credito} />}
       {bloco('Cadastro (Receita)', <>
         <Linha r="Nome" v={d.nome} />
         <Linha r="CPF" v={cpfFmt(d.cpf)} />

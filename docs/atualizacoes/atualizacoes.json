@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T12:45:00-03:00",
+  "atualizadoEm": "2026-12-05T13:25:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -49,6 +49,10 @@
         {
           "area": "Maletas",
           "texto": "Nova tela Revendedoras › Consultas de CPF: toda consulta feita na Assertiva fica guardada (quem consultou e quando) e pode ser aberta de novo sem pagar outra consulta; a ficha mostra sozinha a última consulta do CPF."
+        },
+        {
+          "area": "Maletas",
+          "texto": "A busca pela Assertiva agora traz também a análise de crédito (Análise 360): score e classe de risco, cadastro positivo (atrasos, comprometimento de renda), protestos, débitos/negativações, cheques sem fundo, ações judiciais, últimas consultas ao CPF e renda presumida. Fica na ficha e no histórico de consultas."
         }
       ]
     },

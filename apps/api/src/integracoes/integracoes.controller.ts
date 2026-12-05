@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpException, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { consultasCpf, usuarios } from '../db/schema';
@@ -12,7 +12,7 @@ import { FiscalService } from '../fiscal/fiscal.service';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { cpfValido, soDigitos } from '../comum/documentos';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { AssertivaService } from './assertiva.service';
+import { AssertivaService, type DadosCredito } from './assertiva.service';
 import { EmailService } from './email.service';
 import { JueriService } from '../jueri/jueri.service';
 import { ErroIa, IaService } from '../ia/ia.service';
@@ -158,9 +158,22 @@ export class IntegracoesController {
     const cpf = soDigitos(cpfBruto);
     if (!cpfValido(cpf)) throw new BadRequestException('CPF inválido.');
     const { bruto, ...dados } = await this.assertiva.consultarCpf(cpf);
-    const [c] = await this.db.insert(consultasCpf).values({ cpf, protocolo: dados.completo.protocolo, dados, bruto: bruto as object, usuarioId: u.id }).returning({ id: consultasCpf.id, criadoEm: consultasCpf.criadoEm });
+    // Na mesma busca: análise de crédito (score, protestos, débitos, cheques, ações, renda). Se falhar, o cadastro sai igual.
+    let credito: Omit<DadosCredito, 'bruto'> | { erro: string } | null = null;
+    let brutoCredito: unknown = null;
+    if (process.env.ASSERTIVA_CREDITO !== '0') {
+      try {
+        const { bruto: b, ...c } = await this.assertiva.consultarCredito(cpf);
+        credito = c;
+        brutoCredito = b;
+      } catch (e) {
+        credito = { erro: e instanceof HttpException ? String((e.getResponse() as { mensagem?: string })?.mensagem ?? e.message) : (e as Error).message };
+      }
+    }
+    const tudo = { ...dados, credito };
+    const [c] = await this.db.insert(consultasCpf).values({ cpf, protocolo: dados.completo.protocolo, dados: tudo, bruto: { localize: bruto, credito: brutoCredito } as object, usuarioId: u.id }).returning({ id: consultasCpf.id, criadoEm: consultasCpf.criadoEm });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'consulta_cpf', entidade: 'assertiva', entidadeId: cpf.slice(0, 3) + '*****' + cpf.slice(-3) });
-    return { ...dados, consultaId: c.id, consultadoEm: c.criadoEm };
+    return { ...tudo, consultaId: c.id, consultadoEm: c.criadoEm };
   }
 
   /** Histórico de todas as consultas de CPF (quem consultou, quando e o nome que veio). */

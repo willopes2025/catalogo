@@ -526,6 +526,20 @@ http
     }
     // ── Assertiva (Localize) ──
     if (url.pathname === '/assertiva/oauth2/v3/token') return responder(res, 200, { access_token: 'tok-assertiva', expires_in: 3600 });
+    if (url.pathname.startsWith('/assertiva/score/v3/pf/credito/')) {
+      return responder(res, 200, {
+        protocolo: 'PROT-CRED',
+        resposta: {
+          score: { classe: 'C', faixa: { titulo: 'Médio risco', descricao: 'Chance média de honrar compromissos.' }, pontos: 512, cadastroPositivo: { atrasoRecente: { descricao: 'Atrasou pagamentos recentes', valor: 30, risco: 'ALTO' }, comprometimentoRenda: { descricao: 'Compromete 40% da renda', valor: 40, risco: 'MEDIO' } } },
+          protestosPublicos: { erroProtestos: false, protestoCompleto: true, qtdProtestos: 1, valorTotal: 850.5, ultimaOcorrencia: '10/02/2026', list: [{ uf: 'ES', cidade: 'Vila Velha', data: '10/02/2026', valor: 850.5, cartorio: '1º Ofício' }] },
+          registrosDebitos: { qtdDebitos: 2, valorTotal: 1320, ultimaOcorrencia: '01/09/2026', list: [{ credor: 'LOJA X', valor: 320, dataOcorrencia: '01/09/2026', cidade: 'Serra', uf: 'ES' }, { credor: 'BANCO Y', valor: 1000, dataOcorrencia: '05/05/2026', cidade: 'Vitória', uf: 'ES' }] },
+          cheques: null,
+          acoes: { qtdAcoes: 0, list: [] },
+          ultimasConsultas: { qtdUltConsultas: 3, ultimaOcorrencia: '30/11/2026', list: [{ consultante: 'LOJA Z', dataOcorrencia: '30/11/2026' }] },
+          rendaPresumida: { valor: 2800 },
+        },
+      });
+    }
     if (url.pathname === '/assertiva/localize/v3/cpf') {
       res.setHeader('protocolo', 'PROT-123');
       return responder(res, 200, {

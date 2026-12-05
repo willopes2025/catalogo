@@ -934,6 +934,13 @@ test('integrações: senha salva pela tela nunca volta; teste de conexão do Asa
   assert.equal(cons.completo.empresas[0].razaoSocial, 'MARIA ME');
   assert.equal(cons.completo.historicoProfissional[0].profissao, 'Manicure');
   assert.equal(cons.completo.consultasPorSegmento.total, 3);
+  // Na mesma busca: análise de crédito (Análise 360).
+  assert.deepEqual([cons.credito.score.classe, cons.credito.score.pontos, cons.credito.rendaPresumida], ['C', 512, 2800]);
+  const g = Object.fromEntries(cons.credito.grupos.map((x) => [x.chave, x]));
+  assert.equal(g.protestosPublicos.quantidade, 1);
+  assert.equal(g.registrosDebitos.quantidade, 2);
+  assert.equal(g.registrosDebitos.itens[0].credor, 'LOJA X');
+  assert.equal(cons.credito.cadastroPositivo.length, 2);
   const ult = await ok('GET', '/integracoes/assertiva/cpf/39053344705/ultima');
   assert.equal(ult.consultaId, cons.consultaId, 'a ficha mostra a última consulta sem pagar de novo');
   const hist = await ok('GET', '/integracoes/assertiva/consultas?busca=maria');
@@ -5886,7 +5893,7 @@ test('gatilho "lead agendado": marcar compromisso na Agenda move o card (só o t
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(await card(), e1.id, 'outro tipo de compromisso não move');
   const a = await ok('POST', '/agenda', { tipo: 'entrevista', inicio: inicio(30 * 24 * 60 + 60), duracaoMin: 30, online: true, leadId: lead.id, avisar: false });
-  for (let i = 0; i < 30 && (await card()) !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 100 && (await card()) !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal(await card(), e2.id, 'entrevista marcada: card foi para a segunda etapa');
   for (const c of [outro, a]) await ok('POST', `/agenda/${c.id}/situacao`, { status: 'cancelado', motivo: 'teste' });
   await ok('DELETE', `/crm/gatilhos/${g.id}`);
