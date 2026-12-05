@@ -405,7 +405,10 @@ function ReceberAcerto({ maletaId, parcelas }: { maletaId: string; parcelas: any
   const copiar = (t: string) => navigator.clipboard?.writeText(t).catch(() => undefined);
   return (
     <div className={`cartao coluna ${destacar && abertas.length ? 'destaque-receber' : ''}`} style={{ marginBottom: 14, ...(destacar && abertas.length ? { outline: '2px solid var(--dourado)' } : {}) }}>
-      <h3 style={{ margin: 0 }}>Pagamento do acerto</h3>
+      <div className="flex" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Pagamento do acerto</h3>
+        <a className="botao claro pequeno" href={`/imprimir/maleta/${maletaId}?via=termo`} target="_blank" rel="noreferrer">📄 Pedido detalhado do acerto (PDF)</a>
+      </div>
       {comprovante && <ComprovantePagamento key={comprovante} tituloId={comprovante} maletaId={maletaId} titulo="Baixa feita. Comprovante de pagamento" fechar={() => setComprovante(null)} />}
       {destacar && abertas.length > 0 && <div className="aviso">Acerto fechado. Agora registre o pagamento: escolha como ela pagou e clique em <b>Dar baixa</b>, ou gere o Pix/boleto para ela pagar.</div>}
       <table className="tabela">
@@ -543,6 +546,7 @@ function PerguntarEnvio({ maletaId, momento, fechar }: { maletaId: string; momen
   return (
     <div className="cartao coluna" style={{ marginBottom: 14, outline: '2px solid var(--dourado)' }}>
       <h3 style={{ margin: 0 }}>{titulo}: enviar para a consultora?</h3>
+      {momento === 'acerto' && <div><a className="link" href={`/imprimir/maleta/${maletaId}?via=termo`} target="_blank" rel="noreferrer">📄 Abrir o pedido detalhado do acerto (PDF) para imprimir ou mandar junto</a></div>}
       {previa.isLoading && <Carregando />}
       {previa.error && <Erro erro={previa.error} />}
       {p && (
