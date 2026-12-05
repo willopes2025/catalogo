@@ -21,6 +21,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
   const [descTexto, setDescTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
+  const [acrescTexto, setAcrescTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
   const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda') });
   // Na loja e na venda avulsa, a compradora pode ser cliente ou revendedora; na revenda, só revendedora.
@@ -44,7 +45,14 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const subtotal = linhas.reduce((a, i) => a + i.precoUsado * i.quantidade, 0);
   const desconto = Math.min(paraCentavos(descTexto || '0'), subtotal);
   const frete = paraCentavos(freteTexto || '0');
-  const total = subtotal - desconto + frete;
+  const acrescimo = paraCentavos(acrescTexto || '0');
+  const total = subtotal - desconto + frete + acrescimo;
+  /** Acréscimo que leva o total ao próximo real inteiro (ou ao próximo múltiplo de 5, se já for inteiro). */
+  const arredondar = () => {
+    const semAcresc = subtotal - desconto + frete;
+    const alvo = semAcresc % 100 ? Math.ceil(semAcresc / 100) * 100 : Math.ceil((semAcresc + 1) / 500) * 500;
+    setAcrescTexto(centavosParaTexto(alvo - semAcresc));
+  };
   const pago = pags.reduce((a, p) => a + paraCentavos(p.valor || '0'), 0);
   const falta = Math.max(0, total - pago);
   const troco = Math.max(0, pago - total);
@@ -72,6 +80,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })),
           descontoTotal: desconto || undefined,
           frete: frete || undefined,
+          acrescimo: acrescimo || undefined,
           pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null })),
           semEstoque: semEstoque === true || undefined,
         },
@@ -81,6 +90,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
       setCliente(null);
       setDescTexto('');
       setFreteTexto('');
+      setAcrescTexto('');
       setPags([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
       qc.invalidateQueries({ queryKey: ['caixa-atual'] });
       qc.invalidateQueries({ queryKey: ['vendas'] });
@@ -92,11 +102,11 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const tudoEm = (forma: string) => setPags([{ forma, valor: centavosParaTexto(total), parcelas: 1, maquininha: '' }]);
 
   return (
-    <div className="grade" style={{ gridTemplateColumns: '1fr 380px', alignItems: 'start' }}>
+    <div className="pdv">
       <div className="cartao">
         <Leitor itens={itens} mudar={setItens} usarAtacado={tipo === 'revenda'} localId={localId} />
       </div>
-      <div className="coluna" style={{ position: 'sticky', top: 20 }}>
+      <div className="coluna pdv-lado">
         <div className="cartao coluna">
           <Campo rotulo={tipo === 'revenda' ? 'Representante (compradora)' : 'Cliente ou revendedora (opcional)'}>
             {cliente ? (
@@ -137,6 +147,13 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
             <span title="Só para pedido enviado; quem retira na loja fica sem frete">Frete (R$)</span>
             <input style={{ maxWidth: 120, textAlign: 'right' }} inputMode="decimal" value={freteTexto} onChange={(e) => setFreteTexto(e.target.value)} placeholder="0,00" />
           </div>
+          <div className="flex entre">
+            <span title="Para arredondar o valor ou cobrar algo a mais">Acréscimo (R$)</span>
+            <span className="flex" style={{ gap: 6 }}>
+              {subtotal > 0 && <button type="button" className="botao claro pequeno" onClick={arredondar} title="Arredondar o total para cima">Arredondar</button>}
+              <input style={{ maxWidth: 120, textAlign: 'right' }} inputMode="decimal" value={acrescTexto} onChange={(e) => setAcrescTexto(e.target.value)} placeholder="0,00" />
+            </span>
+          </div>
           <div className="resumo-linha total"><span>Total</span><span>{reais(total)}</span></div>
         </div>
         <div className="cartao coluna">
@@ -170,7 +187,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
         {vender.error && /Estoque insuficiente/.test((vender.error as Error).message) && (
           <button className="botao claro" disabled={vender.isPending} onClick={() => vender.mutate(true)}>Vender mesmo sem estoque (o saldo fica negativo até o inventário)</button>
         )}
-        <button className="botao" style={{ padding: 14, fontSize: 17 }} disabled={problemas.length > 0 || vender.isPending} onClick={() => vender.mutate(undefined)}>{vender.isPending ? 'Registrando…' : `Finalizar venda · ${reais(total)}`}</button>
+        <button className="botao pdv-finalizar" style={{ padding: 14, fontSize: 17 }} disabled={problemas.length > 0 || vender.isPending} onClick={() => vender.mutate(undefined)}>{vender.isPending ? 'Registrando…' : `Finalizar venda · ${reais(total)}`}</button>
       </div>
     </div>
   );

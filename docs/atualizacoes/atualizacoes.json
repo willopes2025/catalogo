@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T14:45:00-03:00",
+  "atualizadoEm": "2026-12-05T21:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -57,6 +57,22 @@
         {
           "area": "Maletas",
           "texto": "\"Estornar acerto\" agora tem a opção Parcial: escolha só as peças que voltam para a maleta (vendida, devolvida ou perdida lançada errado). O acerto e as parcelas já lançados ficam; o que ela pagou por essas peças vira crédito. A maleta reabre para incluir a peça esquecida e fazer o acerto do que faltou. O estorno Total continua disponível."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Tela de venda (loja, avulsa e revenda) ajustada para o celular: uma coluna só, peças em cartões com + e − na quantidade, campos maiores e o botão Finalizar venda sempre visível embaixo."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Acréscimo no fechamento da venda, com botão Arredondar (leva o total ao próximo real inteiro). Aparece no detalhe e no cupom da venda."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "No celular, o menu do sistema começa fechado (botão ☰) e fecha sozinho ao escolher uma tela."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Importar planilhas › Produtos: ao escolher o local do estoque, dá para \"Igualar ao da planilha\" ou \"Somar ao que já tem\" (entrada de peças novas), com o total de peças movimentadas no resultado."
         }
       ]
     },

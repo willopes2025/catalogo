@@ -138,7 +138,7 @@ export class ImportacaoService {
     return rel!;
   }
 
-  async produtos(linhas: Record<string, unknown>[], opcoes: { localId?: string | null; simular: boolean; arquivo?: string }, usuarioId: string) {
+  async produtos(linhas: Record<string, unknown>[], opcoes: { localId?: string | null; modoEstoque?: 'substituir' | 'somar'; simular: boolean; arquivo?: string }, usuarioId: string) {
     if (!linhas.length) throw new BadRequestException('Planilha vazia.');
     const rel = await this.executar(opcoes.simular, async (tx) => {
       const r: Relatorio = { linhas: linhas.length, criados: 0, atualizados: 0, erros: [], avisos: [], colunasReconhecidas: Object.keys(mapear(Object.fromEntries(Object.keys(linhas[0]).map((k) => [k, 'x'])), ALIASES_PRODUTO)) };
@@ -151,6 +151,8 @@ export class ImportacaoService {
       const cats = new Map(todasCats.map((c) => [c.paiId ? `${norm(nomeCat.get(c.paiId) ?? '')}>${norm(c.nome)}` : norm(c.nome), c.id]));
       const forns = new Map((await tx.select().from(pessoas).where(eq(pessoas.tipo, 'fornecedor'))).map((f) => [norm(f.nome), f.id]));
       const codigosVistos = new Set<string>();
+      let estoqueMudou = 0;
+      let pecasMexidas = 0;
 
       for (const [i, bruta] of linhas.entries()) {
         const n = i + 2; // linha 1 é o cabeçalho
@@ -234,14 +236,21 @@ export class ImportacaoService {
           if (opcoes.localId && d.quantidade !== undefined) {
             const qtd = Math.floor(Number(String(d.quantidade).replace(',', '.')));
             if (!Number.isFinite(qtd) || qtd < 0) throw new Error('quantidade inválida');
+            // Substituir: o saldo do local fica igual ao da planilha (ex.: estoque contado no Jueri).
+            // Somar: a quantidade da planilha entra por cima do que já há (ex.: peças novas que chegaram).
             const atual = await this.estoque.saldo(tx, produtoId, opcoes.localId);
-            const dif = qtd - atual;
-            if (dif) await this.estoque.mover(tx, { produtoId, origemId: dif < 0 ? opcoes.localId : null, destinoId: dif > 0 ? opcoes.localId : null, quantidade: Math.abs(dif), tipo: 'ajuste', motivo: 'Importação de planilha', usuarioId });
+            const dif = opcoes.modoEstoque === 'somar' ? qtd : qtd - atual;
+            if (dif) await this.estoque.mover(tx, { produtoId, origemId: dif < 0 ? opcoes.localId : null, destinoId: dif > 0 ? opcoes.localId : null, quantidade: Math.abs(dif), tipo: dif > 0 && opcoes.modoEstoque === 'somar' ? 'entrada' : 'ajuste', motivo: opcoes.modoEstoque === 'somar' ? 'Importação de planilha (entrada)' : 'Importação de planilha', usuarioId });
+            if (dif) {
+              estoqueMudou++;
+              pecasMexidas += dif;
+            }
           }
         } catch (e) {
           r.erros.push({ linha: n, mensagem: (e as Error).message });
         }
       }
+      if (opcoes.localId && estoqueMudou) r.avisos.push(`Estoque: ${estoqueMudou} produto(s) mudaram de saldo (${pecasMexidas >= 0 ? '+' : ''}${pecasMexidas} peças no total).`);
       return r;
     });
     if (!opcoes.simular) await this.registrar('produtos', rel, opcoes.arquivo, usuarioId);

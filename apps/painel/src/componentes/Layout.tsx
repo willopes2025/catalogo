@@ -48,9 +48,12 @@ export function Layout() {
   // Menu lateral recolhido (mais espaço para a tela); fica guardado neste navegador.
   const [recolhido, setRecolhido] = useState(() => {
     try {
-      return localStorage.getItem('aritana.menu.recolhido') === '1';
+      const v = localStorage.getItem('aritana.menu.recolhido');
+      // No celular o menu começa fechado (senão ocupa a tela inteira antes do conteúdo).
+      if (window.innerWidth <= 900) return true;
+      return v === '1';
     } catch {
-      return false;
+      return typeof window !== 'undefined' && window.innerWidth <= 900;
     }
   });
   const recolher = (v: boolean) => {
@@ -128,7 +131,7 @@ export function Layout() {
                     {m.nome} <span className="v2">V2</span>
                   </span>
                 ) : (
-                  <NavLink key={m.chave} to={m.chave === 'meu-ponto' ? '/meu-ponto' : (ROTAS[m.chave] ?? `/${m.chave}`)} end={m.chave === 'inicio'} onClick={() => setBusca('')} className={({ isActive }) => (isActive ? 'ativo' : '')}>
+                  <NavLink key={m.chave} to={m.chave === 'meu-ponto' ? '/meu-ponto' : (ROTAS[m.chave] ?? `/${m.chave}`)} end={m.chave === 'inicio'} onClick={() => { setBusca(''); if (window.innerWidth <= 900) setRecolhido(true); }} className={({ isActive }) => (isActive ? 'ativo' : '')}>
                     {m.nome}
                     {m.chave === 'mesa' && mesa.total > 0 && <span className="bolha-menu" title="Mensagens não lidas e tarefas atrasadas">{mesa.total}</span>}
                     {m.chave === 'crm' && avisoCrm > 0 && <span className="bolha-menu" title="Na fila e não lidas">{avisoCrm}</span>}

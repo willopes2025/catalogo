@@ -1,0 +1,1 @@
+ALTER TABLE "vendas" ADD COLUMN "acrescimo" integer DEFAULT 0 NOT NULL;

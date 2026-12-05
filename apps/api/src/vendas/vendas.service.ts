@@ -33,6 +33,8 @@ export interface DadosVenda {
   descontoTotal?: number;
   /** Frete cobrado da cliente (pedido enviado); quem retira na loja fica sem frete. */
   frete?: number;
+  /** Acréscimo no fechamento (ex.: arredondar o total). */
+  acrescimo?: number;
   pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null }[];
   observacao?: string | null;
   semEstoque?: boolean;
@@ -167,7 +169,8 @@ export class VendasService {
       const desconto = descontoItens + descontoTotal;
       const frete = Math.max(0, d.frete ?? 0);
       if (subtotal - desconto < 0) throw new BadRequestException('Desconto maior que o total da venda.');
-      const total = subtotal - desconto + frete;
+      const acrescimo = Math.max(0, d.acrescimo ?? 0);
+      const total = subtotal - desconto + frete + acrescimo;
       if (d.tipo !== 'revenda' && desconto > aplicarPercentual(subtotal, regras.descontoMaximoPb) && !podePassarDesconto) {
         throw new ForbiddenException(`Desconto acima do limite de ${regras.descontoMaximoPb / 100}%. Peça autorização da gerência.`);
       }
@@ -188,7 +191,7 @@ export class VendasService {
 
       const [venda] = await tx
         .insert(vendas)
-        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, total, troco, observacao: d.observacao ?? null })
+        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, acrescimo, total, troco, observacao: d.observacao ?? null })
         .returning();
 
       for (const l of linhas) {
@@ -234,7 +237,7 @@ export class VendasService {
           });
         }
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, itens: linhas.length } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, acrescimo, itens: linhas.length } }, tx);
       return venda;
     });
   }

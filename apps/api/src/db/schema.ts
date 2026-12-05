@@ -589,6 +589,8 @@ export const vendas = pgTable(
     desconto: integer('desconto').notNull().default(0),
     /** Frete cobrado da cliente (centavos), já somado no total. */
     frete: integer('frete').notNull().default(0),
+    /** Acréscimo no fechamento (ex.: arredondar o total). */
+    acrescimo: integer('acrescimo').notNull().default(0),
     total: integer('total').notNull(),
     troco: integer('troco').notNull().default(0),
     /** Quanto desta venda já voltou em devoluções (centavos). Venda líquida = total − devolvido. */

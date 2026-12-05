@@ -88,7 +88,33 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
       {erro && <div className="aviso erro">{erro}</div>}
       {!erro && ultimo && <div className="muted">Última peça: <b>{ultimo}</b></div>}
       {itens.length > 0 && (
-        <table className="tabela">
+        /* No celular: um cartão por peça, com + e − na quantidade. */
+        <div className="leitor-cartoes">
+          {itens.map((i) => (
+            <div key={i.produtoId} className="leitor-cartao">
+              <FotoPeca src={i.foto} alt={i.descricao} tamanho={52} />
+              <div className="leitor-info">
+                <b>{i.descricao}</b>
+                <span className="muted">{i.codigoBarras}{i.referencia && i.referencia !== i.codigoBarras ? ` · ${i.referencia}` : ''}</span>
+                <span>{reais(precoDe(i))}{i.quantidade > 1 ? ` × ${i.quantidade} = ${reais(precoDe(i) * i.quantidade)}` : ''}</span>
+              </div>
+              <div className="leitor-acoes">
+                {editavelQtd && (
+                  <div className="leitor-qtd">
+                    <button type="button" aria-label="Menos" onClick={() => mudar(i.quantidade > 1 ? itens.map((x) => (x.produtoId === i.produtoId ? { ...x, quantidade: x.quantidade - 1 } : x)) : itens.filter((x) => x.produtoId !== i.produtoId))}>−</button>
+                    <span>{i.quantidade}</span>
+                    <button type="button" aria-label="Mais" onClick={() => mudar(itens.map((x) => (x.produtoId === i.produtoId ? { ...x, quantidade: x.quantidade + 1 } : x)))}>+</button>
+                  </div>
+                )}
+                <button type="button" className="leitor-tirar" onClick={() => mudar(itens.filter((x) => x.produtoId !== i.produtoId))}>Tirar</button>
+              </div>
+            </div>
+          ))}
+          <div className="resumo-linha"><span>{pecas} peça(s)</span><b>{reais(total)}</b></div>
+        </div>
+      )}
+      {itens.length > 0 && (
+        <table className="tabela leitor-tabela">
           <thead>
             <tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Qtd.</th><th className="num">Total</th><th></th></tr>
             {itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', null, 'descricao', null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}

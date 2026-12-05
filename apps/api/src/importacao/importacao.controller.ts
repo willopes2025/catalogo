@@ -32,7 +32,7 @@ export class ImportacaoController {
   @Post('produtos')
   @Permissao('produtos', 'criar')
   produtos(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
-    const d = validar(z.object({ linhas, localId: z.string().uuid().nullable().optional(), simular: z.boolean().default(true), arquivo: z.string().max(200).optional() }), body);
+    const d = validar(z.object({ linhas, localId: z.string().uuid().nullable().optional(), modoEstoque: z.enum(['substituir', 'somar']).default('substituir'), simular: z.boolean().default(true), arquivo: z.string().max(200).optional() }), body);
     return this.svc.produtos(d.linhas, d, u.id);
   }
 

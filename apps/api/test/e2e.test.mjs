@@ -683,6 +683,11 @@ test('importação do Jueri: simula sem gravar, importa, e reimportar só atuali
   assert.equal(de_novo.atualizados, 2);
   assert.equal((await ok('GET', '/produtos/codigo/7899990000011')).preco, 9990);
   assert.equal((await ok('GET', '/estoque/rastreio/7899990000011')).porLocal.find((l) => l.tipo === 'deposito').quantidade, 5, 'estoque fica igual à planilha');
+  // Somar: peças novas entram por cima do que já tem.
+  planilha[0]['Estoque'] = '4';
+  const soma = await ok('POST', '/importacao/produtos', { linhas: planilha.slice(0, 1), localId: ctx.deposito.id, modoEstoque: 'somar', simular: false });
+  assert.ok(soma.avisos.some((x) => x.includes('+4 peças')));
+  assert.equal((await ok('GET', '/estoque/rastreio/7899990000011')).porLocal.find((l) => l.tipo === 'deposito').quantidade, 9, 'somou 4 às 5');
 
   const reps = [
     { Nome: 'Líder Importada', CPF: '153.509.460-56', 'Telefone 1': '(27) 99999-1111', Cidade: 'Vitória', UF: 'ES', 'Nível': 'Ouro', Status: 'Ativo' },
@@ -4232,6 +4237,10 @@ test('implantação: apagar dados de teste exige APAGAR e mantém o que é confi
   await ok('POST', '/estoque/entradas', { destinoId: loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 2 }] });
   const v = await ok('POST', '/vendas', { localId: loja.id, tipo: 'avulsa', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: p.preco }] });
   assert.equal(v.numero, 1);
+  // Acréscimo no fechamento (arredondar): entra no total e precisa ser pago.
+  const v2 = await ok('POST', '/vendas', { localId: loja.id, tipo: 'avulsa', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], acrescimo: 37, pagamentos: [{ forma: 'pix', valor: p.preco + 37 }] });
+  assert.equal(v2.acrescimo, 37);
+  assert.equal(v2.total, p.preco + 37);
 });
 
 test('precificação: fórmula da planilha (peso × coeficiente + bruto, markup por faixa), aplicar em lote e regras configuráveis', async () => {

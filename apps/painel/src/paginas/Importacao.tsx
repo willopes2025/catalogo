@@ -32,6 +32,7 @@ export function Importacao() {
   const [linhas, setLinhas] = useState<Record<string, unknown>[]>([]);
   const [lendo, setLendo] = useState<string | null>(null);
   const [localId, setLocalId] = useState('');
+  const [modoEstoque, setModoEstoque] = useState<'substituir' | 'somar'>('substituir');
   const [simulacao, setSimulacao] = useState<any | null>(null);
   const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
   const historico = useQuery({ queryKey: ['importacoes'], queryFn: () => api<any[]>('/importacao/historico') });
@@ -39,7 +40,7 @@ export function Importacao() {
   const enviar = useMutation({
     mutationFn: (simular: boolean) =>
       tipo === 'produtos'
-        ? api<any>('/importacao/produtos', { corpo: { linhas, localId: localId || null, simular, arquivo: arquivo?.name } })
+        ? api<any>('/importacao/produtos', { corpo: { linhas, localId: localId || null, modoEstoque, simular, arquivo: arquivo?.name } })
         : api<any>('/importacao/pessoas', { corpo: { tipo, linhas, simular, arquivo: arquivo?.name } }),
     onSuccess: (r, simular) => {
       if (simular) setSimulacao(r);
@@ -70,6 +71,14 @@ export function Importacao() {
         <div className="secao">Ou por planilha · 1. O que importar</div>
         <Campo rotulo="Tipo"><select value={tipo} onChange={(e) => { setTipo(e.target.value as Tipo); setSimulacao(null); }}>{Object.entries(NOMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
         {tipo === 'produtos' && <Campo rotulo="Estoque da planilha vai para" ajuda="Vazio: só atualiza o cadastro"><select value={localId} onChange={(e) => { setLocalId(e.target.value); setSimulacao(null); }}><option value="">Não mexer no estoque</option>{locais.data?.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>}
+        {tipo === 'produtos' && localId && (
+          <Campo rotulo="Como entra o estoque" ajuda={modoEstoque === 'substituir' ? 'O saldo do local fica igual ao da planilha (peças fora da planilha não mudam)' : 'A quantidade da planilha é somada ao que já existe (entrada de peças)'}>
+            <select value={modoEstoque} onChange={(e) => { setModoEstoque(e.target.value as 'substituir' | 'somar'); setSimulacao(null); }}>
+              <option value="substituir">Igualar ao da planilha</option>
+              <option value="somar">Somar ao que já tem</option>
+            </select>
+          </Campo>
+        )}
         <Campo rotulo="Planilha (.xlsx ou .csv)" className="l2" ajuda="Exporte do Jueri pelo botão Excel de cada lista"><input type="file" accept=".xlsx,.csv,text/csv" onChange={(e) => escolher(e.target.files?.[0] ?? null)} /></Campo>
         {lendo && <p className="l4 muted">{lendo}</p>}
         {linhas.length > 0 && <p className="l4 muted"><b>{linhas.length}</b> linhas · colunas: {colunas.join(', ')}</p>}
