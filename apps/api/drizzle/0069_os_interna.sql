@@ -1,0 +1,2 @@
+ALTER TABLE "ordens_servico" ADD COLUMN "local_origem_id" uuid;--> statement-breakpoint
+ALTER TABLE "ordens_servico" ADD CONSTRAINT "ordens_servico_local_origem_id_locais_estoque_id_fk" FOREIGN KEY ("local_origem_id") REFERENCES "public"."locais_estoque"("id") ON DELETE no action ON UPDATE no action;

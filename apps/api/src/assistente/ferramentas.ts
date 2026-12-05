@@ -1640,7 +1640,7 @@ export class FerramentasAssistente {
       .object({
         nome: z.string().trim().min(2).max(120),
         funilId: uuid.nullable().optional(),
-        evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido']).describe('lead_criado = card novo; primeira_resposta = a conversa foi respondida pela 1ª vez (parametro "ia"/"equipe" ou vazio); formulario_respondido = o contato respondeu um formulário (parametro = endereço do formulário, ex. pre-cadastro-consultora)'),
+        evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido', 'lead_agendado']).describe('lead_criado = card novo; primeira_resposta = a conversa foi respondida pela 1ª vez (parametro "ia"/"equipe" ou vazio); formulario_respondido = o contato respondeu um formulário (parametro = endereço do formulário, ex. pre-cadastro-consultora); lead_agendado = marcaram um compromisso na Agenda para o lead (parametro = tipo do compromisso, ex. entrevista; vazio = qualquer)'),
         etapaId: uuid.nullable().optional(),
         parametro: z.string().max(120).nullable().optional(),
         acoes: z.array(z.object({ tipo: z.enum(['mover_etapa', 'adicionar_etiqueta', 'criar_tarefa', 'atribuir', 'esperar', 'enviar_mensagem']) }).passthrough()).min(1).max(10).describe('Ex.: [{ tipo: "mover_etapa", etapaId }] · [{ tipo: "adicionar_etiqueta", etiqueta }] · [{ tipo: "criar_tarefa", titulo, prazoHoras }]'),

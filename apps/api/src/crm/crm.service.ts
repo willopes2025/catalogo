@@ -12,6 +12,8 @@ export type EventoCrm =
   | { tipo: 'etiqueta_adicionada'; leadId: string; etiqueta: string }
   | { tipo: 'primeira_resposta'; leadId: string; ia: boolean }
   | { tipo: 'formulario_respondido'; leadId: string; formulario: string }
+  /** Marcaram um compromisso na Agenda para o lead (entrevista, reunião…), pela equipe ou pela IA. */
+  | { tipo: 'lead_agendado'; leadId: string; compromisso: string }
   /** O contato escreveu (tenha card ou não): é o que acorda o agente de IA. */
   | { tipo: 'conversa_entrada'; conversaId: string };
 

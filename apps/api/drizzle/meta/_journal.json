@@ -484,6 +484,13 @@
       "when": 1796422326417,
       "tag": "0068_habilitacao_excecao_frete",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796478464321,
+      "tag": "0069_os_interna",
+      "breakpoints": true
     }
   ]
 }

@@ -11,7 +11,8 @@ import { GarantiaService } from './garantia.service';
 import { hoje } from '../maletas/maletas.service';
 
 const osSchema = z.object({
-  tipo: z.enum(['garantia', 'conserto']),
+  tipo: z.enum(['garantia', 'conserto', 'interna']),
+  localId: z.string().uuid().nullable().optional(),
   clienteId: z.string().uuid().nullable().optional(),
   representanteId: z.string().uuid().nullable().optional(),
   codigoProduto: z.string().trim().max(40).nullable().optional(),

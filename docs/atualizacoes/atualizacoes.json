@@ -1,7 +1,33 @@
 {
-  "atualizadoEm": "2026-12-05T11:00:00-03:00",
+  "atualizadoEm": "2026-12-05T15:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-05",
+      "titulo": "CRM: busca em todas as abas, nova conversa pelo cadastro e gatilho de lead agendado; crédito manual e OS interna",
+      "itens": [
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "A busca de conversas (nome ou telefone) agora procura em todas as abas: atendendo, fila, resolvidas e demais. Acha o telefone com ou sem o 9."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Em Nova conversa dá para digitar o número ou escolher a cliente ou revendedora pelo nome; o chat abre direto."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Novo gatilho em CRM › Automações: \"Lead agendado\". Quando um compromisso é marcado na Agenda para o lead (entrevista, reunião, retirada…), o card muda de etapa sozinho. Dá para escolher o tipo de compromisso que dispara."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Na ficha da revendedora, aba Crédito: lançar crédito (bonificação, reembolso, diferença) ou estornar, com motivo. Aparece no app dela, entra no extrato e é descontado sozinho no próximo acerto."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Nova OS interna na Garantia, para peça da própria Aritana: a peça sai do estoque escolhido enquanto está no conserto e volta para lá quando a OS é concluída (ou cancelada)."
+        }
+      ]
+    },
     {
       "data": "2026-12-04",
       "titulo": "Etiquetas por categoria, vendido nos pedidos baixados e cadastro na venda da loja",
@@ -768,30 +794,6 @@
       "titulo": "Nota de remessa para a feira de Piúma",
       "texto": "Emitir a nota fiscal das peças que vão para a feira, com acompanhamento da Wide.",
       "quem": "Aritana",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Crédito manual para a revendedora",
-      "texto": "Lançar crédito na conta da revendedora (avulso, reembolso, peça com defeito), aparecer no app dela e ser descontado sozinho na baixa do pedido. O desconto automático na baixa e o extrato no app já existem; falta o lançamento manual.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Ordem de serviço interna",
-      "texto": "Na garantia, abrir OS interna que tira a peça do estoque para conserto da própria Aritana (sem revendedora).",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Busca de conversas em todas as abas",
-      "texto": "No CRM, buscar pelo telefone ou nome deve achar a pessoa em qualquer fila, etapa ou situação (entrevista, resolvidas, atendendo), não só na aba aberta.",
-      "quem": "Wide",
-      "situacao": "aguardando"
-    },
-    {
-      "titulo": "Nova conversa sem copiar telefone",
-      "texto": "Iniciar conversa digitando o número ou escolhendo a cliente/revendedora pelo nome, abrindo direto o chat.",
-      "quem": "Wide",
       "situacao": "aguardando"
     },
     {

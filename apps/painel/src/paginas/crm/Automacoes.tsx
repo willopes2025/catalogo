@@ -53,7 +53,9 @@ const EVENTOS: Record<string, string> = {
   etiqueta_adicionada: 'Etiqueta adicionada',
   primeira_resposta: 'Conversa respondida pela 1ª vez (IA ou equipe)',
   formulario_respondido: 'Contato respondeu um formulário',
+  lead_agendado: 'Lead agendado (compromisso marcado na Agenda)',
 };
+const TIPOS_AGENDA: [string, string][] = [['', 'Qualquer compromisso'], ['entrevista', 'Entrevista de candidata'], ['fechamento', 'Fechamento'], ['acerto_video', 'Acerto por vídeo'], ['retirada', 'Retirada de maleta'], ['reuniao', 'Reunião'], ['outro', 'Outro']];
 const ACOES: Record<string, string> = {
   enviar_template: 'Enviar template',
   enviar_mensagem: 'Enviar mensagem',
@@ -169,6 +171,7 @@ function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar:
       {g.evento === 'mensagem_recebida' && <Campo rotulo="Só se a mensagem contiver (opcional)" className="l2"><input value={g.parametro ?? ''} onChange={(e) => setG({ ...g, parametro: e.target.value })} placeholder="Ex.: catálogo" /></Campo>}
       {g.evento === 'etiqueta_adicionada' && <Campo rotulo="Etiqueta" className="l2"><input value={g.parametro ?? ''} onChange={(e) => setG({ ...g, parametro: e.target.value })} /></Campo>}
       {g.evento === 'primeira_resposta' && <Campo rotulo="Quem respondeu" className="l2"><select value={g.parametro ?? ''} onChange={(e) => setG({ ...g, parametro: e.target.value })}><option value="">IA ou equipe</option><option value="ia">Só a IA</option><option value="equipe">Só a equipe</option></select></Campo>}
+      {g.evento === 'lead_agendado' && <Campo rotulo="Tipo de compromisso" className="l2" ajuda="Vale quando a equipe ou a IA marca na Agenda para o card (ou para a pessoa do card)"><select value={g.parametro ?? ''} onChange={(e) => setG({ ...g, parametro: e.target.value })}>{TIPOS_AGENDA.map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select></Campo>}
       {g.evento === 'formulario_respondido' && <FormularioDoGatilho valor={g.parametro ?? ''} mudar={(v) => setG({ ...g, parametro: v })} />}
 
       <div className="l4">

@@ -60,7 +60,7 @@ function Lista({ filtro, abrir }: { filtro: 'abertas' | 'todas'; abrir: (id: str
             {l.map((o) => (
               <tr key={o.id} className="clicavel" onClick={() => abrir(o.id)}>
                 <td><b>{o.numero}</b></td>
-                <td>{o.tipo === 'garantia' ? 'Garantia' : 'Conserto'}</td>
+                <td>{o.tipo === 'garantia' ? 'Garantia' : o.tipo === 'interna' ? 'Interna' : 'Conserto'}</td>
                 <td>{o.produto ? <>{o.produto}<div className="muted">ref. {o.referencia}</div></> : '—'}</td>
                 <td>{o.cliente ?? o.representante ?? '—'}</td>
                 <td className="muted">{o.defeito}{o.origem === 'portal' && <> <span className="etiqueta neutra">pelo app</span></>}{o.fotos?.map((f: string, k: number) => <button key={f} className="botao claro pequeno" style={{ marginLeft: 4 }} onClick={(e) => { e.stopPropagation(); void abrirFotoGarantia(f); }}>📷 {k + 1}</button>)}</td>
@@ -78,13 +78,15 @@ function Lista({ filtro, abrir }: { filtro: 'abertas' | 'todas'; abrir: (id: str
 
 function NovaOS({ criada }: { criada: (id: string) => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ clienteId: '', tipo: 'garantia', origem: 'venda', codigoProduto: '', vendaNumero: '', maletaNumero: '', dataCompra: '', defeito: '', servicoId: '', valor: '', previsao: '', observacao: '' });
+  const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
+  const [f, setF] = useState({ localId: '', clienteId: '', tipo: 'garantia', origem: 'venda', codigoProduto: '', vendaNumero: '', maletaNumero: '', dataCompra: '', defeito: '', servicoId: '', valor: '', previsao: '', observacao: '' });
   const servicos = useQuery({ queryKey: ['servicos'], queryFn: () => api<any[]>('/garantia/servicos') });
   const m = useMutation({
     mutationFn: () =>
       api<any>('/garantia/ordens', {
         corpo: {
           tipo: f.tipo,
+          localId: f.tipo === 'interna' ? f.localId || null : null,
           codigoProduto: f.codigoProduto || null,
           clienteId: f.origem === 'outra' && f.clienteId ? f.clienteId : null,
           vendaNumero: f.origem === 'venda' && f.vendaNumero ? Number(f.vendaNumero) : null,
@@ -104,16 +106,21 @@ function NovaOS({ criada }: { criada: (id: string) => void }) {
     <div className="coluna">
       <div className="cartao form">
         <Campo rotulo="Tipo">
-          <select value={f.tipo} onChange={set('tipo')}><option value="garantia">Garantia (defeito no prazo)</option><option value="conserto">Conserto pago</option></select>
+          <select value={f.tipo} onChange={set('tipo')}><option value="garantia">Garantia (defeito no prazo)</option><option value="conserto">Conserto pago</option><option value="interna">Interna (peça da Aritana, sem cliente)</option></select>
         </Campo>
         <Campo rotulo="Código ou referência da peça" ajuda="Bipe a etiqueta, se ainda estiver na peça"><input value={f.codigoProduto} onChange={set('codigoProduto')} /></Campo>
-        <Campo rotulo="Onde foi comprada">
+        {f.tipo === 'interna' && (
+          <Campo rotulo="Sai de qual estoque" ajuda="A peça sai do estoque de venda e volta quando o conserto ficar pronto">
+            <select value={f.localId} onChange={set('localId')}><option value="">Escolha</option>{locais.data?.filter((l) => l.nome !== 'Avarias e garantia').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
+          </Campo>
+        )}
+        {f.tipo !== 'interna' && <><Campo rotulo="Onde foi comprada">
           <select value={f.origem} onChange={set('origem')}><option value="venda">Na loja ou evento</option><option value="maleta">Com uma representante</option><option value="outra">Não sei / outra</option></select>
         </Campo>
         {f.origem === 'venda' && <Campo rotulo="Nº da venda (recibo)" ajuda="Preenche a cliente e a data sozinho"><input inputMode="numeric" value={f.vendaNumero} onChange={set('vendaNumero')} /></Campo>}
         {f.origem === 'maleta' && <Campo rotulo="Nº da maleta"><input inputMode="numeric" value={f.maletaNumero} onChange={set('maletaNumero')} /></Campo>}
         {f.origem === 'outra' && <BuscaCliente valor={f.clienteId} mudar={(id) => setF({ ...f, clienteId: id })} />}
-        <Campo rotulo="Data da compra" ajuda={f.origem === 'venda' && f.vendaNumero ? 'Vem da venda; preencha só se for diferente' : undefined}><input type="date" value={f.dataCompra} onChange={set('dataCompra')} /></Campo>
+        <Campo rotulo="Data da compra" ajuda={f.origem === 'venda' && f.vendaNumero ? 'Vem da venda; preencha só se for diferente' : undefined}><input type="date" value={f.dataCompra} onChange={set('dataCompra')} /></Campo></>}
         <Campo rotulo="Defeito relatado" className="l2"><input value={f.defeito} onChange={set('defeito')} placeholder="Ex.: banho escurecendo, fecho quebrado" /></Campo>
         <Campo rotulo="Previsão de entrega"><input type="date" value={f.previsao} onChange={set('previsao')} /></Campo>
         {f.tipo === 'conserto' && (
@@ -130,7 +137,7 @@ function NovaOS({ criada }: { criada: (id: string) => void }) {
         <Campo rotulo="Observação" className="l2"><input value={f.observacao} onChange={set('observacao')} /></Campo>
       </div>
       {m.error && <Erro erro={m.error} />}
-      <div><button className="botao" disabled={f.defeito.length < 3 || m.isPending} onClick={() => m.mutate()}>Abrir ordem</button></div>
+      <div><button className="botao" disabled={f.defeito.length < 3 || (f.tipo === 'interna' && (!f.localId || !f.codigoProduto)) || m.isPending} onClick={() => m.mutate()}>Abrir ordem</button></div>
     </div>
   );
 }
@@ -166,7 +173,7 @@ function DetalheOS({ id, voltar }: { id: string; voltar: () => void }) {
       <div><button className="botao claro pequeno" onClick={voltar}>← Voltar</button></div>
       <div className="cartao">
         <div className="flex entre">
-          <h2 style={{ margin: 0 }}>OS nº {o.numero} · {o.tipo === 'garantia' ? 'Garantia' : 'Conserto'}</h2>
+          <h2 style={{ margin: 0 }}>OS nº {o.numero} · {o.tipo === 'garantia' ? 'Garantia' : o.tipo === 'interna' ? 'Interna (peça da Aritana)' : 'Conserto'}</h2>
           <span className={`etiqueta ${STATUS[o.status]?.[0]}`}>{STATUS[o.status]?.[1]}</span>
         </div>
         <div className="grade g4" style={{ marginTop: 14 }}>
@@ -236,16 +243,16 @@ function DetalheOS({ id, voltar }: { id: string; voltar: () => void }) {
               <div className="campo"><label>&nbsp;</label><button className="botao" disabled={decidir.isPending} onClick={() => decidir.mutate()}>Registrar decisão</button></div>
             </div>
           )}
-          {(o.tipo === 'conserto' || o.decisao === 'conserto') && (
+          {(o.tipo === 'conserto' || o.tipo === 'interna' || o.decisao === 'conserto') && !['concluida', 'cancelada'].includes(o.status) && (
             <div className="cartao form">
-              <div className="secao">Peça pronta e entregue</div>
+              <div className="secao">{o.tipo === 'interna' ? 'Peça consertada: volta para o estoque de onde saiu' : 'Peça pronta e entregue'}</div>
               {o.tipo === 'conserto' && o.valor > 0 && (
                 <>
                   <Campo rotulo="Valor recebido (R$)" ajuda={`Cobrado: ${reais(o.valor)}. Em branco = valor cheio.`}><input inputMode="decimal" value={pago.valor} onChange={(e) => setPago({ ...pago, valor: e.target.value })} /></Campo>
                   <Campo rotulo="Forma"><select value={pago.forma} onChange={(e) => setPago({ ...pago, forma: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="credito">Crédito</option></select></Campo>
                 </>
               )}
-              <div className="campo"><label>&nbsp;</label><button className="botao" disabled={concluir.isPending} onClick={() => concluir.mutate()}>Concluir e entregar</button></div>
+              <div className="campo"><label>&nbsp;</label><button className="botao" disabled={concluir.isPending} onClick={() => concluir.mutate()}>{o.tipo === 'interna' ? 'Concluir e devolver ao estoque' : 'Concluir e entregar'}</button></div>
             </div>
           )}
           {o.status === 'aberta' && !o.decisao && pode('garantia', 'excluir') && (

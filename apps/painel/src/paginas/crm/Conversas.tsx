@@ -34,13 +34,23 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
     }
   };
   const [busca, setBusca] = useState('');
+  const [buscaCad, setBuscaCad] = useState('');
   const [aberta, setAberta] = useState<string | null>(inicial ?? null);
   const [soNaoLidas, setSoNaoLidas] = useState(false);
   // Conversa avulsa: escrever para um telefone que ainda não tem conversa (nem card).
   const qc = useQueryClient();
   const [nova, setNova] = useState<{ canalId: string; telefone: string; nome: string } | null>(null);
+  // Nova conversa pelo cadastro: escolhe a cliente ou a revendedora pelo nome e abre o chat, sem copiar telefone.
+  const cadastros = useQuery({
+    queryKey: ['crm', 'nova-cadastros', buscaCad],
+    enabled: !!nova && buscaCad.trim().length >= 2 && !/^[\d\s()+-]+$/.test(buscaCad.trim()),
+    queryFn: async () => {
+      const listas = await Promise.all((['representante', 'cliente'] as const).map((t) => api<{ itens: { id: string; nome: string; telefone1: string | null; cidade: string | null }[] }>(`/pessoas?tipo=${t}&busca=${encodeURIComponent(buscaCad.trim())}`).then((r) => r.itens.filter((p) => p.telefone1).map((p) => ({ ...p, tipo: t }))).catch(() => [])));
+      return listas.flat().slice(0, 8);
+    },
+  });
   const criar = useMutation({
-    mutationFn: () => api<{ id: string; comOutro: boolean }>('/crm/conversas/nova', { corpo: { canalId: nova!.canalId, telefone: nova!.telefone, nome: nova!.nome.trim() || null } }),
+    mutationFn: (x?: { telefone: string; nome: string }) => api<{ id: string; comOutro: boolean }>('/crm/conversas/nova', { corpo: { canalId: nova!.canalId, telefone: x?.telefone ?? nova!.telefone, nome: (x?.nome ?? nova!.nome).trim() || null } }),
     onSuccess: (r) => {
       setNova(null);
       setBusca('');
@@ -99,7 +109,7 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
           ))}
         </div>
         <div style={{ display: 'flex', gap: 6, padding: 8, borderBottom: '1px solid var(--linha)' }}>
-          <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '6px 8px', border: '1px solid var(--linha)', borderRadius: 8, font: 'inherit' }} />
+          <input placeholder="Buscar nome ou telefone (em todas as abas)" title="A busca procura em todas as abas: fila, atendendo e resolvidas" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '6px 8px', border: '1px solid var(--linha)', borderRadius: 8, font: 'inherit' }} />
           {(canais.data?.length ?? 0) > 1 && (
             <select value={canalId} onChange={(e) => setCanalId(e.target.value)} style={{ maxWidth: 120, border: '1px solid var(--linha)', borderRadius: 8, font: 'inherit' }}>
               <option value="">Todos os números</option>
@@ -165,14 +175,22 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
           </div>
         )}
         {nova && (
-          <form className="nova-conversa" onSubmit={(e) => { e.preventDefault(); if (nova.canalId && nova.telefone.replace(/\D/g, '').length >= 10) criar.mutate(); }}>
+          <form className="nova-conversa" onSubmit={(e) => { e.preventDefault(); if (nova.canalId && nova.telefone.replace(/\D/g, '').length >= 10) criar.mutate(undefined); }}>
             <b style={{ fontSize: 13 }}>Nova conversa</b>
             {(canais.data?.length ?? 0) > 1 && (
               <select aria-label="Enviar pelo número" value={nova.canalId} onChange={(e) => setNova({ ...nova, canalId: e.target.value })}>
                 {canais.data?.map((c) => <option key={c.id} value={c.id}>Enviar por: {c.nome}</option>)}
               </select>
             )}
-            <input autoFocus aria-label="Telefone com DDD" inputMode="tel" placeholder="Telefone com DDD. Ex.: 27 99999-0000" value={nova.telefone} onChange={(e) => setNova({ ...nova, telefone: e.target.value })} />
+            <input autoFocus aria-label="Buscar no cadastro" placeholder="Buscar revendedora ou cliente pelo nome" value={buscaCad} onChange={(e) => setBuscaCad(e.target.value)} />
+            {cadastros.data?.map((p) => (
+              <button key={`${p.tipo}-${p.id}`} type="button" className="botao claro pequeno" style={{ justifyContent: 'flex-start', textAlign: 'left', height: 'auto', flexWrap: 'wrap' }} disabled={criar.isPending} onClick={() => { setBuscaCad(''); criar.mutate({ telefone: p.telefone1!, nome: p.nome }); }}>
+                {p.nome} · {telefoneBonito(p.telefone1!)}{p.cidade ? ` · ${p.cidade}` : ''} <span className={`etiqueta ${p.tipo === 'representante' ? 'ok' : 'neutra'}`} style={{ marginLeft: 6 }}>{p.tipo === 'representante' ? 'Revendedora' : 'Cliente'}</span>
+              </button>
+            ))}
+            {cadastros.data && !cadastros.data.length && <span className="muted" style={{ fontSize: 12 }}>Ninguém com telefone no cadastro com esse nome. Digite o número abaixo.</span>}
+            <span className="muted" style={{ fontSize: 12 }}>ou digite o número:</span>
+            <input aria-label="Telefone com DDD" inputMode="tel" placeholder="Telefone com DDD. Ex.: 27 99999-0000" value={nova.telefone} onChange={(e) => setNova({ ...nova, telefone: e.target.value })} />
             <input aria-label="Nome (opcional)" placeholder="Nome (opcional)" maxLength={120} value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} />
             {canais.data?.find((c) => c.id === nova.canalId)?.tipo === 'oficial' && <span className="muted" style={{ fontSize: 12 }}>Número oficial: a primeira mensagem precisa ser um template aprovado pela Meta.</span>}
             <span className="muted" style={{ fontSize: 12 }}>Número de fora do Brasil: escreva com o código do país (ex.: 351 912 345 678).</span>
@@ -196,7 +214,7 @@ export function Conversas({ inicial, rascunho }: { inicial?: string | null; /** 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="nome">{c.fixada && <span title="Fixada no topo">📌 </span>}{c.iaAtiva === true && <span title="IA ligada nesta conversa">🤖 </span>}{c.contato}</div>
                   <div className="previa">{c.ultimaMensagem ?? telefoneBonito(c.telefone)}</div>
-                  <div className="muted" style={{ fontSize: 11 }}>{c.canal}{c.lead ? ` · ${c.lead.etapa}` : ''}{aba !== 'minhas' && c.atendente ? ` · ${c.atendente}` : ''}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{busca.trim() && <b>{c.status === 'fila' ? 'Na fila' : c.status === 'resolvida' ? 'Resolvida' : 'Em atendimento'} · </b>}{c.canal}{c.lead ? ` · ${c.lead.etapa}` : ''}{aba !== 'minhas' && c.atendente ? ` · ${c.atendente}` : ''}</div>
                 </div>
                 <div className="meta">
                   {aba === 'fila' ? <span className={`espera ${espera > 15 ? 'longa' : ''}`} title="Tempo na fila">⏳ {ha(c.filaDesde)}</span> : <span>{ha(c.ultimaMensagemEm)}</span>}

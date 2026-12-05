@@ -213,6 +213,36 @@ export class PessoasController {
     return r;
   }
 
+  /** Extrato do crédito da revendedora (entradas e usos), mais recente primeiro. */
+  @Get(':id/creditos')
+  async extratoCredito(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const [p] = await this.db.select({ tipo: pessoas.tipo }).from(pessoas).where(eq(pessoas.id, id));
+    if (!p) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, p.tipo, 'ver');
+    const itens = await this.db.select().from(creditos).where(eq(creditos.pessoaId, id)).orderBy(desc(creditos.criadoEm)).limit(200);
+    return { saldo: itens.reduce((a, c) => a + c.valor, 0), itens };
+  }
+
+  /**
+   * Crédito lançado à mão pela matriz (bonificação, acerto de diferença, devolução).
+   * Fica no saldo da revendedora, aparece no app dela e é descontado sozinho no próximo acerto.
+   * Valor negativo estorna crédito, sem deixar o saldo abaixo de zero.
+   */
+  @Post(':id/creditos')
+  async lancarCredito(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const [p] = await this.db.select({ tipo: pessoas.tipo, nome: pessoas.nome }).from(pessoas).where(eq(pessoas.id, id));
+    if (!p) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, p.tipo, 'editar');
+    const d = validar(z.object({ valor: z.number().int().refine((v) => v !== 0, 'Informe o valor'), motivo: z.string().trim().min(3, 'Escreva o motivo').max(300) }), body);
+    return this.db.transaction(async (tx) => {
+      const [{ saldo }] = await tx.select({ saldo: sql<number>`coalesce(sum(${creditos.valor}),0)::int` }).from(creditos).where(eq(creditos.pessoaId, id));
+      if (saldo + d.valor < 0) throw new BadRequestException('O estorno é maior que o crédito disponível.');
+      const [c] = await tx.insert(creditos).values({ pessoaId: id, valor: d.valor, descricao: d.valor > 0 ? `Crédito lançado pela matriz: ${d.motivo}` : `Estorno de crédito: ${d.motivo}`, origemTipo: 'manual', usuarioId: u.id }).returning();
+      await this.auditoria.registrar({ usuarioId: u.id, acao: 'credito_manual', entidade: 'pessoa', entidadeId: id, dados: { valor: d.valor, motivo: d.motivo } }, tx);
+      return { ...c, saldo: saldo + d.valor };
+    });
+  }
+
   /** A matriz confirma no cadastro em que pé está a conta Asaas aberta pelo app (o Asaas aprova depois de analisar os documentos). */
   @Post(':id/asaas-status')
   async asaasStatus(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

@@ -76,7 +76,7 @@ const acao = z
 const gatilhoBase = z.object({
   nome: z.string().trim().min(2).max(120),
   funilId: uuid.nullable().optional(),
-  evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido']),
+  evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido', 'lead_agendado']),
   etapaId: uuid.nullable().optional(),
   parametro: opcional(120),
   acoes: z.array(acao).min(1, 'Adicione ao menos uma ação').max(20),
@@ -535,6 +535,8 @@ export class AtendimentoController {
     const meus = (await this.canais.canaisDoUsuario(u.id, g)).map((c) => c.id);
     if (!meus.length) return [];
     const f: SQL[] = [inArray(crmConversas.canalId, canalId && meus.includes(canalId) ? [canalId] : meus)];
+    // Buscando por nome ou telefone, procura em todas as abas (fila, atendimento, resolvidas): quer-se achar a pessoa onde ela estiver.
+    if (busca?.trim()) aba = 'todas';
     if (aba === 'fila') f.push(eq(crmConversas.status, 'fila'));
     else if (aba === 'minhas') f.push(eq(crmConversas.status, 'atendimento'), eq(crmConversas.atendenteId, u.id));
     else if (aba === 'atendimento') {
@@ -558,8 +560,14 @@ export class AtendimentoController {
     if (de && /^\d{4}-\d{2}-\d{2}$/.test(de)) f.push(sql`${crmConversas.ultimaMensagemEm} >= ${new Date(`${de}T00:00:00-03:00`)}`);
     if (ate && /^\d{4}-\d{2}-\d{2}$/.test(ate)) f.push(sql`${crmConversas.ultimaMensagemEm} <= ${new Date(`${ate}T23:59:59.999-03:00`)}`);
     if (busca?.trim()) {
-      const dig = busca.replace(/\D/g, '');
-      f.push(sql`(${buscaNome([crmContatos.nome], busca)}${dig.length >= 4 ? sql` or ${crmContatos.telefone} like ${'%' + dig + '%'}` : sql``})`);
+      const dig = busca.replace(/\D/g, '').replace(/^0+/, '');
+      // Celular com ou sem o 9 da frente: o WhatsApp guarda muitos números antigos sem ele (27 9 9999-0000 x 27 9999-0000).
+      const variantes = [dig];
+      const local = dig.length >= 12 && dig.startsWith('55') ? dig.slice(2) : dig;
+      if (local.length === 11 && local[2] === '9') variantes.push(local.slice(0, 2) + local.slice(3));
+      if (local.length === 10) variantes.push(`${local.slice(0, 2)}9${local.slice(2)}`);
+      const porTelefone = dig.length >= 4 ? sql.join(variantes.map((v) => sql` or ${crmContatos.telefone} like ${'%' + v + '%'}`), sql``) : sql``;
+      f.push(sql`(${buscaNome([crmContatos.nome], busca)}${porTelefone})`);
     }
     return this.db
       .select({

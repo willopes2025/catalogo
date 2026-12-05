@@ -11,7 +11,9 @@ import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
 export interface NovaOS {
-  tipo: 'garantia' | 'conserto';
+  tipo: 'garantia' | 'conserto' | 'interna';
+  /** OS interna: local de onde a peça sai do estoque. */
+  localId?: string | null;
   clienteId?: string | null;
   representanteId?: string | null;
   codigoProduto?: string | null;
@@ -96,6 +98,17 @@ export class GarantiaService {
           if (!it) throw new BadRequestException('Esta peça não esteve nesta maleta.');
         }
       }
+      // OS interna: peça da própria Aritana (quebrou na loja, no mostruário, voltou com defeito) vai para conserto
+      // sem cliente nem revendedora. Sai do estoque de venda e fica em "Avarias e garantia" até voltar.
+      let localOrigemId: string | null = null;
+      if (d.tipo === 'interna') {
+        if (!produtoId) throw new BadRequestException('Na OS interna, bipe a peça que vai para o conserto.');
+        if (!d.localId) throw new BadRequestException('Escolha de qual estoque a peça sai.');
+        clienteId = null;
+        representanteId = null;
+        dataCompra = null;
+        localOrigemId = d.localId;
+      }
       if (d.tipo === 'garantia' && !dataCompra) throw new BadRequestException('Informe a data da compra para calcular o prazo da garantia.');
       const { prazoDias } = await this.config.ler('regras_garantia', tx);
       const garantiaAte = dataCompra ? somarDias(dataCompra, prazoDias) : null;
@@ -114,12 +127,17 @@ export class GarantiaService {
           prestadorId: d.prestadorId ?? null,
           servicoId: d.servicoId ?? null,
           valor: d.tipo === 'garantia' ? 0 : d.valor ?? 0,
+          localOrigemId,
           previsao: d.previsao ?? null,
           observacao: d.observacao ?? null,
           status: d.prestadorId ? 'na_assistencia' : 'aberta',
           usuarioId,
         })
         .returning();
+      if (d.tipo === 'interna' && produtoId && localOrigemId) {
+        const avarias = await this.localAvarias(tx);
+        await this.estoque.mover(tx, { produtoId, origemId: localOrigemId, destinoId: avarias.id, quantidade: 1, tipo: 'garantia', referenciaTipo: 'ordem_servico', referenciaId: os.id, usuarioId, motivo: `OS interna nº ${os.numero}: peça foi para o conserto` });
+      }
       await this.auditoria.registrar({ usuarioId, acao: 'criar', entidade: 'ordem_servico', entidadeId: os.id, dados: { tipo: d.tipo } }, tx);
       return { ...os, foraDoPrazo: !!garantiaAte && garantiaAte < hoje() };
     });
@@ -166,11 +184,12 @@ export class GarantiaService {
       if (!os) throw new NotFoundException('Ordem não encontrada.');
       if (['concluida', 'cancelada'].includes(os.status)) throw new BadRequestException(`A ordem está ${os.status}.`);
       if (d.decisao === 'recusada' && !d.motivo) throw new BadRequestException('Informe o motivo da recusa (ex.: mau uso, fora do prazo).');
+      if (os.tipo === 'interna' && !['conserto', 'devolucao_fornecedor', 'recusada'].includes(d.decisao)) throw new BadRequestException('Na OS interna, escolha conserto, devolução ao fornecedor ou descarte.');
       const ref = { referenciaTipo: 'ordem_servico', referenciaId: id, usuarioId, motivo: `OS nº ${os.numero}` };
       let produtoTrocaId: string | null = null;
 
       // A peça com defeito fica com a matriz (troca ou devolução ao fornecedor).
-      if (d.receberPeca && os.produtoId && (d.decisao === 'troca' || d.decisao === 'devolucao_fornecedor' || d.decisao === 'credito')) {
+      if (os.tipo !== 'interna' && d.receberPeca && os.produtoId && (d.decisao === 'troca' || d.decisao === 'devolucao_fornecedor' || d.decisao === 'credito')) {
         const avarias = await this.localAvarias(tx);
         await this.estoque.mover(tx, { produtoId: os.produtoId, destinoId: avarias.id, quantidade: 1, tipo: 'garantia', ...ref, motivo: `${ref.motivo}: peça com defeito recebida` });
       }
@@ -243,6 +262,11 @@ export class GarantiaService {
           origemId: os.id,
         });
       }
+      // Conserto interno pronto: a peça volta para o estoque de onde saiu.
+      if (os.tipo === 'interna' && os.produtoId && os.localOrigemId && os.decisao !== 'devolucao_fornecedor' && os.decisao !== 'recusada') {
+        const avarias = await this.localAvarias(tx);
+        await this.estoque.mover(tx, { produtoId: os.produtoId, origemId: avarias.id, destinoId: os.localOrigemId, quantidade: 1, tipo: 'garantia', referenciaTipo: 'ordem_servico', referenciaId: os.id, usuarioId, motivo: `OS interna nº ${os.numero}: peça consertada voltou ao estoque`, permitirNegativo: true });
+      }
       const [r] = await tx.update(ordensServico).set({ status: 'concluida', valorPago, concluidaEm: new Date(), decisao: os.decisao ?? 'conserto' }).where(eq(ordensServico.id, id)).returning();
       await this.auditoria.registrar({ usuarioId, acao: 'concluir', entidade: 'ordem_servico', entidadeId: id }, tx);
       return r;
@@ -250,10 +274,17 @@ export class GarantiaService {
   }
 
   async cancelar(id: string, motivo: string, usuarioId: string) {
-    const [r] = await this.db.update(ordensServico).set({ status: 'cancelada', motivoDecisao: motivo }).where(and(eq(ordensServico.id, id), eq(ordensServico.status, 'aberta'))).returning();
-    if (!r) throw new BadRequestException('Só ordens abertas, sem decisão, podem ser canceladas.');
-    await this.auditoria.registrar({ usuarioId, acao: 'cancelar', entidade: 'ordem_servico', entidadeId: id, dados: { motivo } });
-    return r;
+    return this.db.transaction(async (tx) => {
+      const [r] = await tx.update(ordensServico).set({ status: 'cancelada', motivoDecisao: motivo }).where(and(eq(ordensServico.id, id), eq(ordensServico.status, 'aberta'))).returning();
+      if (!r) throw new BadRequestException('Só ordens abertas, sem decisão, podem ser canceladas.');
+      // OS interna cancelada: a peça volta para o estoque de onde saiu.
+      if (r.tipo === 'interna' && r.produtoId && r.localOrigemId) {
+        const avarias = await this.localAvarias(tx);
+        await this.estoque.mover(tx, { produtoId: r.produtoId, origemId: avarias.id, destinoId: r.localOrigemId, quantidade: 1, tipo: 'garantia', referenciaTipo: 'ordem_servico', referenciaId: id, usuarioId, motivo: `OS interna nº ${r.numero} cancelada: peça voltou ao estoque`, permitirNegativo: true });
+      }
+      await this.auditoria.registrar({ usuarioId, acao: 'cancelar', entidade: 'ordem_servico', entidadeId: id, dados: { motivo } }, tx);
+      return r;
+    });
   }
 }
 

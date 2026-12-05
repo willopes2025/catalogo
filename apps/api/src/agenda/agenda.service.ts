@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { urlPublica } from '../comum/url';
 import { agendaCompromissos, crmCanais, crmContatos, crmConversas, crmLeads, maletas, pessoas, usuarios } from '../db/schema';
@@ -176,6 +176,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     const avisos: string[] = [];
     const final = await this.noGoogle(c, avisos);
     if (c.leadId) await this.crm.evento(c.leadId, 'sistema', `${titulo}: ${dia(c.inicio)}, ${hora(c.inicio)}${c.online ? ' (online)' : c.local ? ` em ${c.local}` : ''}.`, usuarioId);
+    // Gatilho "lead agendado": o card do lead (ou o card aberto da pessoa) pode mudar de etapa sozinho.
+    const leadDoCompromisso = c.leadId ?? (c.pessoaId ? (await this.db.select({ id: crmLeads.id }).from(crmLeads).where(and(eq(crmLeads.pessoaId, c.pessoaId), eq(crmLeads.status, 'aberto'))).orderBy(desc(crmLeads.atualizadoEm)).limit(1))[0]?.id : null);
+    if (leadDoCompromisso) this.crm.emitir({ tipo: 'lead_agendado', leadId: leadDoCompromisso, compromisso: c.tipo });
     if (d.avisar && final.pessoaId) void this.push.paraPessoa(final.pessoaId, { titulo: 'Compromisso marcado', texto: `${final.titulo}: ${dia(final.inicio)}, ${hora(final.inicio)}`, link: '/portal' });
     if (d.avisar) await this.avisar(final, 'marcado').catch((e) => avisos.push(`Aviso pelo WhatsApp não foi: ${(e as Error).message}`));
     return { ...final, avisos };

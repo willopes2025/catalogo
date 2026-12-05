@@ -737,7 +737,7 @@ export const ordensServico = pgTable(
   {
     id: id(),
     numero: serial('numero').notNull(),
-    tipo: text('tipo').notNull(), // garantia | conserto
+    tipo: text('tipo').notNull(), // garantia | conserto | interna
     status: text('status').notNull().default('aberta'), // aberta | na_assistencia | pronta | concluida | cancelada
     clienteId: uuid('cliente_id').references(() => pessoas.id),
     representanteId: uuid('representante_id').references(() => pessoas.id),
@@ -766,6 +766,8 @@ export const ordensServico = pgTable(
     usuarioId: uuid('usuario_id').references(() => usuarios.id),
     criadoEm: criadoEm(),
     concluidaEm: timestamp('concluida_em', { withTimezone: true }),
+    /** OS interna: de onde a peça saiu para o conserto (volta para lá quando fica pronta). */
+    localOrigemId: uuid('local_origem_id').references(() => locaisEstoque.id),
   },
   (t) => ({ porStatus: index('os_status_idx').on(t.status) }),
 );

@@ -90,6 +90,8 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
       if (e.tipo === 'etiqueta_adicionada' && g.parametro?.trim() && g.parametro.trim().toLowerCase() !== e.etiqueta.toLowerCase()) continue;
       // Formulário: parâmetro = endereço do formulário (/f/<endereço>); vazio = qualquer um.
       if (e.tipo === 'formulario_respondido' && g.parametro?.trim() && g.parametro.trim().replace(/^.*\/f\//, '').toLowerCase() !== e.formulario.toLowerCase()) continue;
+      // Agendado: parâmetro = tipo de compromisso (entrevista, reuniao…); vazio = qualquer um.
+      if (e.tipo === 'lead_agendado' && g.parametro?.trim() && g.parametro.trim().toLowerCase() !== e.compromisso.toLowerCase()) continue;
       // Primeira resposta: parâmetro "ia" = só quando quem respondeu foi a IA; "equipe" = só pessoa da equipe.
       if (e.tipo === 'primeira_resposta' && g.parametro?.trim() && (g.parametro.trim().toLowerCase() === 'ia') !== e.ia) continue;
       // Proteção contra laço (um gatilho que move para uma etapa que dispara ele mesmo).

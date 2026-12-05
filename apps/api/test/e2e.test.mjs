@@ -741,6 +741,39 @@ test('conserto pago: assistência, conclusão e recebimento no financeiro', asyn
   assert.ok(!abertas.some((o) => o.id === os.id));
 });
 
+test('OS interna: peça da Aritana sai do estoque para o conserto e volta quando fica pronta; cancelada também volta', async () => {
+  const [, b] = ctx.pv;
+  const qtd = async () => (await ok('GET', `/estoque/rastreio/${b.codigoBarras}`)).porLocal.find((l) => l.tipo === 'loja')?.quantidade ?? 0;
+  const antes = await qtd();
+  assert.equal((await chamar('POST', '/garantia/ordens', { tipo: 'interna', codigoProduto: b.codigoBarras, defeito: 'Fecho quebrou no mostruário' })).status, 400, 'precisa dizer de qual estoque sai');
+  const os = await ok('POST', '/garantia/ordens', { tipo: 'interna', codigoProduto: b.codigoBarras, localId: ctx.loja.id, defeito: 'Fecho quebrou no mostruário' });
+  assert.deepEqual([os.clienteId, os.representanteId, os.dataCompra], [null, null, null]);
+  assert.equal(await qtd(), antes - 1, 'saiu da loja');
+  assert.equal((await chamar('POST', `/garantia/ordens/${os.id}/decisao`, { decisao: 'credito', valorCredito: 100 })).status, 400, 'OS interna não dá crédito');
+  await ok('POST', `/garantia/ordens/${os.id}/concluir`, { valorPago: 0, formaPagamento: null });
+  assert.equal(await qtd(), antes, 'consertada, voltou para a loja');
+  const os2 = await ok('POST', '/garantia/ordens', { tipo: 'interna', codigoProduto: b.codigoBarras, localId: ctx.loja.id, defeito: 'Pedra caiu' });
+  assert.equal(await qtd(), antes - 1);
+  await ok('POST', `/garantia/ordens/${os2.id}/cancelar`, { motivo: 'Aberta por engano' });
+  assert.equal(await qtd(), antes, 'cancelada, voltou para a loja');
+  assert.ok((await ok('GET', '/garantia/ordens?tipo=interna')).some((o) => o.id === os.id));
+});
+
+test('crédito manual da revendedora: lança, estorna sem ficar negativo e aparece no extrato e no app', async () => {
+  const id = ctx.rep.id;
+  const saldo0 = (await ok('GET', `/pessoas/${id}/creditos`)).saldo;
+  assert.equal((await chamar('POST', `/pessoas/${id}/creditos`, { valor: 2500, motivo: '' })).status, 400, 'motivo obrigatório');
+  const c = await ok('POST', `/pessoas/${id}/creditos`, { valor: 2500, motivo: 'Bonificação da campanha' });
+  assert.equal(c.saldo, saldo0 + 2500);
+  assert.equal((await chamar('POST', `/pessoas/${id}/creditos`, { valor: -(saldo0 + 9999), motivo: 'Estorno grande' })).status, 400, 'estorno maior que o saldo');
+  await ok('POST', `/pessoas/${id}/creditos`, { valor: -500, motivo: 'Lançado a mais' });
+  const ext = await ok('GET', `/pessoas/${id}/creditos`);
+  assert.equal(ext.saldo, saldo0 + 2000);
+  assert.ok(ext.itens.some((i) => i.origemTipo === 'manual' && i.descricao.includes('Bonificação da campanha')));
+  assert.equal((await ok('GET', `/pessoas/${id}`)).saldoCredito, saldo0 + 2000, 'a ficha mostra o mesmo saldo');
+  await ok('POST', `/pessoas/${id}/creditos`, { valor: -2000, motivo: 'Volta ao saldo do teste' });
+});
+
 test('comissões: prévia, fechamento gera contas a pagar, reabrir cancela', async () => {
   const mes = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
   const c = await ok('GET', `/comissoes?mes=${mes}`);
@@ -5807,6 +5840,35 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   for (const g of [g1, g2]) await ok('DELETE', `/crm/gatilhos/${g.id}`);
   await ok('DELETE', `/formularios/${f.id}`);
   await ok('DELETE', `/crm/canais/${c.id}`);
+});
+
+test('gatilho "lead agendado": marcar compromisso na Agenda move o card (só o tipo escolhido)', async () => {
+  const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+  const [e1, e2] = funil.etapas;
+  const lead = await ok('POST', '/crm/leads', { funilId: funil.id, etapaId: e1.id, nome: 'Lead Agendado Teste', telefone: '(27) 96666-1212' });
+  const g = await ok('POST', '/crm/gatilhos', { nome: 'Agendou entrevista', funilId: funil.id, evento: 'lead_agendado', parametro: 'entrevista', acoes: [{ tipo: 'mover_etapa', etapaId: e2.id }] });
+  const card = async () => (await ok('GET', `/crm/leads/${lead.id}`)).etapaId;
+  const inicio = (min) => new Date(Date.now() + min * 60_000).toISOString();
+  const outro = await ok('POST', '/agenda', { tipo: 'outro', inicio: inicio(30 * 24 * 60), duracaoMin: 30, online: false, leadId: lead.id, avisar: false });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await card(), e1.id, 'outro tipo de compromisso não move');
+  const a = await ok('POST', '/agenda', { tipo: 'entrevista', inicio: inicio(30 * 24 * 60 + 60), duracaoMin: 30, online: true, leadId: lead.id, avisar: false });
+  for (let i = 0; i < 30 && (await card()) !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await card(), e2.id, 'entrevista marcada: card foi para a segunda etapa');
+  for (const c of [outro, a]) await ok('POST', `/agenda/${c.id}/situacao`, { status: 'cancelado', motivo: 'teste' });
+  await ok('DELETE', `/crm/gatilhos/${g.id}`);
+});
+
+test('conversas: busca por nome ou telefone procura em todas as abas, com ou sem o 9', async () => {
+  const canal = await ok('POST', '/crm/canais', { nome: 'Busca abas', tipo: 'evolution' });
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(canal.config.instancia)}`);
+  const c = await ok('POST', '/crm/conversas/nova', { canalId: canal.id, telefone: '(27) 97777-3434', nome: 'Busca Todas Abas' });
+  await ok('POST', `/crm/conversas/${c.id}/resolver`, {});
+  const porNome = await ok('GET', `/crm/conversas?aba=minhas&busca=${encodeURIComponent('Busca Todas')}`);
+  assert.ok(porNome.some((x) => x.id === c.id), 'acha mesmo fora da aba aberta');
+  const sem9 = await ok('GET', `/crm/conversas?aba=minhas&busca=2777773434`);
+  assert.ok(sem9.some((x) => x.id === c.id), 'acha pelo telefone sem o 9');
+  await ok('DELETE', `/crm/canais/${canal.id}`);
 });
 
 test('assistente: fixar e renomear conversa (o nome dado não é trocado)', async () => {
