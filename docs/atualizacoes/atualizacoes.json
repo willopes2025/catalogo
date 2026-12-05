@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04T21:30:00-03:00",
+  "atualizadoEm": "2026-12-05T11:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -767,6 +767,54 @@
     {
       "titulo": "Nota de remessa para a feira de Piúma",
       "texto": "Emitir a nota fiscal das peças que vão para a feira, com acompanhamento da Wide.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Crédito manual para a revendedora",
+      "texto": "Lançar crédito na conta da revendedora (avulso, reembolso, peça com defeito), aparecer no app dela e ser descontado sozinho na baixa do pedido. O desconto automático na baixa e o extrato no app já existem; falta o lançamento manual.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Ordem de serviço interna",
+      "texto": "Na garantia, abrir OS interna que tira a peça do estoque para conserto da própria Aritana (sem revendedora).",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Busca de conversas em todas as abas",
+      "texto": "No CRM, buscar pelo telefone ou nome deve achar a pessoa em qualquer fila, etapa ou situação (entrevista, resolvidas, atendendo), não só na aba aberta.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Nova conversa sem copiar telefone",
+      "texto": "Iniciar conversa digitando o número ou escolhendo a cliente/revendedora pelo nome, abrindo direto o chat.",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Número oficial da Meta para a cobrança",
+      "texto": "Conectar o chip novo como número oficial (portfólio da Aritana): disparo por modelo, 24h para negociar com a IA e, sem acordo, passa para a Simone (Hungria e Melo). Definir a regra de envio para cobrança (data de corte ou botão \"mandar para cobrança\") e importar a lista dos títulos do Jueri.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Financeiro: visão de cobrança, jurídico e protesto",
+      "texto": "Ver no financeiro o que está em cobrança, no jurídico e protestado; baixa automática quando pagar o boleto do cartório; carta de anuência no sistema; Serasa com baixa manual (ou API, se contratado).",
+      "quem": "Wide",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Revisar as telas do Jueri",
+      "texto": "Passar por pedidos, vendas e demais telas do Jueri para trazer o que ainda faz falta (como o crédito).",
+      "quem": "Wide",
+      "situacao": "em andamento"
+    },
+    {
+      "titulo": "Peças cadastradas só no Jueri",
+      "texto": "Peças novas devem ser cadastradas no sistema novo; o que foi cadastrado no Jueri depois da migração só entra na virada. Conferir as peças inativas separadas e as bandejas sem preço.",
       "quem": "Aritana",
       "situacao": "aguardando"
     }
