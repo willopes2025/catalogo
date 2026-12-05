@@ -3,8 +3,16 @@
 # a API e o painel ouvem apenas no 127.0.0.1, e o Caddy existente faz o HTTPS.
 name: aritana
 
+# Log de cada container limitado a 3 arquivos de 20 MB (sem isso o log cresce até encher o disco).
+x-log: &log
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "3"
+
 services:
   db:
+    logging: *log
     image: postgres:16-alpine
     container_name: aritana-db
     restart: unless-stopped
@@ -21,6 +29,7 @@ services:
     networks: [interna]
 
   api:
+    logging: *log
     build: { context: ., dockerfile: infra/api.Dockerfile }
     container_name: aritana-api
     restart: unless-stopped
@@ -45,6 +54,7 @@ services:
   # WhatsApp por QR code (Evolution API, código aberto). Sem porta aberta: só a API do sistema fala com ele.
   # A sessão de cada celular fica no volume aritana_whatsapp e no banco "evolution" (o mesmo Postgres, base separada).
   whatsapp:
+    logging: *log
     image: ${EVOLUTION_IMAGE:-evoapicloud/evolution-api:v2.3.8}
     container_name: aritana-whatsapp
     restart: unless-stopped
@@ -81,6 +91,7 @@ services:
     networks: [interna]
 
   painel:
+    logging: *log
     build: { context: ., dockerfile: infra/painel.Dockerfile }
     container_name: aritana-painel
     restart: unless-stopped
@@ -94,4 +105,5 @@ volumes:
 
 networks:
   interna:
+    logging: *log
     name: aritana_interna

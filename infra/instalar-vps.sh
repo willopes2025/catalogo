@@ -100,6 +100,13 @@ fi
 passo "Montando e subindo os containers (a primeira vez demora alguns minutos)"
 docker compose -f docker-compose.vps.yml --env-file .env up -d --build
 
+passo "Limpando versões antigas das imagens (libera disco)"
+# Cada atualização monta imagens novas; as antigas e o cache de montagem com mais de 3 dias só ocupam espaço.
+docker image prune -f >/dev/null 2>&1 || true
+docker builder prune -f --filter until=72h >/dev/null 2>&1 || true
+# Backups manuais feitos antes de atualizar: fica só o último.
+ls -1t /opt/aritana-backups/antes-da-atualizacao*.sql.gz 2>/dev/null | tail -n +2 | xargs -r rm -f
+
 passo "Esperando a API responder"
 for i in $(seq 1 60); do
   curl -sf "http://127.0.0.1:$PORTA_API/api/saude" >/dev/null && break
