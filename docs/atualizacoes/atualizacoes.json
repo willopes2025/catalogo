@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T12:30:00-03:00",
+  "atualizadoEm": "2026-12-05T12:45:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -41,6 +41,14 @@
         {
           "area": "Apps",
           "texto": "Vídeo de boas-vindas do app da consultora (4 min 36 s, com narração e legenda): instalar no Android e no iPhone, entrar e cada tela do app."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Consulta da Assertiva completa na ficha da revendedora e do cliente: além de preencher o cadastro (agora também o RG), mostra todos os telefones (com WhatsApp, \"mais quente\" e \"não perturbe\"), todos os endereços com mapa, e-mails, RG, idade, situação do CPF, dados da mãe, empresas em que é sócia, possível histórico profissional e renda estimada, redes sociais e quantas consultas o CPF recebeu por segmento."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Nova tela Revendedoras › Consultas de CPF: toda consulta feita na Assertiva fica guardada (quem consultou e quando) e pode ser aberta de novo sem pagar outra consulta; a ficha mostra sozinha a última consulta do CPF."
         }
       ]
     },

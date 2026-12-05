@@ -1,4 +1,7 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { DB, type Db } from '../comum/db.module';
+import { consultasCpf, usuarios } from '../db/schema';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { validar } from '../comum/validacao';
@@ -18,6 +21,7 @@ import { GoogleService } from '../agenda/google.service';
 @Controller('integracoes')
 export class IntegracoesController {
   constructor(
+    @Inject(DB) private readonly db: Db,
     private readonly assertiva: AssertivaService,
     private readonly email: EmailService,
     private readonly auditoria: AuditoriaService,
@@ -153,8 +157,54 @@ export class IntegracoesController {
     }
     const cpf = soDigitos(cpfBruto);
     if (!cpfValido(cpf)) throw new BadRequestException('CPF inválido.');
-    const dados = await this.assertiva.consultarCpf(cpf);
+    const { bruto, ...dados } = await this.assertiva.consultarCpf(cpf);
+    const [c] = await this.db.insert(consultasCpf).values({ cpf, protocolo: dados.completo.protocolo, dados, bruto: bruto as object, usuarioId: u.id }).returning({ id: consultasCpf.id, criadoEm: consultasCpf.criadoEm });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'consulta_cpf', entidade: 'assertiva', entidadeId: cpf.slice(0, 3) + '*****' + cpf.slice(-3) });
-    return dados;
+    return { ...dados, consultaId: c.id, consultadoEm: c.criadoEm };
+  }
+
+  /** Histórico de todas as consultas de CPF (quem consultou, quando e o nome que veio). */
+  @Get('assertiva/consultas')
+  async historico(@Usuario() u: UsuarioLogado, @Query('busca') busca?: string, @Query('pagina') paginaTxt?: string) {
+    if (!['rede', 'cadastros'].some((m) => temPermissao(u.permissoes, m, 'ver'))) throw new ForbiddenException('Sem permissão.');
+    const pagina = Math.max(1, Number(paginaTxt) || 1);
+    const f: SQL[] = [];
+    const b = (busca ?? '').trim();
+    if (b) {
+      const dig = b.replace(/\D/g, '');
+      f.push(or(...(dig.length >= 3 ? [ilike(consultasCpf.cpf, `%${dig}%`)] : []), sql`${consultasCpf.dados}->>'nome' ilike ${'%' + b + '%'}`)!);
+    }
+    const itens = await this.db
+      .select({ id: consultasCpf.id, cpf: consultasCpf.cpf, nome: sql<string | null>`${consultasCpf.dados}->>'nome'`, criadoEm: consultasCpf.criadoEm, por: usuarios.nome, pessoaId: sql<string | null>`(select p.id from pessoas p where p.documento = ${consultasCpf.cpf} order by (p.tipo = 'representante') desc limit 1)`, pessoaTipo: sql<string | null>`(select p.tipo from pessoas p where p.documento = ${consultasCpf.cpf} order by (p.tipo = 'representante') desc limit 1)` })
+      .from(consultasCpf)
+      .leftJoin(usuarios, eq(usuarios.id, consultasCpf.usuarioId))
+      .where(f.length ? and(...f) : undefined)
+      .orderBy(desc(consultasCpf.criadoEm))
+      .limit(50)
+      .offset((pagina - 1) * 50);
+    return { itens, pagina };
+  }
+
+  @Get('assertiva/consultas/:id')
+  async consulta(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    if (!['rede', 'cadastros'].some((m) => temPermissao(u.permissoes, m, 'ver'))) throw new ForbiddenException('Sem permissão.');
+    const [c] = await this.db.select({ c: consultasCpf, por: usuarios.nome }).from(consultasCpf).leftJoin(usuarios, eq(usuarios.id, consultasCpf.usuarioId)).where(eq(consultasCpf.id, id));
+    if (!c) throw new NotFoundException('Consulta não encontrada.');
+    return { ...(c.c.dados as object), cpf: c.c.cpf, consultaId: c.c.id, consultadoEm: c.c.criadoEm, consultadoPor: c.por };
+  }
+
+  /** Última consulta guardada deste CPF (para a ficha mostrar sem pagar de novo). */
+  @Get('assertiva/cpf/:cpf/ultima')
+  async ultimaConsulta(@Usuario() u: UsuarioLogado, @Param('cpf') cpfBruto: string) {
+    if (!['rede', 'cadastros'].some((m) => temPermissao(u.permissoes, m, 'ver'))) throw new ForbiddenException('Sem permissão.');
+    const cpf = soDigitos(cpfBruto);
+    const [c] = await this.db
+      .select({ id: consultasCpf.id, dados: consultasCpf.dados, criadoEm: consultasCpf.criadoEm, por: usuarios.nome })
+      .from(consultasCpf)
+      .leftJoin(usuarios, eq(usuarios.id, consultasCpf.usuarioId))
+      .where(eq(consultasCpf.cpf, cpf))
+      .orderBy(desc(consultasCpf.criadoEm))
+      .limit(1);
+    return c ? { ...(c.dados as object), consultaId: c.id, consultadoEm: c.criadoEm, consultadoPor: c.por } : null;
   }
 }

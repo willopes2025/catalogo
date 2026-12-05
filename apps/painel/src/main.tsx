@@ -57,6 +57,7 @@ import { Pontos } from './paginas/Pontos';
 import { Formularios } from './paginas/Formularios';
 import { FormularioPublico } from './paginas/FormularioPublico';
 import { PedidoAvulso } from './paginas/PedidoAvulso';
+import { ConsultasCpf } from './paginas/ConsultasCpf';
 import { InstalarApp } from './paginas/InstalarApp';
 import { Marketing } from './paginas/Marketing';
 import { Cadastro } from './paginas/Cadastro';
@@ -127,6 +128,7 @@ function Painel() {
             <Route path="rede/nova" element={<FichaRepresentante />} />
             <Route path="rede/niveis" element={<Niveis />} />
             <Route path="cadastros" element={<Cadastros />} />
+            <Route path="consultas-cpf" element={<ConsultasCpf />} />
             <Route path="cadastros/novo" element={<FichaCadastro />} />
             <Route path="cadastros/:id" element={<FichaCadastro />} />
             <Route path="rede/:id" element={<FichaRepresentante />} />

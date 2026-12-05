@@ -524,6 +524,25 @@ http
       // PNG de 1x1 válido.
       return responder(res, 200, { created: 1, data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }], usage: { input_tokens: 300, output_tokens: 4000 } });
     }
+    // ── Assertiva (Localize) ──
+    if (url.pathname === '/assertiva/oauth2/v3/token') return responder(res, 200, { access_token: 'tok-assertiva', expires_in: 3600 });
+    if (url.pathname === '/assertiva/localize/v3/cpf') {
+      res.setHeader('protocolo', 'PROT-123');
+      return responder(res, 200, {
+        cabecalho: { protocolo: 'PROT-123', entrada: { cpf: url.searchParams.get('cpf') } },
+        resposta: {
+          dadosCadastrais: { cpf: url.searchParams.get('cpf'), nome: 'MARIA DAS GRACAS TESTE', sexo: 'F', dataNascimento: '10/05/1985', idade: 41, signo: 'Touro', rg: '1234567', ufRg: 'ES', obitoProvavel: false, situacaoCadastral: 'REGULAR', dataSituacaoCadastral: '2020-01-01', maeNome: 'JOANA TESTE', maeCpf: '11122233344', maeDataNascimento: '1960-02-02' },
+          telefones: { moveis: [{ numero: '(27) 99888-7777', relacao: 'Titular', naoPerturbe: false, hotphone: true, plus: true, ultimoContato: '2026-10-01', aplicativos: { whatsApp: true } }], fixos: [{ numero: '(27) 3333-4444', relacao: 'Residencial', naoPerturbe: true, aplicativos: { whatsAppBusiness: false } }] },
+          enderecos: [{ tipoLogradouro: 'Rua', logradouro: 'das Flores', numero: '10', bairro: 'Centro', cidade: 'Vila Velha', uf: 'ES', cep: '29100-000', latitude: -20.33, longitude: -40.29 }, { tipoLogradouro: 'Av', logradouro: 'Beira Mar', numero: '5', bairro: 'Praia', cidade: 'Vitória', uf: 'ES', cep: '29000-000' }],
+          emails: [{ email: 'maria@exemplo.com' }],
+          participacoesEmpresas: [{ cnpj: '12345678000199', razaoSocial: 'MARIA ME', cargo: 'Sócia', dataEntrada: '2019-03-01' }],
+          possivelHistoricoProfissional: [{ cnpj: '98765432000100', razaoSocial: 'SALAO BELEZA LTDA', setor: 'Serviços', cboDescricao: 'Manicure', dataRegistro: '2021-01-01', faixaSalarial: '1 a 2 SM', rendaEstimada: '2500' }],
+          registrosProfissionais: [],
+          redesSociais: [{ nome: 'Instagram', url: 'https://instagram.com/maria' }],
+          historicoConsultasPorSegmento: { quantidadeTotal: 3, segmentos: [{ segmento: 'Varejo', quantidade: 2 }, { segmento: 'Financeiro', quantidade: 1 }] },
+        },
+      });
+    }
     // ── CEP e CNPJ (ViaCEP, BrasilAPI, CNPJ.ws) ──
     if (url.pathname.startsWith('/viacep/ws/')) {
       const cep = url.pathname.split('/')[3];

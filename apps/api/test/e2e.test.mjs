@@ -924,6 +924,21 @@ test('integrações: senha salva pela tela nunca volta; teste de conexão do Asa
   assert.equal(a.ligada, true);
   assert.ok(!JSON.stringify(lista).includes('segredo-muito-secreto'));
   // senha em branco mantém a atual; null apaga
+  // Consulta completa: resumo para preencher a ficha + todos os dados guardados no histórico.
+  const cons = await ok('GET', '/integracoes/assertiva/cpf/39053344705');
+  assert.equal(cons.nome, 'MARIA DAS GRACAS TESTE');
+  assert.equal(cons.completo.cadastro.rg, '1234567');
+  assert.equal(cons.completo.telefones.length, 2);
+  assert.ok(cons.completo.telefones[0].whatsapp && cons.completo.telefones[0].hotphone);
+  assert.equal(cons.completo.enderecos.length, 2, 'todos os endereços');
+  assert.equal(cons.completo.empresas[0].razaoSocial, 'MARIA ME');
+  assert.equal(cons.completo.historicoProfissional[0].profissao, 'Manicure');
+  assert.equal(cons.completo.consultasPorSegmento.total, 3);
+  const ult = await ok('GET', '/integracoes/assertiva/cpf/39053344705/ultima');
+  assert.equal(ult.consultaId, cons.consultaId, 'a ficha mostra a última consulta sem pagar de novo');
+  const hist = await ok('GET', '/integracoes/assertiva/consultas?busca=maria');
+  assert.ok(hist.itens.some((h) => h.id === cons.consultaId && h.cpf === '39053344705'));
+  assert.equal((await ok('GET', `/integracoes/assertiva/consultas/${cons.consultaId}`)).completo.redesSociais[0].nome, 'Instagram');
   await ok('PUT', '/integracoes/assertiva', { valores: { ASSERTIVA_CLIENT_SECRET: '' } });
   assert.equal((await ok('GET', '/integracoes')).find((i) => i.chave === 'assertiva').ligada, true);
   await ok('PUT', '/integracoes/assertiva', { valores: { ASSERTIVA_CLIENT_ID: null, ASSERTIVA_CLIENT_SECRET: null } });

@@ -21,7 +21,22 @@ export interface DadosCpf {
   situacaoCpf: string | null;
   telefones: string[];
   emails: string[];
-  endereco: { cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null } | null;
+  endereco: Endereco | null;
+  /** Tudo o mais que a consulta Localize devolve (sem custo extra). */
+  completo: Completo;
+}
+export interface Endereco { cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; latitude?: number | null; longitude?: number | null }
+export interface Completo {
+  protocolo: string | null;
+  cadastro: { idade: number | null; signo: string | null; rg: string | null; ufRg: string | null; obitoProvavel: boolean | null; situacaoCadastral: string | null; dataSituacaoCadastral: string | null; maeNome: string | null; maeCpf: string | null; maeNascimento: string | null };
+  telefones: { numero: string; tipo: 'celular' | 'fixo'; relacao: string | null; whatsapp: boolean; naoPerturbe: boolean; hotphone: boolean; plus: boolean; ultimoContato: string | null }[];
+  enderecos: Endereco[];
+  emails: string[];
+  empresas: { cnpj: string | null; razaoSocial: string | null; cargo: string | null; dataEntrada: string | null }[];
+  historicoProfissional: { cnpj: string | null; razaoSocial: string | null; setor: string | null; profissao: string | null; dataRegistro: string | null; faixaSalarial: string | null; rendaEstimada: string | null }[];
+  registrosProfissionais: { profissao: string | null; sigla: string | null; numero: string | null; uf: string | null; situacao: string | null; dataInscricao: string | null; faixaSalarial: string | null }[];
+  redesSociais: { nome: string | null; url: string | null }[];
+  consultasPorSegmento: { total: number | null; segmentos: { segmento: string; quantidade: number }[] };
 }
 
 @Injectable()
@@ -63,7 +78,7 @@ export class AssertivaService {
     return j.access_token;
   }
 
-  async consultarCpf(cpf: string): Promise<DadosCpf> {
+  async consultarCpf(cpf: string): Promise<DadosCpf & { bruto: unknown }> {
     if (!this.configurada) throw new ServiceUnavailableException('A consulta pela Assertiva ainda não foi ligada: faltam as credenciais da Aritana.');
     const caminho = (process.env.ASSERTIVA_CPF_PATH ?? '/localize/v3/cpf?cpf={cpf}&idFinalidade={finalidade}')
       .replace('{cpf}', cpf)
@@ -74,7 +89,10 @@ export class AssertivaService {
       this.log.error(`Consulta falhou: ${r.status}`);
       throw new ServiceUnavailableException('A Assertiva não respondeu. Preencha à mão ou tente de novo em instantes.');
     }
-    return normalizarResposta(await r.json());
+    const bruto = await r.json();
+    const d = normalizarResposta(bruto);
+    d.completo.protocolo = d.completo.protocolo ?? r.headers.get('protocolo');
+    return { ...d, bruto };
   }
 }
 
@@ -93,7 +111,37 @@ export function normalizarResposta(j: unknown): DadosCpf {
     .filter((e) => e.includes('@'));
   const end = (lista(pick(raiz, 'enderecos'))[0] ?? null) as Record<string, unknown> | null;
   const nasc = texto(cad.dataNascimento ?? cad.nascimento);
+  const bool = (v: unknown) => v === true || v === 'true' || v === 'S' || v === 1;
+  const num = (v: unknown) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
+  const tx = (v: unknown) => (v === null || v === undefined ? null : texto(String(v)));
+  const tels = (lst: unknown, tipo: 'celular' | 'fixo') =>
+    lista(lst).map((t) => {
+      const o = (typeof t === 'string' ? { numero: t } : t) as Record<string, unknown>;
+      const ap = (o.aplicativos ?? {}) as Record<string, unknown>;
+      return { numero: String(o.numero ?? '').replace(/\D/g, ''), tipo, relacao: tx(o.relacao), whatsapp: bool(ap.whatsApp) || bool(ap.whatsAppBusiness), naoPerturbe: bool(o.naoPerturbe), hotphone: bool(o.hotphone), plus: bool(o.plus), ultimoContato: tx(o.ultimoContato) };
+    }).filter((t) => t.numero.length >= 10);
+  const ends = lista(pick(raiz, 'enderecos')).map((e) => {
+    const o = e as Record<string, unknown>;
+    return { cep: tx(o.cep)?.replace(/\D/g, '') ?? null, logradouro: [tx(o.tipoLogradouro), tx(o.logradouro)].filter(Boolean).join(' ') || null, numero: tx(o.numero), complemento: tx(o.complemento), bairro: tx(o.bairro), cidade: tx(o.cidade), uf: tx(o.uf), latitude: num(o.latitude), longitude: num(o.longitude) };
+  });
+  const seg = (pick(raiz, 'historicoConsultasPorSegmento') ?? {}) as Record<string, unknown>;
+  const completo: Completo = {
+    protocolo: tx(pick(j, 'cabecalho', 'protocolo')),
+    cadastro: {
+      idade: num(cad.idade), signo: tx(cad.signo), rg: tx(cad.rg), ufRg: tx(cad.ufRg), obitoProvavel: cad.obitoProvavel === undefined || cad.obitoProvavel === null ? null : bool(cad.obitoProvavel),
+      situacaoCadastral: tx(cad.situacaoCadastral), dataSituacaoCadastral: tx(cad.dataSituacaoCadastral), maeNome: tx(cad.maeNome ?? cad.nomeMae), maeCpf: tx(cad.maeCpf), maeNascimento: tx(cad.maeDataNascimento),
+    },
+    telefones: [...tels(pick(raiz, 'telefones', 'moveis'), 'celular'), ...tels(pick(raiz, 'telefones', 'fixos'), 'fixo')],
+    enderecos: ends,
+    emails: [...new Set(emails)],
+    empresas: lista(pick(raiz, 'participacoesEmpresas')).map((e) => { const o = e as Record<string, unknown>; return { cnpj: tx(o.cnpj), razaoSocial: tx(o.razaoSocial), cargo: tx(o.cargo), dataEntrada: tx(o.dataEntrada) }; }),
+    historicoProfissional: lista(pick(raiz, 'possivelHistoricoProfissional')).map((e) => { const o = e as Record<string, unknown>; return { cnpj: tx(o.cnpj), razaoSocial: tx(o.razaoSocial), setor: tx(o.setor), profissao: tx(o.cboDescricao), dataRegistro: tx(o.dataRegistro), faixaSalarial: tx(o.faixaSalarial), rendaEstimada: tx(o.rendaEstimada) }; }),
+    registrosProfissionais: lista(pick(raiz, 'registrosProfissionais')).map((e) => { const o = e as Record<string, unknown>; return { profissao: tx(o.profissao), sigla: tx(o.sigla), numero: tx(o.numeroInscricao), uf: tx(o.uf), situacao: tx(o.situacao), dataInscricao: tx(o.dataInscricao), faixaSalarial: tx(o.faixaSalarial) }; }),
+    redesSociais: lista(pick(raiz, 'redesSociais')).map((e) => { const o = e as Record<string, unknown>; return { nome: tx(o.nome), url: tx(o.url) }; }),
+    consultasPorSegmento: { total: num(seg.quantidadeTotal), segmentos: lista(seg.segmentos).map((x) => { const o = x as Record<string, unknown>; return { segmento: String(o.segmento ?? ''), quantidade: Number(o.quantidade ?? 0) }; }) },
+  };
   return {
+    completo,
     nome: texto(cad.nome),
     nascimento: nasc ? paraISO(nasc) : null,
     genero: texto(cad.sexo ?? cad.genero),

@@ -2903,3 +2903,18 @@ export const catalogoEscolhas = pgTable(
   },
   (t) => ({ pk: primaryKey({ columns: [t.pessoaId, t.produtoId] }) }),
 );
+
+/** Consultas de CPF na Assertiva: a resposta completa fica guardada (cada consulta é paga) e aparece na ficha. */
+export const consultasCpf = pgTable(
+  'consultas_cpf',
+  {
+    id: id(),
+    cpf: text('cpf').notNull(),
+    protocolo: text('protocolo'),
+    dados: jsonb('dados').notNull(),
+    bruto: jsonb('bruto'),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porCpf: index('consultas_cpf_cpf_idx').on(t.cpf) }),
+);

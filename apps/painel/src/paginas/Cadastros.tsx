@@ -7,6 +7,7 @@ import { documento, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, StatusPessoa, Topo } from '../componentes/ui';
 import { soVazios, useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
+import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
 
 type Tipo = 'cliente' | 'fornecedor' | 'transportadora' | 'assistencia';
@@ -59,6 +60,7 @@ export function FichaCadastro() {
   const navegar = useNavigate();
   const qc = useQueryClient();
   const [f, setF] = useState<Record<string, any>>({ tipo: params.get('tipo') ?? 'cliente', tipoDocumento: 'cpf', status: 'ativo' });
+  const [consultaCpf, setConsultaCpf] = useState<ConsultaCpf | null>(null);
   const q = useQuery({ queryKey: ['pessoa', id], queryFn: () => api<Record<string, any>>(`/pessoas/${id}`), enabled: !novo });
   const reps = useQuery({ queryKey: ['reps-select'], queryFn: () => api<{ itens: any[] }>('/pessoas?tipo=representante&status=ativo'), enabled: f.tipo === 'cliente' });
   useEffect(() => { if (q.data) setF(q.data); }, [q.data]);
@@ -93,7 +95,7 @@ export function FichaCadastro() {
         <div className="secao">Identificação</div>
         <Campo rotulo="Pessoa"><select value={f.tipoDocumento} onChange={(e) => setF({ ...f, tipoDocumento: e.target.value })} disabled={!editavel || !novo}><option value="cpf">Física (CPF)</option><option value="cnpj">Jurídica (CNPJ)</option></select></Campo>
         {inp('documento', pj ? 'CNPJ' : 'CPF', '', { inputMode: 'numeric' })}
-        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} /></div>}
+        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div>}
         {inp('nome', pj ? 'Razão social' : 'Nome completo', 'l2')}
         {pj && inp('nomeFantasia', 'Nome fantasia', 'l2')}
         {pj && inp('inscricaoEstadual', 'Inscrição estadual')}
@@ -121,6 +123,7 @@ export function FichaCadastro() {
         <div className="secao">Outros</div>
         <Campo rotulo="Situação"><select value={f.status} onChange={set('status')} disabled={!editavel}><option value="ativo">Ativo</option><option value="inativo">Inativo</option></select></Campo>
         <Campo rotulo="Observação" className="l2"><input value={f.observacao ?? ''} onChange={set('observacao')} disabled={!editavel} /></Campo>
+        {!pj && <ConsultaAssertivaFicha cpf={f.documento} recente={consultaCpf} />}
       </div>
       {!novo && id && q.data && <LinksPessoa pessoaId={id} links={q.data.links ?? []} editavel={editavel} />}
       {!novo && id && q.data?.titulos?.some((t: any) => t.cobrancaUrl) && <div className="cartao"><BoletosPessoa pessoaId={id} titulos={q.data.titulos} /></div>}

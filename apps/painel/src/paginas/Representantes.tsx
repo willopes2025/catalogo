@@ -8,6 +8,7 @@ import { centavosParaTexto, data, documento, paraCentavos, reais, telefone } fro
 import { Abas, Campo, Carregando, Erro, StatusMaleta, StatusPessoa, Topo } from '../componentes/ui';
 import { useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
+import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { DocumentosPessoa } from '../componentes/DocumentosPessoa';
 import { LinksPessoa } from '../componentes/LinksPessoa';
 import { AsaasPessoa } from '../componentes/AsaasPessoa';
@@ -105,6 +106,7 @@ export function FichaRepresentante() {
   const [busca] = useSearchParams();
   const [aba, setAba] = useState<AbaFicha>(['rede', 'credito', 'maletas', 'financeiro', 'documentos'].includes(busca.get('aba') ?? '') ? (busca.get('aba') as AbaFicha) : 'dados');
   const [f, setF] = useState<Pessoa>(VAZIA);
+  const [consultaCpf, setConsultaCpf] = useState<ConsultaCpf | null>(null);
   const [limiteTexto, setLimiteTexto] = useState(centavosParaTexto(VAZIA.limiteCredito));
   const [metaTexto, setMetaTexto] = useState('');
   const [comissaoTexto, setComissaoTexto] = useState('');
@@ -184,7 +186,7 @@ export function FichaRepresentante() {
             <div className="secao">Identificação</div>
             {inp('nome', 'Nome completo', { required: true }, 'l2')}
             {inp('documento', 'CPF', { inputMode: 'numeric', placeholder: '000.000.000-00' })}
-            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} /></div> : inp('rg', 'RG')}
+            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div> : inp('rg', 'RG')}
             {editavel && inp('rg', 'RG')}
             {inp('nascimento', 'Nascimento', { type: 'date' })}
             <Campo rotulo="Gênero"><select value={f.genero ?? ''} onChange={set('genero')} disabled={!editavel}><option value="">—</option><option>Feminino</option><option>Masculino</option><option>Outro</option></select></Campo>
@@ -225,6 +227,7 @@ export function FichaRepresentante() {
                 <table className="tabela"><tbody>{Object.entries(f.camposExtras as Record<string, string>).map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td>{v}</td></tr>)}</tbody></table>
               </div>
             )}
+            <ConsultaAssertivaFicha cpf={f.documento} recente={consultaCpf} />
           </div>
         )}
         {aba === 'rede' && (
