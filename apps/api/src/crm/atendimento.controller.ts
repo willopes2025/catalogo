@@ -68,7 +68,9 @@ const acao = z
     const falta = (m: string) => ctx.addIssue({ code: 'custom', message: m });
     if (a.tipo === 'esperar' && !(Number(r.minutos) >= 1)) falta('Informe quantos minutos esperar');
     if (a.tipo === 'enviar_template' && !r.templateId) falta('Escolha o template');
-    if (a.tipo === 'enviar_mensagem' && !String(r.texto ?? '').trim()) falta('Escreva a mensagem');
+    const midia = r.midia as { arquivo?: unknown } | null | undefined;
+    if (a.tipo === 'enviar_mensagem' && !String(r.texto ?? '').trim() && !midia?.arquivo) falta('Escreva a mensagem ou anexe um arquivo');
+    if (midia && !/^[0-9a-f]{40}\.[a-z0-9]{2,5}$/.test(String(midia.arquivo ?? ''))) falta('Arquivo anexado inválido');
     if (a.tipo === 'mover_etapa' && !r.etapaId) falta('Escolha a etapa');
     if (a.tipo === 'atribuir' && !(Array.isArray(r.usuarios) && r.usuarios.length)) falta('Escolha quem recebe');
     if (a.tipo === 'adicionar_etiqueta' && !String(r.etiqueta ?? '').trim()) falta('Escreva a etiqueta');
@@ -76,7 +78,7 @@ const acao = z
 const gatilhoBase = z.object({
   nome: z.string().trim().min(2).max(120),
   funilId: uuid.nullable().optional(),
-  evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido', 'lead_agendado']),
+  evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido', 'lead_agendado', 'contrato_assinado']),
   etapaId: uuid.nullable().optional(),
   parametro: opcional(120),
   acoes: z.array(acao).min(1, 'Adicione ao menos uma ação').max(20),
@@ -1576,6 +1578,18 @@ export class AtendimentoController {
     const p = new Map(pend.rows.map((x) => [x.gatilho_id, x.n]));
     const e = new Map(erros.rows.map((x) => [x.gatilho_id, x.n]));
     return gs.map((g) => ({ ...g, agendados: p.get(g.id) ?? 0, errosSemana: e.get(g.id) ?? 0 }));
+  }
+
+  /** Arquivo (vídeo, imagem, áudio ou PDF) para a ação "Enviar mensagem" de um gatilho. Fica guardado e vai a cada disparo. */
+  @Post('crm/gatilhos/midia')
+  @Permissao('crm', 'editar')
+  async midiaGatilho(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    if (!gestor(u)) throw new ForbiddenException('Só a gestão configura gatilhos.');
+    const d = validar(z.object({ nome: z.string().trim().min(1).max(150), mime: z.string().min(3).max(120), base64: z.string().min(10) }), body);
+    const conteudo = Buffer.from(d.base64.replace(/^data:[^,]+,/, ''), 'base64');
+    if (conteudo.length > 16_000_000) throw new BadRequestException('Arquivo maior que 16 MB (limite do WhatsApp).');
+    const arquivo = await this.arquivos.salvarMidia(conteudo, d.mime);
+    return { arquivo, mime: d.mime, nome: d.nome, tamanho: conteudo.length };
   }
 
   @Post('crm/gatilhos')

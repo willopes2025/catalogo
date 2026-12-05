@@ -54,6 +54,7 @@ const EVENTOS: Record<string, string> = {
   primeira_resposta: 'Conversa respondida pela 1ª vez (IA ou equipe)',
   formulario_respondido: 'Contato respondeu um formulário',
   lead_agendado: 'Lead agendado (compromisso marcado na Agenda)',
+  contrato_assinado: 'Contrato assinado pela candidata',
 };
 const TIPOS_AGENDA: [string, string][] = [['', 'Qualquer compromisso'], ['entrevista', 'Entrevista de candidata'], ['fechamento', 'Fechamento'], ['acerto_video', 'Acerto por vídeo'], ['retirada', 'Retirada de maleta'], ['reuniao', 'Reunião'], ['outro', 'Outro']];
 const ACOES: Record<string, string> = {
@@ -125,6 +126,33 @@ export function Gatilhos() {
   );
 }
 
+/** Arquivo que vai junto na ação "Enviar mensagem" (vídeo, imagem, áudio ou PDF; o texto vira a legenda). */
+function AnexoAcao({ midia, mudar }: { midia?: { arquivo: string; nome: string; mime: string } | null; mudar: (m: { arquivo: string; nome: string; mime: string } | null) => void }) {
+  const subir = useMutation({
+    mutationFn: async (arq: File) => {
+      if (arq.size > 16_000_000) throw new Error('Arquivo maior que 16 MB (limite do WhatsApp).');
+      const base64 = await new Promise<string>((ok, erro) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1] ?? '');
+        r.onerror = () => erro(new Error('Não consegui ler o arquivo.'));
+        r.readAsDataURL(arq);
+      });
+      return api<{ arquivo: string; nome: string; mime: string }>('/crm/gatilhos/midia', { corpo: { nome: arq.name, mime: arq.type || 'application/octet-stream', base64 } });
+    },
+    onSuccess: (m) => mudar({ arquivo: m.arquivo, nome: m.nome, mime: m.mime }),
+  });
+  if (midia?.arquivo) return <span className="flex" style={{ gap: 6, alignItems: 'center' }}><span className="etiqueta neutra">📎 {midia.nome}</span><button type="button" className="link" onClick={() => mudar(null)}>tirar</button></span>;
+  return (
+    <span className="flex" style={{ gap: 6, alignItems: 'center' }}>
+      <label className="botao claro pequeno" style={{ cursor: 'pointer' }}>
+        {subir.isPending ? 'Enviando…' : '📎 Anexar vídeo/arquivo'}
+        <input type="file" accept="video/*,image/*,audio/*,application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ''; }} />
+      </label>
+      {subir.error && <span style={{ color: 'var(--erro, #b3261e)', fontSize: 12 }}>{(subir.error as Error).message}</span>}
+    </span>
+  );
+}
+
 function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar: () => void }) {
   const variaveis = usarVariaveisCrm();
   const qc = useQueryClient();
@@ -188,6 +216,7 @@ function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar:
               </select>
             )}
             {a.tipo === 'enviar_mensagem' && <div style={{ flex: 1, minWidth: 220 }}><TextoComVariaveis umaLinha value={a.texto ?? ''} onChange={(t) => setAcao(i, { ...a, texto: t })} variaveis={variaveis} placeholder="Oi {{primeiro_nome}}… (digite { para as variáveis)" style={sel} /></div>}
+            {a.tipo === 'enviar_mensagem' && <AnexoAcao midia={a.midia} mudar={(m) => setAcao(i, { ...a, midia: m ?? undefined })} />}
             {(a.tipo === 'enviar_mensagem' || (a.tipo === 'enviar_template' && templates.data?.find((t) => t.id === a.templateId)?.tipo !== 'meta')) && (
               <select value={a.canalId ?? ''} onChange={(e) => setAcao(i, { ...a, canalId: e.target.value || undefined })} style={sel}>
                 <option value="">Número da última conversa</option>

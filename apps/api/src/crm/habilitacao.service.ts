@@ -617,6 +617,13 @@ export class HabilitacaoService implements OnApplicationBootstrap {
 
   private async aoAssinar(d: { documentoId: string; pessoaId: string; tipo: string }) {
     if (d.tipo !== 'contrato') return;
+    // Gatilho "Contrato assinado": vale para o card aberto da pessoa em qualquer funil de recrutamento (ex.: mandar o vídeo do app).
+    const abertos = await this.db
+      .select({ id: crmLeads.id })
+      .from(crmLeads)
+      .innerJoin(crmFunis, eq(crmFunis.id, crmLeads.funilId))
+      .where(and(eq(crmFunis.tipo, 'recrutamento'), eq(crmLeads.status, 'aberto'), sql`(${crmLeads.pessoaId} = ${d.pessoaId} or ${crmLeads.candidaturaId} in (select id from candidaturas where pessoa_id = ${d.pessoaId}))`));
+    for (const l of abertos) this.crm.emitir({ tipo: 'contrato_assinado', leadId: l.id });
     const ls = await this.db
       .select({ id: crmLeads.id })
       .from(crmLeads)

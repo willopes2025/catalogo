@@ -14,6 +14,8 @@ export type EventoCrm =
   | { tipo: 'formulario_respondido'; leadId: string; formulario: string }
   /** Marcaram um compromisso na Agenda para o lead (entrevista, reunião…), pela equipe ou pela IA. */
   | { tipo: 'lead_agendado'; leadId: string; compromisso: string }
+  /** A candidata/consultora assinou o contrato (pelo link do sistema). */
+  | { tipo: 'contrato_assinado'; leadId: string }
   /** O contato escreveu (tenha card ou não): é o que acorda o agente de IA. */
   | { tipo: 'conversa_entrada'; conversaId: string };
 

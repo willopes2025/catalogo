@@ -10,6 +10,8 @@ import { CanaisService } from './canais.service';
 import { TarefasMensagemService } from './tarefas-mensagem.service';
 import { CrmService, type EventoCrm } from './crm.service';
 import { normalizarTelefone } from './telefone';
+import { readFile } from 'node:fs/promises';
+import { ArquivosService } from '../arquivos/arquivos.service';
 
 type Acao = Record<string, unknown> & { tipo: string };
 const arr = (xs: string[], tipo = 'uuid') => sql`array[${sql.join(xs.map((x) => sql`${x}`), sql`, `)}]::${sql.raw(tipo)}[]`;
@@ -35,6 +37,7 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
     private readonly canais: CanaisService,
     private readonly vendas: VendasService,
     private readonly tarefasMensagem: TarefasMensagemService,
+    private readonly arquivos: ArquivosService,
   ) {}
 
   onModuleInit() {
@@ -171,6 +174,16 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
         if (a.tipo === 'enviar_template' && !tpl) throw new Error('template não encontrado');
         const canalId = tpl?.tipo === 'meta' ? tpl.canalId! : await this.canalPara(lead.contatoId, a.canalId as string | undefined);
         const cv = await this.canais.garantirConversa(lead.contatoId, canalId, 'resolvida');
+        // Mensagem com arquivo anexado (ex.: vídeo do app): o texto vai como legenda.
+        const m = !tpl ? (a.midia as { arquivo: string; mime: string; nome: string } | undefined) : undefined;
+        if (m?.arquivo) {
+          const caminho = this.arquivos.caminhoMidia(m.arquivo);
+          if (!caminho) throw new Error('arquivo anexado inválido');
+          const conteudo = await readFile(caminho);
+          const tipo = m.mime.startsWith('image/') ? 'imagem' : m.mime.startsWith('audio/') ? 'audio' : m.mime.startsWith('video/') ? 'video' : 'documento';
+          await this.canais.enviar({ conversaId: cv.id, tipo, texto: String(a.texto ?? '').trim() || null, midia: { conteudo, mime: m.mime, nome: m.nome }, gatilhoId: g.id, leadId });
+          return nota(`${m.nome} enviado.`);
+        }
         await this.canais.enviar({ conversaId: cv.id, tipo: tpl ? 'template' : 'texto', templateId: tpl?.id, texto: tpl ? null : String(a.texto ?? ''), gatilhoId: g.id, leadId });
         return nota(tpl ? `template "${tpl.nome}" enviado.` : 'mensagem enviada.');
       }

@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T11:45:00-03:00",
+  "atualizadoEm": "2026-12-05T12:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -29,6 +29,18 @@
         {
           "area": "Maletas",
           "texto": "Novo \"Pedido detalhado (acerto)\" na maleta, no mesmo formato do termo de entrega detalhado do Jueri: dados da empresa e da consignatária, peças vendidas com foto, resumo por categoria, totais (vendido, %, crédito, acréscimo, comissão, valor a pagar), pontos, forma de pagamento e campo de assinatura."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Novo gatilho \"Contrato assinado pela candidata\" em CRM › Automações: roda quando ela assina o contrato pelo link (por exemplo, para mandar o vídeo do app)."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Na ação \"Enviar mensagem\" dos gatilhos dá para anexar vídeo, imagem, áudio ou PDF (até 16 MB); o texto vai como legenda."
+        },
+        {
+          "area": "Apps",
+          "texto": "Vídeo de boas-vindas do app da consultora (4 min 36 s, com narração e legenda): instalar no Android e no iPhone, entrar e cada tela do app."
         }
       ]
     },

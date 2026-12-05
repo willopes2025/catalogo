@@ -1150,9 +1150,18 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
     assert.match(cedo.dados.mensagem, /não foi assinado/);
     // Assina pelo link: vai para a aprovação final.
     const tc = h.contrato.link.split('/').pop();
+    // Gatilho "Contrato assinado" (ex.: mandar o vídeo do app): aqui marca uma etiqueta no card.
+    const video = await ok('POST', '/crm/gatilhos/midia', { nome: 'App da consultora.mp4', mime: 'video/mp4', base64: Buffer.from('video de teste').toString('base64') });
+    assert.match(video.arquivo, /^[0-9a-f]{40}\.mp4$/);
+    const gAss = await ok('POST', '/crm/gatilhos', { nome: 'Vídeo do app', funilId: funil.id, evento: 'contrato_assinado', acoes: [{ tipo: 'adicionar_etiqueta', etiqueta: 'Contrato assinado' }, { tipo: 'enviar_mensagem', texto: 'Seja bem-vinda!', midia: video }] });
+    assert.equal(gAss.acoes[1].midia.arquivo, video.arquivo, 'o vídeo fica salvo na ação');
+    assert.equal((await chamar('POST', '/crm/gatilhos', { nome: 'Sem nada', evento: 'contrato_assinado', acoes: [{ tipo: 'enviar_mensagem', texto: '' }] })).status, 400, 'mensagem vazia sem arquivo é recusada');
     const cod = await ok('POST', `/publico/documentos/${tc}/codigo`, { via: 'email' });
     await ok('POST', `/publico/documentos/${tc}/assinar`, { codigo: cod.codigoDev, nome: 'Candidata Habilitação Teste', cpf: '46820135726', aceite: true });
     assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovacao_final').id, 'contrato assinado → aprovação final');
+    for (let i = 0; i < 30 && !(await ok('GET', `/crm/leads/${card.id}`)).etiquetas.includes('Contrato assinado'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok((await ok('GET', `/crm/leads/${card.id}`)).etiquetas.includes('Contrato assinado'), 'gatilho "Contrato assinado" rodou');
+    await ok('DELETE', `/crm/gatilhos/${gAss.id}`);
     const pulo = await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovada').id });
     assert.equal(pulo.status, 400, 'não pula a aprovação final arrastando');
     const fim = await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-final`, {});
