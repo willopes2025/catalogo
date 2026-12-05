@@ -437,6 +437,14 @@ export class MaletasController {
     return { ok: true, parcelasCanceladas: r.parcelasCanceladas, viraCredito: r.viraCredito };
   }
 
+  /** Estorno parcial: só as peças escolhidas voltam para a maleta; o acerto lançado fica e o que foi cobrado por elas vira crédito. */
+  @Post(':id/estornar-parcial')
+  @Permissao('maletas', 'excluir')
+  estornarParcial(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ motivo: z.string().trim().min(3, 'Informe o motivo').max(300), itens: z.array(z.object({ produtoId: z.string().uuid(), vendida: z.number().int().min(0), devolvida: z.number().int().min(0), perdida: z.number().int().min(0) })).min(1).max(2000) }), body);
+    return this.svc.estornarParcial(id, d.itens, d.motivo, u.id);
+  }
+
   @Post(':id/cancelar')
   @Permissao('maletas', 'excluir')
   async cancelar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

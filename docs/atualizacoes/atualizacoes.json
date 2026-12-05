@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-05T13:25:00-03:00",
+  "atualizadoEm": "2026-12-05T14:45:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -53,6 +53,10 @@
         {
           "area": "Maletas",
           "texto": "A busca pela Assertiva agora traz também a análise de crédito (Análise 360): score e classe de risco, cadastro positivo (atrasos, comprometimento de renda), protestos, débitos/negativações, cheques sem fundo, ações judiciais, últimas consultas ao CPF e renda presumida. Fica na ficha e no histórico de consultas."
+        },
+        {
+          "area": "Maletas",
+          "texto": "\"Estornar acerto\" agora tem a opção Parcial: escolha só as peças que voltam para a maleta (vendida, devolvida ou perdida lançada errado). O acerto e as parcelas já lançados ficam; o que ela pagou por essas peças vira crédito. A maleta reabre para incluir a peça esquecida e fazer o acerto do que faltou. O estorno Total continua disponível."
         }
       ]
     },

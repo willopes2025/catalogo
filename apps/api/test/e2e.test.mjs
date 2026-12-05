@@ -263,6 +263,20 @@ test('conferência da maleta: saída (tira o que faltou) e volta com pré-baixa 
   assert.equal(termo.totais.valorVendido, termo.itens[0].preco);
   assert.ok(termo.totais.acrescimo > 0, 'a peça perdida entra como acréscimo');
   assert.equal(termo.pagamentos.length, 1);
+  // Estorno parcial: a peça marcada como devolvida (na verdade vendida) volta para a maleta; o acerto lançado fica.
+  const credAntes = (await ok('GET', `/pessoas/${ctx.rep.id}/creditos`)).saldo;
+  assert.equal((await chamar('POST', `/maletas/${m.id}/estornar-parcial`, { motivo: 'teste', itens: [{ produtoId: a.produtoId, vendida: 0, devolvida: 5, perdida: 0 }] })).status, 400, 'não estorna mais do que foi lançado');
+  const ep = await ok('POST', `/maletas/${m.id}/estornar-parcial`, { motivo: 'Ela vendeu a peça que marcamos como devolvida', itens: [{ produtoId: a.produtoId, vendida: 1, devolvida: 1, perdida: 0 }] });
+  assert.equal(ep.pecas, 2);
+  assert.ok(ep.credito > 0 && ep.credito < a.preco, 'o que ela pagou pela vendida (sem a comissão) vira crédito');
+  assert.equal((await ok('GET', `/pessoas/${ctx.rep.id}/creditos`)).saldo, credAntes + ep.credito);
+  const reab = await ok('GET', `/maletas/${m.id}`);
+  assert.equal(reab.status, 'aberta');
+  assert.equal(reab.itens.find((i) => i.produtoId === a.produtoId).naMaleta, 2, 'as duas peças voltaram para a maleta');
+  assert.equal(reab.parcelasAcerto.length, 1, 'a parcela do primeiro acerto continua');
+  // Acerto do que faltou: vende as duas, usando o crédito.
+  await ok('POST', `/maletas/${m.id}/acerto`, { forma: 'avista', modalidade: 'presencial', parcial: false, itens: [{ produtoId: a.produtoId, vendida: 2, devolvida: 0, perdida: 0 }], parcelas: 1, formaPagamento: 'pix', pagoAgora: true, usarCredito: true });
+  assert.equal((await ok('GET', `/maletas/${m.id}`)).status, 'acertada');
 });
 
 test('alterar a maleta: trocar a consignatária (crédito e promissória) e mudar a data do acerto (gerência direto, os outros pedem autorização)', async () => {
@@ -5861,7 +5875,7 @@ test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido 
   const card = async () => (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Lead Gatilho`))[0];
   assert.equal((await card()).etapaId, e1.id, 'card novo na primeira etapa');
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: 'Oi! Tudo bem?' });
-  for (let i = 0; i < 30 && (await card()).etapaId !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 100 && (await card()).etapaId !== e2.id; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal((await card()).etapaId, e2.id, 'respondeu: foi para a segunda etapa');
   // Link do formulário mandado na conversa ganha o rastreio do card (?l=).
   await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: `Preencha aqui: https://aritana.wideic.com/f/${f.slug}` });

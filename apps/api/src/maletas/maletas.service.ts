@@ -17,7 +17,7 @@ import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
 import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
 import { DocumentosService } from '../documentos/documentos.service';
-import { acertos, auditoria as auditoriaTb, creditos, documentos, locaisEstoque, maletaConferencias, maletaItens, maletaSolicitacoes, maletas, movimentos, notasFiscais, pessoas, pontos, produtos, titulos, usuarios } from '../db/schema';
+import { acertos, auditoria as auditoriaTb, creditos, saldos, documentos, locaisEstoque, maletaConferencias, maletaItens, maletaSolicitacoes, maletas, movimentos, notasFiscais, pessoas, pontos, produtos, titulos, usuarios } from '../db/schema';
 import { PlanoContasService } from '../financeiro/plano.service';
 
 export const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10); // horário de Brasília
@@ -679,6 +679,76 @@ export class MaletasService {
    * pontos do acerto saem e o limite volta ao de antes. Pagamento que entrou de verdade depois vira crédito.
    * Devolve as cobranças do Asaas a apagar (quem chama apaga fora da transação).
    */
+  /**
+   * Estorno parcial: só as peças escolhidas voltam para a maleta (ex.: peça marcada como devolvida que ela vendeu,
+   * ou peça esquecida). O acerto e as parcelas já lançados ficam; o que já tinha sido cobrado pelas peças estornadas
+   * vira crédito dela, abatido no próximo acerto. A maleta volta aberta para incluir peças e fazer o acerto do que faltou.
+   */
+  async estornarParcial(id: string, itens: { produtoId: string; vendida: number; devolvida: number; perdida: number }[], motivo: string, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [m] = await tx.select().from(maletas).where(eq(maletas.id, id)).for('update');
+      if (!m) throw new NotFoundException('Maleta não encontrada.');
+      if (m.status === 'cancelada') throw new BadRequestException('Maleta cancelada não tem acerto para estornar.');
+      const [a] = await tx.select().from(acertos).where(eq(acertos.maletaId, id)).orderBy(sql`${acertos.criadoEm} desc`).limit(1);
+      if (!a) throw new BadRequestException('Esta maleta não tem acerto para estornar.');
+      const escolhidos = itens.filter((i) => i.vendida + i.devolvida + i.perdida > 0);
+      if (!escolhidos.length) throw new BadRequestException('Escolha ao menos uma peça para estornar.');
+      const res = (a.resultado ?? {}) as { comissaoPb?: number };
+      const comissaoPb = Number(res.comissaoPb ?? 0);
+      const regras = (a.regras ?? {}) as { perdidaPeloCusto?: boolean };
+      const ref = { referenciaTipo: 'maleta', referenciaId: id, usuarioId, permitirNegativo: true, motivo: `Estorno parcial do acerto: ${motivo}` };
+      let credito = 0;
+      let vendidoEstornado = 0;
+      const resumo: string[] = [];
+      for (const i of escolhidos) {
+        const [it] = await tx
+          .select({ it: maletaItens, descricao: produtos.descricao })
+          .from(maletaItens)
+          .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))
+          .where(and(eq(maletaItens.maletaId, id), eq(maletaItens.produtoId, i.produtoId)));
+        if (!it) throw new BadRequestException('Peça não é desta maleta.');
+        if (i.vendida > it.it.vendida || i.devolvida > it.it.devolvida || i.perdida > it.it.perdida) throw new BadRequestException(`${it.descricao}: quantidade maior que a lançada no acerto.`);
+        if (i.devolvida) {
+          // A devolução mandou a peça para um local; ela volta de lá para a maleta.
+          const [dev] = await tx.select({ destinoId: movimentos.destinoId }).from(movimentos).where(and(eq(movimentos.referenciaTipo, 'maleta'), eq(movimentos.referenciaId, id), eq(movimentos.produtoId, i.produtoId), eq(movimentos.tipo, 'maleta_devolucao'))).orderBy(desc(movimentos.criadoEm)).limit(1);
+          await this.estoque.mover(tx, { ...ref, produtoId: i.produtoId, origemId: dev?.destinoId ?? m.origemId, destinoId: m.localId, quantidade: i.devolvida, tipo: 'maleta_envio' });
+        }
+        // Venda e perda: desfaz o lançamento no livro (como se não tivesse acontecido), para relatórios não contarem duas vezes.
+        for (const [tipoMov, n0] of [['venda', i.vendida], ['perda', i.perdida]] as const) {
+          let n = n0;
+          if (!n) continue;
+          const lancs = await tx.select().from(movimentos).where(and(eq(movimentos.referenciaTipo, 'maleta'), eq(movimentos.referenciaId, id), eq(movimentos.produtoId, i.produtoId), eq(movimentos.tipo, tipoMov))).orderBy(desc(movimentos.criadoEm));
+          for (const l of lancs) {
+            if (!n) break;
+            const tira = Math.min(n, l.quantidade);
+            if (tira === l.quantidade) await tx.delete(movimentos).where(eq(movimentos.id, l.id));
+            else await tx.update(movimentos).set({ quantidade: l.quantidade - tira }).where(eq(movimentos.id, l.id));
+            n -= tira;
+          }
+          const volta = n0 - n;
+          if (volta) await tx.insert(saldos).values({ produtoId: i.produtoId, localId: m.localId, quantidade: volta }).onConflictDoUpdate({ target: [saldos.produtoId, saldos.localId], set: { quantidade: sql`${saldos.quantidade} + ${volta}` } });
+          if (n) await this.estoque.mover(tx, { ...ref, produtoId: i.produtoId, destinoId: m.localId, quantidade: n, tipo: 'ajuste' });
+        }
+        await tx
+          .update(maletaItens)
+          .set({ vendida: sql`${maletaItens.vendida} - ${i.vendida}`, devolvida: sql`${maletaItens.devolvida} - ${i.devolvida}`, perdida: sql`${maletaItens.perdida} - ${i.perdida}` })
+          .where(and(eq(maletaItens.maletaId, id), eq(maletaItens.produtoId, i.produtoId)));
+        // O que ela pagou por essas peças no acerto volta como crédito: venda sem a comissão; perdida pelo valor cobrado.
+        credito += Math.round(it.it.preco * i.vendida * (1 - comissaoPb / 10000));
+        credito += (regras.perdidaPeloCusto === false ? it.it.preco : it.it.custo) * i.perdida;
+        vendidoEstornado += it.it.preco * i.vendida;
+        resumo.push(`${it.descricao} (${[i.vendida && `${i.vendida} vendida`, i.devolvida && `${i.devolvida} devolvida`, i.perdida && `${i.perdida} perdida`].filter(Boolean).join(', ')})`);
+      }
+      if (credito > 0) await tx.insert(creditos).values({ pessoaId: m.representanteId, valor: credito, descricao: `Estorno parcial do acerto da maleta nº ${m.numero}: ${motivo}`, origemTipo: 'estorno_acerto', origemId: a.id, usuarioId });
+      // O vendido do acerto deixa de contar essas peças (o próximo acerto conta de novo, se ela vendeu).
+      if (vendidoEstornado) await tx.update(acertos).set({ resultado: sql`jsonb_set(${acertos.resultado}, '{totalVendido}', to_jsonb(greatest(0, coalesce((${acertos.resultado}->>'totalVendido')::int, 0) - ${vendidoEstornado})))` }).where(eq(acertos.id, a.id));
+      const nota = `Estorno parcial do acerto de ${a.data.split('-').reverse().join('/')}: ${resumo.join('; ')}. Motivo: ${motivo}`;
+      await tx.update(maletas).set({ status: 'aberta', acertadaEm: null, observacaoInterna: sql`concat_ws(E'\n', ${maletas.observacaoInterna}, ${nota}::text)` }).where(eq(maletas.id, id));
+      await this.auditoria.registrar({ usuarioId, acao: 'estornar_acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { motivo, acertoId: a.id, itens: escolhidos, credito } }, tx);
+      return { ok: true, credito, pecas: escolhidos.reduce((t, i) => t + i.vendida + i.devolvida + i.perdida, 0) };
+    });
+  }
+
   async estornarAcerto(id: string, motivo: string, usuarioId: string) {
     return this.db.transaction(async (tx) => {
       const [m] = await tx.select().from(maletas).where(eq(maletas.id, id)).for('update');

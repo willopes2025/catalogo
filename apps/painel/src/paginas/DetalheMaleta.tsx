@@ -123,7 +123,7 @@ export function DetalheMaleta() {
         </div>
       )}
       {modo === 'imprimir' && <EscolherImpressao m={m} fechar={() => setModo('ver')} />}
-      {modo === 'estornar' && <EstornarAcerto maletaId={id!} acerto={m.acertos.at(-1)} fechar={() => setModo('ver')} />}
+      {modo === 'estornar' && <EstornarAcerto maletaId={id!} acerto={m.acertos.at(-1)} itens={m.itens} fechar={() => setModo('ver')} />}
       {modo === 'data' && <MudarDataAcerto maletaId={id!} atual={m.dataLimite} retirada={m.dataRetirada} fechar={() => setModo('ver')} />}
       {modo === 'correios' && <EnvioCorreios id={id!} fechar={() => setModo('ver')} />}
 
@@ -347,10 +347,27 @@ export function AutorizacoesDaMaleta({ maletaId }: { maletaId?: string }) {
 }
 
 /** Estorna o último acerto: peças voltam para a maleta, parcelas canceladas, maleta aberta de novo. Só a gerência. */
-function EstornarAcerto({ maletaId, acerto, fechar }: { maletaId: string; acerto: any; fechar: () => void }) {
+function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string; acerto: any; itens: any[]; fechar: () => void }) {
   const qc = useQueryClient();
+  const [tipo, setTipo] = useState<'parcial' | 'total'>('parcial');
   const [motivo, setMotivo] = useState('');
   const [certeza, setCerteza] = useState(false);
+  const [qtd, setQtd] = useState<Record<string, { vendida: number; devolvida: number; perdida: number }>>({});
+  const lancadas = itens.filter((i) => i.vendida + i.devolvida + i.perdida > 0);
+  const escolhidas = Object.entries(qtd).filter(([, q]) => q.vendida + q.devolvida + q.perdida > 0);
+  const mudar = (pid: string, k: 'vendida' | 'devolvida' | 'perdida', v: number, max: number) => setQtd({ ...qtd, [pid]: { ...(qtd[pid] ?? { vendida: 0, devolvida: 0, perdida: 0 }), [k]: Math.max(0, Math.min(max, v || 0)) } });
+  const parcial = useMutation({
+    mutationFn: () => api<{ credito: number; pecas: number }>(`/maletas/${maletaId}/estornar-parcial`, { corpo: { motivo: motivo.trim(), itens: escolhidas.map(([produtoId, q]) => ({ produtoId, ...q })) } }),
+    onSuccess: () => { qc.invalidateQueries(); },
+  });
+  if (parcial.data)
+    return (
+      <div className="cartao coluna aviso ok" style={{ marginBottom: 14 }}>
+        <b>Estorno parcial feito.</b>
+        <span>{parcial.data.pecas} peça(s) voltaram para a maleta, que está aberta de novo. {parcial.data.credito > 0 ? `${reais(parcial.data.credito)} que ela já tinha pago por essas peças viraram crédito, abatido no próximo acerto. ` : ''}Agora inclua a peça esquecida (se for o caso) e faça o acerto do que faltou.</span>
+        <div><button className="botao claro" onClick={fechar}>Fechar</button></div>
+      </div>
+    );
   const estornar = useMutation({
     mutationFn: () => api<{ parcelasCanceladas: number; viraCredito: number }>(`/maletas/${maletaId}/estornar-acerto`, { corpo: { motivo: motivo.trim() } }),
     onSuccess: () => { qc.invalidateQueries(); },
@@ -366,6 +383,37 @@ function EstornarAcerto({ maletaId, acerto, fechar }: { maletaId: string; acerto
   return (
     <div className="cartao coluna" style={{ marginBottom: 14 }}>
       <h3 style={{ margin: 0 }}>Estornar o acerto{acerto ? ` de ${data(acerto.data)}` : ''}</h3>
+      <div className="flex" style={{ gap: 8 }}>
+        <button className={`botao pequeno ${tipo === 'parcial' ? '' : 'claro'}`} onClick={() => setTipo('parcial')}>Parcial (só algumas peças)</button>
+        <button className={`botao pequeno ${tipo === 'total' ? '' : 'claro'}`} onClick={() => setTipo('total')}>Total (desfaz o acerto inteiro)</button>
+      </div>
+      {tipo === 'parcial' ? (
+        <>
+          <p className="muted" style={{ margin: 0 }}>
+            Escolha as peças que voltam para a maleta (ex.: marcada como devolvida mas foi vendida, ou lançada errado). O acerto e as parcelas já lançados ficam como estão;
+            o que ela pagou por essas peças vira crédito, abatido no próximo acerto. A maleta volta aberta: inclua a peça esquecida, se for o caso, e faça o acerto do que faltou.
+          </p>
+          <table className="tabela">
+            <thead><tr><th>Peça</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th></tr></thead>
+            <tbody>
+              {lancadas.map((i) => (
+                <tr key={i.produtoId}>
+                  <td>{i.descricao}<div className="muted" style={{ fontSize: 12 }}>{i.codigoBarras} · {reais(i.preco)}</div></td>
+                  {(['vendida', 'devolvida', 'perdida'] as const).map((k) => (
+                    <td key={k} className="num">{i[k] > 0 ? <input type="number" min={0} max={i[k]} value={qtd[i.produtoId]?.[k] ?? 0} onChange={(e) => mudar(i.produtoId, k, Number(e.target.value), i[k])} style={{ width: 64 }} title={`até ${i[k]}`} /> : <span className="muted">—</span>}{i[k] > 0 && <span className="muted" style={{ fontSize: 12 }}> /{i[k]}</span>}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <label className="campo"><span>Motivo</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: esqueci de lançar a venda do anel" maxLength={300} /></label>
+          {parcial.error && <Erro erro={parcial.error} />}
+          <div className="flex">
+            <button className="botao perigo" disabled={motivo.trim().length < 3 || !escolhidas.length || parcial.isPending} onClick={() => parcial.mutate()}>{parcial.isPending ? 'Estornando…' : `Estornar ${escolhidas.length} peça(s)`}</button>
+            <button className="botao claro" onClick={fechar}>Desistir</button>
+          </div>
+        </>
+      ) : <>
       <p className="muted" style={{ margin: 0 }}>
         Desfaz o último acerto: as peças vendidas, devolvidas e perdidas voltam para a maleta, as parcelas do acerto são canceladas (boletos apagados no Asaas),
         o crédito usado volta, os pontos do acerto saem e o limite volta ao de antes. A maleta fica aberta e a representante volta a dever. Parcela marcada como paga no próprio acerto
@@ -378,6 +426,7 @@ function EstornarAcerto({ maletaId, acerto, fechar }: { maletaId: string; acerto
         <button className="botao perigo" disabled={motivo.trim().length < 3 || !certeza || estornar.isPending} onClick={() => estornar.mutate()}>{estornar.isPending ? 'Estornando…' : 'Estornar acerto'}</button>
         <button className="botao claro" onClick={fechar}>Desistir</button>
       </div>
+      </>}
     </div>
   );
 }
