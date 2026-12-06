@@ -1,7 +1,17 @@
 {
-  "atualizadoEm": "2026-12-05T21:30:00-03:00",
+  "atualizadoEm": "2026-12-06T17:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-06",
+      "titulo": "Implantação ligada ao painel da Wide",
+      "itens": [
+        {
+          "area": "Sistema",
+          "texto": "A tela Configurações › Implantação agora fica ligada ao painel da Wide: o que a Aritana confirma aqui aparece na hora para a Wide, e o que a Wide marca lá aparece aqui com o nome de quem marcou (\"pelo Hub\")."
+        }
+      ]
+    },
     {
       "data": "2026-12-05",
       "titulo": "CRM: busca em todas as abas, nova conversa pelo cadastro e gatilho de lead agendado; crédito manual e OS interna",
