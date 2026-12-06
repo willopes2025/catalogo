@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T19:10:00-03:00",
+  "atualizadoEm": "2026-12-06T19:50:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -754,6 +754,60 @@
     }
   ],
   "pendencias": [
+    {
+      "titulo": "Publicar no servidor as entregas de 05 e 06/12",
+      "texto": "Atualizar o sistema (e o Hub da Wide, por causa do suporte) para entrarem no ar: venda pelo celular, Frente de caixa, nota fiscal da venda, estorno parcial do acerto, suporte ligado ao Hub e correção dos áudios da Ária. Depois, reiniciar o servidor num horário tranquilo.",
+      "quem": "Wide",
+      "situacao": "em andamento"
+    },
+    {
+      "titulo": "Estoque e vendas da loja de Guarapari lançados no Jueri",
+      "texto": "Exportar do Jueri o estoque da loja de Guarapari e importar em Configurações › Importar planilhas (local Guarapari, \"Igualar ao da planilha\"), simulando antes. Definir se as vendas feitas no Jueri entram como histórico, para os relatórios da loja ficarem completos.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Liberar a loja de cada vendedora",
+      "texto": "Depois da atualização, em Configurações › Usuários, coluna \"Vende em\", marcar a loja de cada vendedora (ex.: Guarapari). Ela passa a ver e vender só o estoque daquela loja, pela Frente de caixa.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Retomar as conversas em que a Ária não ouviu o áudio",
+      "texto": "De 04 a 06/12, 8 pessoas mandaram áudio e a Ária respondeu que não conseguiu ouvir (já corrigido). Abrir essas conversas, transcrever o áudio pelo botão \"Transcrever\" e responder. Depois da atualização, testar com um áudio novo no Comercial Hemilly.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Transcrição automática dos áudios no chat",
+      "texto": "Hoje está em \"Só quando clicar em Transcrever\". Decidir se liga \"Transcrever sozinho todo áudio que chegar\" (Configurações › Integrações › Inteligência artificial) para a equipe já ler os áudios. Custo pequeno na OpenAI. A Ária já transcreve sozinha o que precisa.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Juntar os números antigos de WhatsApp",
+      "texto": "Depois da atualização, em CRM › Configurar › Números de WhatsApp, juntar cada número excluído (\"Comercial\", \"Financeiro\", \"Grupo Aritana Semijoias\") ao número atual, para sumirem as abas repetidas nos cards.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Vídeo do aplicativo para quem assina o contrato",
+      "texto": "Criar o gatilho \"Contrato assinado pela candidata\" no funil de recrutamento, com a ação Enviar mensagem e o vídeo do app da consultora anexado (o vídeo já foi entregue).",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Embalagem padrão para o frete da venda online",
+      "texto": "As medidas e o peso do cadastro da peça são da peça (o peso entra no preço). Para calcular o frete, informar as medidas e o peso da caixinha padrão de envio; a Wide cadastra uma embalagem padrão, com troca só nas peças que vão em caixa diferente.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Extras pagos da Assertiva",
+      "texto": "Decidir se liga as consultas extras \"Mais telefones\" e \"Pessoas de referência\" na busca do CPF (cada uma tem custo por consulta).",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
     {
       "titulo": "Nota fiscal automática na baixa do pedido",
       "texto": "Emitir a NF sozinha ao dar baixa (CFOP 5102 no ES e 6102 fora, comissão como desconto), como o Jueri faz. Falta conferir o CSOSN numa nota do Jueri.",
