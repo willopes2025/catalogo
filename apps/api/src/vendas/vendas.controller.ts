@@ -1,5 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, Inject, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import { and, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
@@ -7,6 +7,8 @@ import { centavos, dataISO, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { caixas, configuracoes, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
 import { FORMAS, VendasService } from './vendas.service';
+import { exigirLocalDeVenda, locaisDeVenda } from '../comum/locais-usuario';
+import { EnviarVendaService } from './enviar-venda.service';
 
 const vendaSchema = z.object({
   localId: z.string().uuid('Escolha o ponto de venda'),
@@ -24,11 +26,23 @@ const vendaSchema = z.object({
 
 @Controller()
 export class VendasController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: VendasService, private readonly auditoria: AuditoriaService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: VendasService, private readonly auditoria: AuditoriaService, private readonly envio: EnviarVendaService) {}
 
   private exigir(u: UsuarioLogado, tipo: string, acao: string) {
     const modulo = tipo === 'balcao' ? 'lojas' : 'vendas';
     if (!temPermissao(u.permissoes, modulo, acao)) throw new ForbiddenException('Você não tem permissão para esta ação.');
+  }
+
+  /** Locais de onde este usuário pode vender (o vendedor de Guarapari vê só Guarapari). Vazio na configuração = todos. */
+  @Get('vendas/locais')
+  async locaisVenda(@Usuario() u: UsuarioLogado) {
+    if (!['lojas', 'vendas'].some((m) => temPermissao(u.permissoes, m, 'ver'))) throw new ForbiddenException('Você não tem permissão para esta ação.');
+    const so = await locaisDeVenda(this.db, u.id);
+    return this.db
+      .select({ id: locaisEstoque.id, nome: locaisEstoque.nome, tipo: locaisEstoque.tipo })
+      .from(locaisEstoque)
+      .where(and(eq(locaisEstoque.ativo, true), ne(locaisEstoque.tipo, 'maleta'), so ? inArray(locaisEstoque.id, so) : undefined))
+      .orderBy(asc(locaisEstoque.nome));
   }
 
   // ───── Caixa ─────
@@ -55,8 +69,9 @@ export class VendasController {
 
   @Post('caixas/abrir')
   @Permissao('lojas', 'criar')
-  abrir(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+  async abrir(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(z.object({ localId: z.string().uuid(), valorAbertura: centavos.default(0) }), body);
+    await exigirLocalDeVenda(this.db, u.id, d.localId);
     return this.svc.abrirCaixa(d.localId, d.valorAbertura, u.id);
   }
 
@@ -105,10 +120,28 @@ export class VendasController {
   }
 
   @Post('vendas')
-  registrar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+  async registrar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(vendaSchema, body);
     this.exigir(u, d.tipo, 'criar');
+    await exigirLocalDeVenda(this.db, u.id, d.localId);
     return this.svc.registrar(d, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'));
+  }
+
+  /** Prévia da mensagem para a cliente (resumo da compra + link da nota). */
+  @Get('vendas/:id/envio')
+  async previaEnvio(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'ver');
+    const m = await this.envio.montar(id);
+    return { texto: m.texto, email: m.email, telefone: m.telefone, temNota: m.temNota };
+  }
+
+  @Post('vendas/:id/enviar')
+  async enviarCliente(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'ver');
+    const d = validar(z.object({ email: z.string().trim().email('E-mail inválido').nullable().optional().or(z.literal('')), telefone: z.string().trim().max(30).nullable().optional() }), body);
+    return this.envio.enviar(id, { email: d.email || null, telefone: d.telefone || null }, u.id);
   }
 
   @Post('vendas/:id/cancelar')

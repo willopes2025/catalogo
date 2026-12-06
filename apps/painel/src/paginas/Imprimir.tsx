@@ -391,8 +391,8 @@ export function ImprimirVenda() {
           <tbody>
             {v.itens.map((i: any) => (
               <tr key={i.id}>
-                <td style={{ width: 52, verticalAlign: 'top' }}>{i.foto ? <img src={i.foto} alt="" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 4, display: 'block' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}</td>
-                <td style={{ verticalAlign: 'top' }}>{i.quantidade}x {i.descricao}<div style={{ color: '#777' }}>ref. {i.referencia}</div></td>
+                {v.itens.some((x: any) => x.foto) && <td style={{ width: 52, verticalAlign: 'top' }}>{i.foto ? <img src={i.foto} alt="" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 4, display: 'block' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}</td>}
+                <td style={{ verticalAlign: 'top' }}>{i.quantidade}x {i.descricao}<div style={{ color: '#777', fontSize: '0.9em' }}>Ref. {i.referencia || '—'}{i.codigoBarras ? ` · ${i.codigoBarras}` : ''}</div></td>
                 <td className="num" style={{ verticalAlign: 'top' }}>{reais(i.total)}</td>
               </tr>
             ))}

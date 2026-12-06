@@ -254,6 +254,8 @@ input.invalido { border-color: var(--erro); }
 .leitor-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .leitor-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leitor-info .muted { font-size: 12px; }
+.venda-itens .leitor-info b { white-space: normal; }
+.venda-itens .leitor-cartao:last-child { border-bottom: 0; }
 .leitor-acoes { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .leitor-qtd { display: flex; align-items: center; gap: 6px; }
 .leitor-qtd button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--linha); background: #fff; font-size: 18px; line-height: 1; cursor: pointer; }

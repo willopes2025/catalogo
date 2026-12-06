@@ -1,14 +1,26 @@
 {
-  "atualizadoEm": "2026-12-06T17:30:00-03:00",
+  "atualizadoEm": "2026-12-06T18:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
       "data": "2026-12-06",
-      "titulo": "Implantação ligada ao painel da Wide",
+      "titulo": "Venda por loja, venda no celular e envio para a cliente",
       "itens": [
         {
           "area": "Sistema",
           "texto": "A tela Configurações › Implantação agora fica ligada ao painel da Wide: o que a Aritana confirma aqui aparece na hora para a Wide, e o que a Wide marca lá aparece aqui com o nome de quem marcou (\"pelo Hub\")."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Cada vendedor pode ficar preso à sua loja: em Configurações › Usuários, coluna \"Vende em\", marque a loja (ex.: Guarapari). Na venda e no caixa a pessoa só vê e só vende a partir daquele estoque. Sem nada marcado, vende em todos."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Tela da venda concluída arrumada para o celular: cada peça em um cartão com foto, referência e código, totais logo abaixo e o recibo sem colunas vazias."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Novo \"Enviar para a cliente\" na venda concluída: manda o resumo da compra por WhatsApp ou e-mail, com o link da nota fiscal (NFC-e/NF-e) quando ela já foi emitida. O número e o e-mail digitados ficam salvos no cadastro da cliente."
         }
       ]
     },

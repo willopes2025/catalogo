@@ -6,6 +6,7 @@ import { dataHora, documento, reais } from '../formato';
 import { Abas, Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { FORMAS, PontoDeVenda } from '../componentes/PontoDeVenda';
 import { BotaoNfce } from './Lojas';
+import { FotoPeca } from '../componentes/Peca';
 import { PedidosLink } from './PedidosLink';
 import { usarVisao } from '../visao';
 
@@ -48,12 +49,14 @@ export function NovaVenda() {
   const [params] = useSearchParams();
   const tipo = (params.get('tipo') === 'revenda' ? 'revenda' : 'avulsa') as 'avulsa' | 'revenda';
   const navegar = useNavigate();
-  const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
+  // Só os locais em que este usuário vende (configurado em Configurações › Usuários).
+  const locais = useQuery({ queryKey: ['locais', 'venda'], queryFn: () => api<any[]>('/vendas/locais') });
   const [localId, setLocalId] = useState('');
-  const id = localId || locais.data?.find((l) => l.tipo === 'deposito')?.id || '';
+  const id = localId || (locais.data?.find((l) => l.tipo === 'deposito') ?? locais.data?.[0])?.id || '';
   return (
     <>
-      <Topo eb="Vendas" titulo={tipo === 'revenda' ? 'Venda de revenda' : 'Venda avulsa'} sub={tipo === 'revenda' ? 'Compra da representante no modelo revenda, pelo preço de atacado, sem pedido mínimo.' : 'Venda direta da matriz para uma cliente.'} acoes={<select value={id} onChange={(e) => setLocalId(e.target.value)}>{locais.data?.map((l) => <option key={l.id} value={l.id}>Sai de: {l.nome}</option>)}</select>} />
+      <Topo eb="Vendas" titulo={tipo === 'revenda' ? 'Venda de revenda' : 'Venda avulsa'} sub={tipo === 'revenda' ? 'Compra da representante no modelo revenda, pelo preço de atacado, sem pedido mínimo.' : 'Venda direta da matriz para uma cliente.'} acoes={(locais.data?.length ?? 0) > 1 ? <select value={id} onChange={(e) => setLocalId(e.target.value)}>{locais.data?.map((l) => <option key={l.id} value={l.id}>Sai de: {l.nome}</option>)}</select> : locais.data?.[0] ? <span className="etiqueta neutra">Sai de: {locais.data[0].nome}</span> : null} />
+      {locais.data && !locais.data.length && <div className="aviso alerta">Você não tem nenhum local de venda liberado. Peça para liberar em Configurações › Usuários.</div>}
       {id && <PontoDeVenda localId={id} tipo={tipo} aoConcluir={(v) => navegar(`/vendas/${v.id}`)} />}
     </>
   );
@@ -66,6 +69,7 @@ export function DetalheVenda() {
   const notas = useQuery({ queryKey: ['notas-venda', id], queryFn: () => api<any[]>(`/fiscal/notas?origemId=${id}`), enabled: pode('fiscal', 'ver') });
   const [dev, setDev] = useState<Record<string, number>>({});
   const [destino, setDestino] = useState<'credito' | 'dinheiro'>('credito');
+  const [devolvendo, setDevolvendo] = useState(false);
   const atualizar = () => { qc.invalidateQueries({ queryKey: ['venda', id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); };
   const cancelar = useMutation({ mutationFn: (motivo: string) => api(`/vendas/${id}/cancelar`, { corpo: { motivo } }), onSuccess: atualizar });
   const devolver = useMutation({ mutationFn: () => api<any>(`/vendas/${id}/devolver`, { corpo: { destino, itens: Object.entries(dev).filter(([, q]) => q > 0).map(([produtoId, quantidade]) => ({ produtoId, quantidade })) } }), onSuccess: () => { setDev({}); atualizar(); } });
@@ -88,18 +92,42 @@ export function DetalheVenda() {
       />
       {devolver.isSuccess && <div className="aviso ok" style={{ marginBottom: 12 }}>Devolução registrada: {reais((devolver.data as any).valor)} {(devolver.data as any).destino === 'credito' ? 'em crédito para a cliente' : 'devolvidos em dinheiro'}.</div>}
       {(cancelar.error || devolver.error) && <div style={{ marginBottom: 12 }}><Erro erro={cancelar.error ?? devolver.error} /></div>}
-      <div className="grade" style={{ gridTemplateColumns: '1fr 340px', alignItems: 'start' }}>
-        <table className="tabela">
-          <thead><tr><th>Ref.</th><th>Descrição</th><th className="num">Qtd.</th><th className="num">Preço</th><th className="num">Desconto</th><th className="num">Total</th><th className="num">Devolvida</th>{ativa && <th className="num">Devolver</th>}</tr></thead>
-          <tbody>
+      <div className="pdv">
+        <div className="coluna">
+          {/* No celular: um cartão por peça. */}
+          <div className="cartao leitor-cartoes venda-itens">
             {v.itens.map((i: any) => (
-              <tr key={i.id}>
-                <td>{i.referencia}</td><td>{i.descricao}</td><td className="num">{i.quantidade}</td><td className="num">{reais(i.preco)}</td><td className="num">{i.desconto ? reais(i.desconto) : '—'}</td><td className="num">{reais(i.total)}</td><td className="num">{i.devolvida || '—'}</td>
-                {ativa && <td className="num"><input type="number" min={0} max={i.quantidade - i.devolvida} value={dev[i.produtoId] ?? 0} onChange={(e) => setDev({ ...dev, [i.produtoId]: Math.max(0, Math.min(i.quantidade - i.devolvida, Number(e.target.value) || 0)) })} disabled={i.quantidade === i.devolvida} /></td>}
-              </tr>
+              <div key={i.id} className="leitor-cartao">
+                <FotoPeca src={i.foto} alt={i.descricao} tamanho={52} />
+                <div className="leitor-info">
+                  <b>{i.descricao}</b>
+                  <span className="muted">Ref. {i.referencia || '—'} · {i.codigoBarras}</span>
+                  <span>{i.quantidade} × {reais(i.preco)}{i.desconto ? ` − ${reais(i.desconto)}` : ''}{i.devolvida ? <span className="muted"> · {i.devolvida} devolvida(s)</span> : null}</span>
+                </div>
+                <div className="leitor-acoes">
+                  <b>{reais(i.total)}</b>
+                  {ativa && devolvendo && i.quantidade > i.devolvida && (
+                    <label className="muted" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>Devolver
+                      <input type="number" min={0} max={i.quantidade - i.devolvida} value={dev[i.produtoId] ?? 0} onChange={(e) => setDev({ ...dev, [i.produtoId]: Math.max(0, Math.min(i.quantidade - i.devolvida, Number(e.target.value) || 0)) })} style={{ width: 54, fontSize: 16 }} />
+                    </label>
+                  )}
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+          <table className="tabela leitor-tabela">
+            <thead><tr><th></th><th>Ref.</th><th>Descrição</th><th className="num">Qtd.</th><th className="num">Preço</th><th className="num">Desconto</th><th className="num">Total</th><th className="num">Devolvida</th>{ativa && devolvendo && <th className="num">Devolver</th>}</tr></thead>
+            <tbody>
+              {v.itens.map((i: any) => (
+                <tr key={i.id}>
+                  <td><FotoPeca src={i.foto} alt={i.descricao} /></td>
+                  <td>{i.referencia}<div className="muted" style={{ fontSize: 12 }}>{i.codigoBarras}</div></td><td>{i.descricao}</td><td className="num">{i.quantidade}</td><td className="num">{reais(i.preco)}</td><td className="num">{i.desconto ? reais(i.desconto) : '—'}</td><td className="num">{reais(i.total)}</td><td className="num">{i.devolvida || '—'}</td>
+                  {ativa && devolvendo && <td className="num"><input type="number" min={0} max={i.quantidade - i.devolvida} value={dev[i.produtoId] ?? 0} onChange={(e) => setDev({ ...dev, [i.produtoId]: Math.max(0, Math.min(i.quantidade - i.devolvida, Number(e.target.value) || 0)) })} disabled={i.quantidade === i.devolvida} /></td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <div className="coluna">
           <div className="cartao">
             <div className="resumo-linha"><span>Subtotal</span><span>{reais(v.subtotal)}</span></div>
@@ -110,6 +138,8 @@ export function DetalheVenda() {
             {v.pagamentos.map((p: any) => <div key={p.id} className="resumo-linha"><span className="muted">{nomeForma(p.forma)}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}{p.maquininha ? ` · ${p.maquininha}` : ''}</span><span>{reais(p.valor)}</span></div>)}
             {v.troco > 0 && <div className="resumo-linha"><span className="muted">Troco</span><span>{reais(v.troco)}</span></div>}
           </div>
+          {ativa && <EnviarParaCliente vendaId={id!} />}
+          {ativa && !devolvendo && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && v.itens.some((i: any) => i.quantidade > i.devolvida) && <button className="botao claro" onClick={() => setDevolvendo(true)}>Devolver ou trocar peças</button>}
           {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && Object.values(dev).some((x) => x > 0) && (
             <div className="cartao coluna">
               <h3>Devolução ou troca</h3>
@@ -121,5 +151,45 @@ export function DetalheVenda() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Manda para a cliente, por WhatsApp e/ou e-mail, o resumo da compra e o link da nota fiscal (quando já emitida). */
+function EnviarParaCliente({ vendaId }: { vendaId: string }) {
+  const previa = useQuery({ queryKey: ['venda-envio', vendaId], queryFn: () => api<{ texto: string; email: string | null; telefone: string | null; temNota: boolean }>(`/vendas/${vendaId}/envio`) });
+  const [tel, setTel] = useState<string | null>(null);
+  const [mail, setMail] = useState<string | null>(null);
+  const [ver, setVer] = useState(false);
+  const enviar = useMutation({ mutationFn: (c: { telefone?: string; email?: string }) => api<{ email?: string; whatsapp?: string }>(`/vendas/${vendaId}/enviar`, { corpo: c }) });
+  const p = previa.data;
+  const telefone = tel ?? p?.telefone ?? '';
+  const email = mail ?? p?.email ?? '';
+  return (
+    <div className="cartao coluna">
+      <h3 style={{ margin: 0 }}>Enviar para a cliente</h3>
+      <p className="muted" style={{ margin: 0 }}>Vai o resumo da compra{p?.temNota ? ' e o link da nota fiscal' : '. Emita a nota antes, se quiser mandar o link dela junto'}.</p>
+      {previa.error && <Erro erro={previa.error} />}
+      <Campo rotulo="WhatsApp">
+        <div className="flex" style={{ gap: 8 }}>
+          <input inputMode="tel" placeholder="(27) 99999-9999" value={telefone} onChange={(e) => setTel(e.target.value)} style={{ flex: 1, minWidth: 0, fontSize: 16 }} />
+          <button className="botao" disabled={!telefone.trim() || enviar.isPending} onClick={() => enviar.mutate({ telefone })}>Enviar</button>
+        </div>
+      </Campo>
+      <Campo rotulo="E-mail">
+        <div className="flex" style={{ gap: 8 }}>
+          <input type="email" inputMode="email" placeholder="cliente@email.com" value={email} onChange={(e) => setMail(e.target.value)} style={{ flex: 1, minWidth: 0, fontSize: 16 }} />
+          <button className="botao claro" disabled={!email.trim() || enviar.isPending} onClick={() => enviar.mutate({ email })}>Enviar</button>
+        </div>
+      </Campo>
+      {enviar.error && <Erro erro={enviar.error} />}
+      {enviar.data && (
+        <div className={`aviso ${Object.values(enviar.data).every((x) => x === 'enviado') ? 'ok' : 'alerta'}`}>
+          {enviar.data.whatsapp && <div>WhatsApp: {enviar.data.whatsapp}</div>}
+          {enviar.data.email && <div>E-mail: {enviar.data.email}</div>}
+        </div>
+      )}
+      {p && <button className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => setVer(!ver)}>{ver ? 'Esconder a mensagem' : 'Ver a mensagem'}</button>}
+      {ver && p && <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, background: 'var(--creme-2)', padding: 10, borderRadius: 8, margin: 0 }}>{p.texto}</pre>}
+    </div>
   );
 }

@@ -505,6 +505,13 @@
       "when": 1796512986929,
       "tag": "0071_venda_acrescimo",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796589913684,
+      "tag": "0072_usuario_locais_venda",
+      "breakpoints": true
     }
   ]
 }

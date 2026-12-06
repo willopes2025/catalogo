@@ -15,6 +15,9 @@ export function Usuarios() {
   const grupos = useQuery({ queryKey: ['grupos'], queryFn: () => api<any[]>('/grupos') });
   const [novo, setNovo] = useState({ nome: '', email: '', grupoId: '' });
   const [senha, setSenha] = useState<{ email: string; senha: string } | null>(null);
+  const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
+  const [locaisDe, setLocaisDe] = useState<{ id: string; sel: string[] } | null>(null);
+  const nomeLocal = (id: string) => locais.data?.find((l) => l.id === id)?.nome ?? '?';
   const criar = useMutation({
     mutationFn: () => api<any>('/usuarios', { corpo: novo }),
     onSuccess: (u) => { setSenha({ email: u.email, senha: u.senhaProvisoria }); setNovo({ nome: '', email: '', grupoId: '' }); qc.invalidateQueries({ queryKey: ['usuarios'] }); qc.invalidateQueries({ queryKey: ['grupos'] }); },
@@ -32,7 +35,7 @@ export function Usuarios() {
       )}
       {(criar.error || editar.error || nova.error) && <Erro erro={criar.error ?? editar.error ?? nova.error} />}
       <table className="tabela">
-        <thead><tr><th>Nome</th><th>E-mail</th><th>Grupo</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead>
+        <thead><tr><th>Nome</th><th>E-mail</th><th>Grupo</th><th title="Locais de onde a pessoa pode vender e ver o estoque na venda">Vende em</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead>
         <tbody>
           {q.data!.map((u) => (
             <tr key={u.id}>
@@ -55,6 +58,25 @@ export function Usuarios() {
                 <select value={u.grupoId} disabled={!pode('configuracoes', 'editar')} onChange={(e) => editar.mutate({ id: u.id, corpo: { grupoId: e.target.value } })}>
                   {grupos.data?.map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}
                 </select>
+              </td>
+              <td style={{ maxWidth: 260 }}>
+                {locaisDe && locaisDe.id === u.id ? (
+                  <div className="coluna" style={{ gap: 4 }}>
+                    {locais.data?.map((l) => (
+                      <label key={l.id} className="check"><input type="checkbox" checked={(locaisDe?.sel ?? []).includes(l.id)} onChange={(e) => setLocaisDe({ id: u.id, sel: e.target.checked ? [...(locaisDe?.sel ?? []), l.id] : (locaisDe?.sel ?? []).filter((x) => x !== l.id) })} /> {l.nome}</label>
+                    ))}
+                    <span className="muted" style={{ fontSize: 12 }}>Nenhum marcado = vende em todos.</span>
+                    <div className="flex" style={{ gap: 6 }}>
+                      <button className="botao pequeno" disabled={editar.isPending} onClick={() => editar.mutate({ id: u.id, corpo: { locaisVenda: (locaisDe?.sel ?? []) } }, { onSuccess: () => setLocaisDe(null) })}>Salvar</button>
+                      <button className="botao claro pequeno" onClick={() => setLocaisDe(null)}>Cancelar</button>
+                    </div>
+                  </div>
+                ) : (
+                  <span>
+                    {u.locaisVenda?.length ? u.locaisVenda.map(nomeLocal).join(', ') : <span className="muted">Todos</span>}
+                    {pode('configuracoes', 'editar') && <> <button className="link" onClick={() => setLocaisDe({ id: u.id, sel: u.locaisVenda ?? [] })}>✎ alterar</button></>}
+                  </span>
+                )}
               </td>
               <td>{dataHora(u.ultimoAcesso)}</td>
               <td>{u.ativo ? <span className="etiqueta ok">Ativo</span> : <span className="etiqueta neutra">Inativo</span>}</td>

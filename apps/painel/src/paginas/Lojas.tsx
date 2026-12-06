@@ -12,7 +12,7 @@ const CHAVE_LOCAL = 'aritana.pdv.local';
 /** Lojas e eventos: caixa do dia e frente de caixa. */
 export function Lojas() {
   const qc = useQueryClient();
-  const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
+  const locais = useQuery({ queryKey: ['locais', 'venda'], queryFn: () => api<any[]>('/vendas/locais') });
   const pontos = (locais.data ?? []).filter((l) => l.tipo === 'loja' || l.tipo === 'evento');
   const [localId, setLocalId] = useState(() => { try { return localStorage.getItem(CHAVE_LOCAL) ?? ''; } catch { return ''; } });
   useEffect(() => { if ((!localId || (pontos.length && !pontos.some((p) => p.id === localId))) && pontos.length) setLocalId((pontos.find((p) => p.tipo === 'loja') ?? pontos[0]).id); }, [pontos, localId]);
@@ -50,7 +50,7 @@ export function Lojas() {
                   <span className="flex">
                     <BotaoNfce vendaId={ultima.id} />
                     <a className="botao claro pequeno" href={`/imprimir/venda/${ultima.id}`} target="_blank" rel="noreferrer">Recibo</a>
-                    <Link className="botao claro pequeno" to={`/vendas/${ultima.id}`}>Detalhes</Link>
+                    <Link className="botao claro pequeno" to={`/vendas/${ultima.id}`}>Detalhes e enviar à cliente</Link>
                   </span>
                 </div>
               )}

@@ -100,6 +100,8 @@ export const usuarios = pgTable('usuarios', {
   /** Vendedora de loja: comissão própria (pontos-base) e meta mensal em centavos. */
   comissaoPb: integer('comissao_pb'),
   metaMensal: integer('meta_mensal'),
+  /** Locais onde a pessoa vende (loja, evento, depósito). Vazio = todos. */
+  locaisVenda: jsonb('locais_venda').$type<string[]>().notNull().default([]),
   criadoEm: criadoEm(),
 });
 

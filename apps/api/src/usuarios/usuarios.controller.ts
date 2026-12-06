@@ -21,6 +21,8 @@ const usuarioSchema = z.object({
   email: z.string().trim().toLowerCase().email('E-mail inválido'),
   grupoId: z.string().uuid('Escolha o grupo'),
   ativo: z.boolean().default(true),
+  /** Locais onde vende; vazio = todos. */
+  locaisVenda: z.array(z.string().uuid()).max(50).optional(),
 });
 
 /** Ninguém coloca alguém (nem a si mesmo) num grupo com mais acesso do que o próprio. */
@@ -45,7 +47,7 @@ export class UsuariosController {
   @Permissao('configuracoes', 'ver')
   listar() {
     return this.db
-      .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email, grupoId: usuarios.grupoId, grupo: grupos.nome, ativo: usuarios.ativo, ultimoAcesso: usuarios.ultimoAcesso })
+      .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email, grupoId: usuarios.grupoId, grupo: grupos.nome, ativo: usuarios.ativo, ultimoAcesso: usuarios.ultimoAcesso, locaisVenda: usuarios.locaisVenda })
       .from(usuarios)
       .innerJoin(grupos, eq(grupos.id, usuarios.grupoId))
       .orderBy(asc(usuarios.nome));

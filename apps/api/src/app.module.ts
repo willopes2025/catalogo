@@ -36,6 +36,7 @@ import { PixController } from './financeiro/pix.controller';
 import { ConsultoraService } from './portal/consultora.service';
 import { ConsultoraAdminController, PortalConsultoraController } from './portal/consultora.controller';
 import { AvisarMaletaService } from './maletas/avisar-maleta.service';
+import { EnviarVendaService } from './vendas/enviar-venda.service';
 import { ComprovanteService } from './financeiro/comprovante.service';
 import { BoletoPrebaixaService } from './maletas/boleto-prebaixa.service';
 import { WebhooksController } from './integracoes/webhooks.controller';
@@ -229,6 +230,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     PixRecebidosService,
     ConsultoraService,
     AvisarMaletaService,
+    EnviarVendaService,
     ComprovanteService,
     BoletoPrebaixaService,
     FiscalService,

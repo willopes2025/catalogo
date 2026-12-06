@@ -1,0 +1,1 @@
+ALTER TABLE "usuarios" ADD COLUMN "locais_venda" jsonb DEFAULT '[]'::jsonb NOT NULL;

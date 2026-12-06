@@ -508,6 +508,30 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   assert.equal(desc.status, 403);
   assert.match(desc.dados.mensagem, /limite/);
   token = salvo;
+  // Vendedora presa a um local (ex.: loja de Guarapari): só ele aparece na venda e só nele ela vende.
+  const comoLoja = async () => { token = (await ok('POST', '/auth/login', { email: 'loja.teste@aritana.local', senha: 'SenhaDaLoja20260' })).token; };
+  await ok('PATCH', `/usuarios/${u.id}`, { locaisVenda: [ctx.loja.id] });
+  assert.deepEqual((await ok('GET', '/usuarios')).find((x) => x.id === u.id).locaisVenda, [ctx.loja.id]);
+  await comoLoja();
+  assert.deepEqual((await ok('GET', '/vendas/locais')).map((l) => l.id), [ctx.loja.id]);
+  token = salvo;
+  const outro = (await ok('GET', '/estoque/locais')).find((l) => l.id !== ctx.loja.id);
+  await ok('PATCH', `/usuarios/${u.id}`, { locaisVenda: [outro.id] });
+  await comoLoja();
+  const fora = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }] });
+  assert.equal(fora.status, 403);
+  assert.match(fora.dados.mensagem, /não vende neste local/);
+  assert.equal((await chamar('POST', '/caixas/abrir', { localId: ctx.loja.id })).status, 403);
+  token = salvo;
+  await ok('PATCH', `/usuarios/${u.id}`, { locaisVenda: [] });
+  // Enviar para a cliente: resumo da compra (e o link da nota, se houver) por WhatsApp/e-mail.
+  const vv = (await ok('GET', '/vendas?aba=concluidas')).itens[0];
+  const prev = await ok('GET', `/vendas/${vv.id}/envio`);
+  assert.match(prev.texto, new RegExp(`Compra nº ${vv.numero}`));
+  assert.match(prev.texto, /Total: /);
+  assert.equal((await chamar('POST', `/vendas/${vv.id}/enviar`, {})).status, 400, 'sem destino');
+  const env = await ok('POST', `/vendas/${vv.id}/enviar`, { telefone: '27999887766' });
+  assert.ok(env.whatsapp, 'responde como foi o WhatsApp');
 });
 
 test('histórico de movimentação do estoque: vendas, cancelamento e cadastro, com quem fez e quando', async () => {
