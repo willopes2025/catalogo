@@ -59,6 +59,53 @@ function Numeros() {
       {canais.error && <Erro erro={canais.error} />}
       {!canais.data?.length && !novo && <div className="cartao vazio">Nenhum número ligado. A Evolution API liga qualquer celular (da empresa ou de uma atendente) de dois jeitos: por QR code, no servidor do próprio sistema, ou com o token de uma instância que você já tem. O oficial serve para disparos em massa com templates aprovados pela Meta.</div>}
       {canais.data?.map((c) => (editando === c.id ? <FormCanal key={c.id} tipo={c.tipo} canal={c} fechar={() => setEditando(null)} /> : <CartaoCanal key={c.id} canal={c} destaque={recemCriado === c.id} editar={() => setEditando(c.id)} />))}
+      {admin && <NumerosAntigos ativos={canais.data ?? []} />}
+    </div>
+  );
+}
+
+interface Excluido { id: string; nome: string; numero: string | null; tipo: string; excluidoEm: string; conversas: number; mesmoNumeroDe: string | null }
+
+/**
+ * Números excluídos que ainda guardam conversas: cada um vira uma aba a mais no card do contato.
+ * Juntar passa as conversas para o número atual e apaga o antigo de vez.
+ */
+function NumerosAntigos({ ativos }: { ativos: Canal[] }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['crm', 'canais-excluidos'], queryFn: () => api<Excluido[]>('/crm/canais-excluidos') });
+  const [destino, setDestino] = useState<Record<string, string>>({});
+  const [feito, setFeito] = useState<string | null>(null);
+  const juntar = useMutation({
+    mutationFn: async (lista: { id: string; destinoId: string }[]) => {
+      let conversas = 0;
+      for (const x of lista) conversas += (await api<{ conversas: number }>(`/crm/canais/${x.id}/juntar`, { corpo: { destinoId: x.destinoId } })).conversas;
+      return { numeros: lista.length, conversas };
+    },
+    onSuccess: (r) => { setFeito(`${r.numeros} número(s) antigo(s) juntado(s): ${r.conversas} conversa(s) passaram para o número atual.`); setDestino({}); qc.invalidateQueries({ queryKey: ['crm'] }); },
+  });
+  const lista = (q.data ?? []).filter((e) => e.conversas > 0);
+  if (!lista.length && !feito) return null;
+  const escolhido = (e: Excluido) => destino[e.id] ?? e.mesmoNumeroDe ?? '';
+  const prontos = lista.filter((e) => escolhido(e)).map((e) => ({ id: e.id, destinoId: escolhido(e) }));
+  return (
+    <div className="cartao coluna" style={{ gap: 10, marginTop: 8 }}>
+      <h3 style={{ margin: 0 }}>Números antigos (excluídos) com conversas</h3>
+      <p className="muted" style={{ margin: 0 }}>Cada um aparece como uma aba a mais no card do contato. Escolha para qual número atual as conversas vão e clique em Juntar: as mensagens passam para lá e o número antigo some.</p>
+      {feito && <div className="aviso ok">{feito}</div>}
+      {juntar.error && <Erro erro={juntar.error} />}
+      {lista.map((e) => (
+        <div key={e.id} className="flex" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px solid var(--linha)', paddingTop: 8 }}>
+          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+            <b>{e.nome}</b> <span className="muted">{e.numero ? `· ${e.numero}` : '· número não registrado'} · {e.conversas} conversa(s)</span>
+          </div>
+          <select value={escolhido(e)} onChange={(ev) => setDestino({ ...destino, [e.id]: ev.target.value })} style={{ flex: '1 1 220px' }}>
+            <option value="">Juntar com…</option>
+            {ativos.map((a) => <option key={a.id} value={a.id}>{a.nome}{a.numero ? ` (${a.numero})` : ''}{a.id === e.mesmoNumeroDe ? ' · mesmo número' : ''}</option>)}
+          </select>
+          <button className="botao claro pequeno" disabled={!escolhido(e) || juntar.isPending} onClick={() => juntar.mutate([{ id: e.id, destinoId: escolhido(e) }])}>Juntar</button>
+        </div>
+      ))}
+      {prontos.length > 1 && <button className="botao" style={{ alignSelf: 'flex-start' }} disabled={juntar.isPending} onClick={() => juntar.mutate(prontos)}>{juntar.isPending ? 'Juntando…' : `Juntar os ${prontos.length} escolhidos`}</button>}
     </div>
   );
 }

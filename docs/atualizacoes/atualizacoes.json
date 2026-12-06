@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T18:10:00-03:00",
+  "atualizadoEm": "2026-12-06T18:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -21,6 +21,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Novo \"Enviar para a cliente\" na venda concluída: manda o resumo da compra por WhatsApp ou e-mail, com o link da nota fiscal (NFC-e/NF-e) quando ela já foi emitida. O número e o e-mail digitados ficam salvos no cadastro da cliente."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Fim das abas repetidas de números no card: em CRM › Configurar › Números de WhatsApp aparece \"Números antigos (excluídos) com conversas\". Escolha o número atual e clique em Juntar: as conversas antigas passam para ele e a aba extra some. Quando o número antigo tem o mesmo telefone do atual, o sistema junta sozinho."
         }
       ]
     },

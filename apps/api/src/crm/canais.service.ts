@@ -54,6 +54,7 @@ export class CanaisService implements OnModuleInit {
     if (process.env.WEBHOOKS_AO_INICIAR === '0') return;
     setTimeout(() => void this.reapontarTodos(), 20_000).unref();
     // Depois de reapontar: tira do servidor as sessões de números que já foram excluídos (duas sessões do mesmo celular se derrubam).
+    setTimeout(() => void this.juntarMesmoNumero().catch((e) => this.log.warn(`Juntar números: ${(e as Error).message}`)), 30_000).unref();
     setTimeout(() => void this.limparInstanciasOrfas().catch((e) => this.log.warn(`Limpeza de sessões antigas: ${(e as Error).message}`)), 45_000).unref();
   }
 
@@ -276,7 +277,11 @@ export class CanaisService implements OnModuleInit {
   async situacao(id: string) {
     const c = await this.obter(id);
     const s = await this.conexao(c).situacao();
-    if (s.numero && s.numero !== c.numero) await this.db.update(crmCanais).set({ numero: s.numero }).where(eq(crmCanais.id, id));
+    if (s.numero && s.numero !== c.numero) {
+      await this.db.update(crmCanais).set({ numero: s.numero }).where(eq(crmCanais.id, id));
+      // Número conhecido agora: se um cadastro antigo (excluído) era do mesmo celular, junta as conversas dele aqui.
+      await this.juntarMesmoNumero().catch((e) => this.log.warn(`Juntar números: ${(e as Error).message}`));
+    }
     return s;
   }
 
@@ -302,6 +307,68 @@ export class CanaisService implements OnModuleInit {
     // Conversas que estavam na fila ou em atendimento por este número são encerradas.
     await this.db.execute(sql`update crm_conversas set status = 'resolvida' where canal_id = ${id} and status <> 'resolvida'`);
     return { ok: true, apagado: false, conversas: uso.conversas };
+  }
+
+  /** Números excluídos que ainda têm conversas no histórico (cada um vira uma aba a mais no card). */
+  async excluidosComHistorico() {
+    const r = await this.db.execute<{ id: string; nome: string; numero: string | null; tipo: string; excluido_em: string; conversas: number }>(sql`
+      select c.id, c.nome, c.numero, c.tipo, c.excluido_em, (select count(*)::int from crm_conversas v where v.canal_id = c.id) as conversas
+      from crm_canais c where c.excluido_em is not null order by c.excluido_em desc`);
+    const ativos = await this.db.select({ id: crmCanais.id, numero: crmCanais.numero }).from(crmCanais).where(isNull(crmCanais.excluidoEm));
+    return r.rows.map((c) => ({ id: c.id, nome: c.nome, numero: c.numero, tipo: c.tipo, excluidoEm: c.excluido_em, conversas: c.conversas, mesmoNumeroDe: (c.numero && ativos.find((a) => a.numero === c.numero)?.id) || null }));
+  }
+
+  /**
+   * Junta um número excluído a um número ativo: as conversas (e mensagens, disparos, tarefas) do antigo passam para o atual.
+   * Quando o contato já tem conversa nos dois, as mensagens vão para a conversa do atual e a do antigo some.
+   * No fim o número antigo é apagado de vez, e o card deixa de mostrar uma aba para ele.
+   */
+  async juntar(antigoId: string, destinoId: string) {
+    if (antigoId === destinoId) throw new BadRequestException('Escolha outro número.');
+    const antigo = await this.obter(antigoId);
+    const destino = await this.obter(destinoId);
+    if (!antigo.excluidoEm) throw new BadRequestException('Só dá para juntar um número que já foi excluído.');
+    if (destino.excluidoEm) throw new BadRequestException('O número de destino foi excluído.');
+    return this.db.transaction(async (tx) => {
+      const convs = await tx.execute<{ id: string; contato_id: string; destino: string | null }>(sql`
+        select v.id, v.contato_id, (select d.id from crm_conversas d where d.contato_id = v.contato_id and d.canal_id = ${destinoId}) as destino
+        from crm_conversas v where v.canal_id = ${antigoId}`);
+      let mensagens = 0;
+      for (const v of convs.rows) {
+        if (!v.destino) {
+          await tx.execute(sql`update crm_conversas set canal_id = ${destinoId} where id = ${v.id}`);
+          continue;
+        }
+        const m = await tx.execute(sql`update crm_mensagens set conversa_id = ${v.destino} where conversa_id = ${v.id}`);
+        mensagens += m.rowCount ?? 0;
+        await tx.execute(sql`update cobranca_comprovantes set conversa_id = ${v.destino} where conversa_id = ${v.id}`);
+        await tx.execute(sql`update ia_licoes set conversa_id = ${v.destino} where conversa_id = ${v.id}`);
+        // A conversa que fica guarda a última mensagem mais recente das duas.
+        await tx.execute(sql`
+          update crm_conversas d set
+            ultima_mensagem = case when coalesce(a.ultima_mensagem_em, 'epoch') > coalesce(d.ultima_mensagem_em, 'epoch') then a.ultima_mensagem else d.ultima_mensagem end,
+            ultima_mensagem_em = greatest(d.ultima_mensagem_em, a.ultima_mensagem_em),
+            ultima_entrada_em = greatest(d.ultima_entrada_em, a.ultima_entrada_em),
+            nao_lidas = d.nao_lidas + a.nao_lidas
+          from crm_conversas a where a.id = ${v.id} and d.id = ${v.destino}`);
+        await tx.execute(sql`delete from crm_conversas where id = ${v.id}`);
+      }
+      for (const t of ['crm_disparos', 'crm_tarefas', 'crm_distribuicoes', 'envio_lotes', 'crm_importacoes']) await tx.execute(sql`update ${sql.raw(t)} set canal_id = ${destinoId} where canal_id = ${antigoId}`);
+      await tx.execute(sql`delete from crm_canais where id = ${antigoId}`);
+      return { conversas: convs.rows.length, juntadas: convs.rows.filter((v) => v.destino).length, mensagens };
+    });
+  }
+
+  /** Junta sozinho os números excluídos que têm o mesmo telefone de um número ativo (reconectou ou recriou o mesmo celular). */
+  async juntarMesmoNumero() {
+    const feitos: { de: string; para: string }[] = [];
+    for (const e of await this.excluidosComHistorico()) {
+      if (!e.mesmoNumeroDe) continue;
+      await this.juntar(e.id, e.mesmoNumeroDe);
+      feitos.push({ de: e.id, para: e.mesmoNumeroDe });
+    }
+    if (feitos.length) this.log.log(`${feitos.length} número(s) excluído(s) juntado(s) ao número atual com o mesmo telefone.`);
+    return feitos;
   }
 
   async desconectar(id: string) {

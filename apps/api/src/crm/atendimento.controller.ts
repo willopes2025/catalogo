@@ -1322,6 +1322,23 @@ export class AtendimentoController {
     return todos.filter((c) => meus.has(c.id)).map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo, numero: c.numero, ativo: c.ativo }));
   }
 
+  /** Números excluídos que ainda guardam conversas (viram abas a mais no card). */
+  @Get('crm/canais-excluidos')
+  @Permissao('configuracoes', 'editar')
+  canaisExcluidos() {
+    return this.canais.excluidosComHistorico();
+  }
+
+  /** Junta as conversas de um número excluído a um número ativo (some a aba duplicada no card). */
+  @Post('crm/canais/:id/juntar')
+  @Permissao('configuracoes', 'editar')
+  async juntarCanal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ destinoId: z.string().uuid('Escolha o número') }), body);
+    const r = await this.canais.juntar(id, d.destinoId);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'juntar', entidade: 'crm_canal', entidadeId: d.destinoId, dados: { de: id, ...r } });
+    return r;
+  }
+
   @Post('crm/canais')
   @Permissao('configuracoes', 'editar')
   async criarCanal(@Usuario() u: UsuarioLogado, @Body() body: unknown) {

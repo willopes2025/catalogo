@@ -2232,6 +2232,33 @@ test('conversas: filtros (etiqueta, período, responsável), ações em lote, ex
   await ok('DELETE', `/crm/canais/${c.id}`);
 });
 
+test('número excluído e reconectado: juntar as conversas antigas no número atual (sem abas repetidas no card)', async () => {
+  const novoCanal = async (nome) => {
+    const c = await ok('POST', '/crm/canais', { nome, tipo: 'evolution' });
+    await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(c.config.instancia)}`);
+    const hook = (await recebidos()).filter((r) => r.caminho === '/evo/instance/create').pop().corpo.webhook.url.replace('http://localhost:3100', '');
+    const chegar = (tel, id, texto) => fetch(API.replace(/\/api$/, '') + hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'messages.upsert', instance: c.config.instancia, data: { key: { remoteJid: `${tel}@s.whatsapp.net`, fromMe: false, id }, pushName: `Contato ${id}`, message: { conversation: texto }, messageTimestamp: Math.floor(Date.now() / 1000) } }) });
+    return { c, chegar };
+  };
+  const antigo = await novoCanal('Comercial velho');
+  await antigo.chegar('5527944451111', 'JN1', 'Mensagem no número antigo');
+  await antigo.chegar('5527944452222', 'JN2', 'Só no antigo');
+  await ok('DELETE', `/crm/canais/${antigo.c.id}`);
+  const atual = await novoCanal('Comercial novo');
+  await atual.chegar('5527944451111', 'JN3', 'Mensagem no número novo');
+  const exc = (await ok('GET', '/crm/canais-excluidos')).find((x) => x.id === antigo.c.id);
+  assert.equal(exc.conversas, 2);
+  assert.equal((await chamar('POST', `/crm/canais/${atual.c.id}/juntar`, { destinoId: antigo.c.id })).status, 400, 'só junta número excluído');
+  const r = await ok('POST', `/crm/canais/${antigo.c.id}/juntar`, { destinoId: atual.c.id });
+  assert.deepEqual([r.conversas, r.juntadas], [2, 1]);
+  assert.ok(!(await ok('GET', '/crm/canais-excluidos')).some((x) => x.id === antigo.c.id), 'o antigo some');
+  const convs = await ok('GET', `/crm/conversas?canalId=${atual.c.id}&aba=todas`);
+  const x = convs.find((v) => v.telefone === '5527944451111');
+  assert.deepEqual((await ok('GET', `/crm/conversas/${x.id}/mensagens`)).mensagens.map((m) => m.texto).sort(), ['Mensagem no número antigo', 'Mensagem no número novo']);
+  assert.ok(convs.some((v) => v.telefone === '5527944452222'), 'a conversa que só existia no antigo veio junto');
+  await ok('DELETE', `/crm/canais/${atual.c.id}`);
+});
+
 test('agente de IA no WhatsApp: atende a fila, passa para a equipe, sai quando alguém assume, e sugere resposta', async () => {
   const c = await ok('POST', '/crm/canais', { nome: 'Com IA', tipo: 'evolution' });
   const c2 = await ok('POST', '/crm/canais', { nome: 'Sem IA', tipo: 'evolution' });
