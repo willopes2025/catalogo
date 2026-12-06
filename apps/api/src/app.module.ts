@@ -74,6 +74,7 @@ import { AvisosService } from './avisos/avisos.service';
 import { AuditoriaController } from './auditoria/auditoria.controller';
 import { SegredosService } from './segredos/segredos.service';
 import { ImplantacaoController } from './implantacao/implantacao.controller';
+import { HubImplantacaoController } from './implantacao/hub.controller';
 import { PortalController } from './portal/portal.controller';
 import { CrmController } from './crm/crm.controller';
 import { PontosController } from './pontos/pontos.controller';
@@ -170,6 +171,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     AvisosController,
     AuditoriaController,
     ImplantacaoController,
+    HubImplantacaoController,
     PortalController,
     CrmController,
     PontosController,
@@ -187,6 +189,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     LojaPublicaController,
   ],
   providers: [
+    ImplantacaoController,
     SegredosService,
     JueriService,
     CrmService,
