@@ -105,5 +105,4 @@ volumes:
 
 networks:
   interna:
-    logging: *log
     name: aritana_interna
