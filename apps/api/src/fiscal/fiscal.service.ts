@@ -28,6 +28,8 @@ const FORMA_SEFAZ: Record<string, string> = { dinheiro: '01', credito: '03', deb
 
 type ItemNota = { codigo: string; descricao: string; ncm: string | null; quantidade: number; valorUnitario: number; desconto?: number };
 
+export interface DestinatarioNota { nome: string; documento: string; inscricaoEstadual?: string | null; email?: string | null; cep: string; logradouro: string; numero?: string | null; complemento?: string | null; bairro: string; cidade: string; uf: string }
+
 @Injectable()
 export class FiscalService {
   private readonly log = new Logger('Fiscal');
@@ -190,9 +192,45 @@ export class FiscalService {
     return { itens, formas: pags.map((p) => ({ forma_pagamento: FORMA_SEFAZ[p.forma] ?? '99', valor_pagamento: (p.valor / 100).toFixed(2) })) };
   }
 
+  /** Uma venda tem uma nota só: NFC-e OU NF-e. Para trocar, cancele a que já saiu. */
+  private async exigirVendaSemNota(vendaId: string) {
+    const [n] = await this.db
+      .select({ modelo: notasFiscais.modelo, numero: notasFiscais.numero, status: notasFiscais.status })
+      .from(notasFiscais)
+      .where(and(eq(notasFiscais.origemTipo, 'venda'), eq(notasFiscais.origemId, vendaId), inArray(notasFiscais.status, ['pendente', 'processando', 'autorizada'])));
+    if (n) throw new BadRequestException(`Esta venda já tem ${n.modelo === 'nfe' ? 'NF-e' : 'NFC-e'}${n.numero ? ` nº ${n.numero}` : ''} (${n.status === 'autorizada' ? 'autorizada' : 'em processamento'}). Para emitir outra, cancele essa primeiro.`);
+  }
+
+  /** Dados de quem recebe a NF-e da venda (para o formulário já vir preenchido). */
+  async destinatarioDaVenda(vendaId: string) {
+    const [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
+    if (!v) throw new NotFoundException('Venda não encontrada.');
+    if (!v.clienteId) return null;
+    const [p] = await this.db.select().from(pessoas).where(eq(pessoas.id, v.clienteId));
+    return p ? { id: p.id, nome: p.nome, tipoDocumento: p.tipoDocumento, documento: p.documento, inscricaoEstadual: p.inscricaoEstadual, email: p.email, cep: p.cep, logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro: p.bairro, cidade: p.cidade, uf: p.uf } : null;
+  }
+
+  /**
+   * Grava quem recebe a NF-e: atualiza o cadastro ligado à venda ou, se a venda está sem cliente,
+   * acha a pessoa pelo CPF/CNPJ (ou cadastra uma cliente nova) e liga à venda.
+   */
+  private async gravarDestinatario(vendaId: string, d: DestinatarioNota) {
+    const [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
+    const doc = d.documento.replace(/\D/g, '');
+    const dados = { nome: d.nome, tipoDocumento: doc.length === 14 ? 'cnpj' : 'cpf', documento: doc, inscricaoEstadual: d.inscricaoEstadual || null, email: d.email || null, cep: d.cep.replace(/\D/g, ''), logradouro: d.logradouro, numero: d.numero || 'S/N', complemento: d.complemento || null, bairro: d.bairro, cidade: d.cidade, uf: d.uf.toUpperCase() };
+    let pessoaId = v.clienteId;
+    if (!pessoaId) {
+      const [ja] = await this.db.select({ id: pessoas.id }).from(pessoas).where(and(eq(pessoas.documento, doc), inArray(pessoas.tipo, ['cliente', 'representante']))).limit(1);
+      pessoaId = ja?.id ?? (await this.db.insert(pessoas).values({ tipo: 'cliente', status: 'ativo', ...dados }).returning({ id: pessoas.id }))[0].id;
+      await this.db.update(vendas).set({ clienteId: pessoaId }).where(eq(vendas.id, vendaId));
+    }
+    await this.db.update(pessoas).set(dados).where(eq(pessoas.id, pessoaId));
+  }
+
   async emitirNfce(vendaId: string, usuarioId: string | null) {
     const [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
     if (!v || v.status !== 'concluida') throw new NotFoundException('Venda não encontrada.');
+    await this.exigirVendaSemNota(vendaId);
     // NFC-e é só para consumidor final: venda para revendedora sai em NF-e.
     if (v.tipo === 'revenda') throw new BadRequestException('Venda para revenda sai em NF-e (a NFC-e é só para consumidor final). Use "Emitir NF-e".');
     const emp = await this.empresa(v.empresaId);
@@ -220,9 +258,14 @@ export class FiscalService {
    * NF-e de uma venda: para revendedora (operação "venda para revenda", não é consumidor final) ou para cliente que
    * pede nota com CPF/CNPJ e endereço (consumidor final; empresa com IE não é consumidor final).
    */
-  async emitirNfeVenda(vendaId: string, usuarioId: string | null) {
-    const [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
+  async emitirNfeVenda(vendaId: string, usuarioId: string | null, destinatario?: DestinatarioNota) {
+    let [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
     if (!v || v.status !== 'concluida') throw new NotFoundException('Venda não encontrada.');
+    await this.exigirVendaSemNota(vendaId);
+    if (destinatario) {
+      await this.gravarDestinatario(vendaId, destinatario);
+      [v] = await this.db.select().from(vendas).where(eq(vendas.id, vendaId));
+    }
     if (!v.clienteId) throw new BadRequestException('Para a NF-e, ligue a venda a um cadastro (cliente ou revendedora) com CPF/CNPJ e endereço.');
     const [p] = await this.db.select().from(pessoas).where(eq(pessoas.id, v.clienteId));
     const revenda = v.tipo === 'revenda' || p?.tipo === 'representante';

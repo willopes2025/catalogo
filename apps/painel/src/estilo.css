@@ -271,3 +271,9 @@ input.invalido { border-color: var(--erro); }
   .pdv-finalizar { position: sticky; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 6px 18px rgba(74, 51, 36, 0.28); }
   .pdv input, .pdv select { font-size: 16px; }
 }
+
+/* Janela por cima da tela (usada também fora do CRM/financeiro) */
+.modal-fundo { position: fixed; inset: 0; background: rgba(43, 35, 29, 0.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; overflow-y: auto; }
+.modal { width: 100%; }
+.nota-venda { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nota-venda .link-secundario { background: none; border: 0; padding: 4px 2px; color: var(--marrom, #5c4a3d); text-decoration: underline; font: inherit; font-size: 13px; cursor: pointer; }

@@ -84,10 +84,38 @@ export class FiscalController {
     return this.svc.emitirNfce(id, u.id);
   }
 
+  @Get('nfe/venda/:id/destinatario')
+  @Permissao('fiscal', 'ver')
+  destinatario(@Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.destinatarioDaVenda(id);
+  }
+
+  /** NF-e da venda. Com `destinatario`, grava antes CPF/CNPJ e endereço de quem recebe (venda sem cliente ou cadastro incompleto). */
   @Post('nfe/venda/:id')
   @Permissao('fiscal', 'criar')
-  nfeVenda(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
-    return this.svc.emitirNfeVenda(id, u.id);
+  nfeVenda(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const t = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max);
+    const d = validar(
+      z.object({
+        destinatario: z
+          .object({
+            nome: t(2, 120, 'Informe o nome ou a razão social'),
+            documento: z.string().transform((v) => v.replace(/\D/g, '')).refine((v) => v.length === 11 || v.length === 14, 'CPF (11 números) ou CNPJ (14)'),
+            inscricaoEstadual: z.string().trim().max(20).nullable().optional(),
+            email: z.string().trim().email('E-mail inválido').nullable().optional().or(z.literal('')),
+            cep: z.string().transform((v) => v.replace(/\D/g, '')).refine((v) => v.length === 8, 'CEP com 8 números'),
+            logradouro: t(2, 120, 'Informe a rua'),
+            numero: z.string().trim().max(20).nullable().optional(),
+            complemento: z.string().trim().max(60).nullable().optional(),
+            bairro: t(2, 80, 'Informe o bairro'),
+            cidade: t(2, 80, 'Informe a cidade'),
+            uf: z.string().trim().length(2, 'UF com 2 letras'),
+          })
+          .optional(),
+      }),
+      body ?? {},
+    );
+    return this.svc.emitirNfeVenda(id, u.id, d.destinatario);
   }
 
   @Post('nfe/maleta/:id')

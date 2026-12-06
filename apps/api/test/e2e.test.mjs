@@ -559,6 +559,9 @@ test('NFC-e da venda sai autorizada pelo emissor', async () => {
   const somaPag = env.formas_pagamento.reduce((a, p) => a + Math.round(Number(p.valor_pagamento) * 100), 0);
   assert.equal(somaPag, ctx.venda1.total);
   assert.equal((await chamar('POST', `/fiscal/nfce/venda/${ctx.venda1.id}`)).status, 400, 'não emite nota duplicada');
+  const outra = await chamar('POST', `/fiscal/nfe/venda/${ctx.venda1.id}`);
+  assert.equal(outra.status, 400, 'com NFC-e emitida, não sai NF-e da mesma venda');
+  assert.match(outra.dados.mensagem, /já tem NFC-e/);
 });
 
 test('devolução vira crédito e o crédito paga outra venda', async () => {
@@ -5680,6 +5683,20 @@ test('nota fiscal: revenda não sai em NFC-e, NF-e exige cadastro na venda, pend
   }
   const revenda = lista.find((v) => v.tipo === 'revenda' && v.status === 'concluida');
   if (revenda) assert.equal((await chamar('POST', `/fiscal/nfce/venda/${revenda.id}`)).status, 400, 'revenda não sai em NFC-e');
+  // NF-e de venda sem cliente: o formulário manda CPF/CNPJ e endereço; vira cadastro ligado à venda.
+  const dep = (await ok('GET', '/estoque/locais')).find((l) => l.tipo === 'deposito');
+  const pr = (await ok('GET', '/produtos')).itens[0];
+  await ok('POST', '/estoque/entradas', { destinoId: dep.id, itens: [{ codigoBarras: pr.codigoBarras, quantidade: 1 }] });
+  const vn = await ok('POST', '/vendas', { localId: dep.id, tipo: 'avulsa', itens: [{ codigoBarras: pr.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: pr.preco }] });
+  assert.ok(!(await ok('GET', `/fiscal/nfe/venda/${vn.id}/destinatario`))?.nome, 'venda sem cliente: formulário em branco');
+  const incompleto = await chamar('POST', `/fiscal/nfe/venda/${vn.id}`, { destinatario: { nome: 'Empresa Teste', documento: '123', cep: '1', logradouro: '', bairro: '', cidade: '', uf: 'E' } });
+  assert.equal(incompleto.status, 400, 'formulário incompleto não vai para a SEFAZ');
+  const dest = { nome: 'Boutique Teste Ltda', documento: '11.444.777/0001-61', inscricaoEstadual: '', email: 'nota@boutique.test', cep: '29100-000', logradouro: 'Rua das Flores', numero: '10', bairro: 'Centro', cidade: 'Vila Velha', uf: 'es' };
+  const nf = await ok('POST', `/fiscal/nfe/venda/${vn.id}`, { destinatario: dest });
+  assert.ok(['autorizada', 'processando'].includes(nf.status), nf.mensagem);
+  const d2 = await ok('GET', `/fiscal/nfe/venda/${vn.id}/destinatario`);
+  assert.deepEqual([d2.nome, d2.documento, d2.tipoDocumento, d2.uf, d2.cidade], ['Boutique Teste Ltda', '11444777000161', 'cnpj', 'ES', 'Vila Velha']);
+  assert.equal((await chamar('POST', `/fiscal/nfce/venda/${vn.id}`)).status, 400, 'uma nota só por venda');
   const p = await ok('GET', '/fiscal/pendencias');
   assert.equal(typeof p.produtosSemNcm, 'number');
   assert.equal((await chamar('POST', '/fiscal/ncm-em-lote', { ncm: '123' })).status, 400);

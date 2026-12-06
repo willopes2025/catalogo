@@ -5,7 +5,7 @@ import { api, pode } from '../api';
 import { dataHora, documento, reais } from '../formato';
 import { Abas, Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { FORMAS, PontoDeVenda } from '../componentes/PontoDeVenda';
-import { BotaoNfce } from './Lojas';
+import { NotaDaVenda } from '../componentes/NotaDaVenda';
 import { FotoPeca } from '../componentes/Peca';
 import { PedidosLink } from './PedidosLink';
 import { usarVisao } from '../visao';
@@ -67,7 +67,6 @@ export function DetalheVenda() {
   const { id } = useParams();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['venda', id], queryFn: () => api<any>(`/vendas/${id}`) });
-  const notas = useQuery({ queryKey: ['notas-venda', id], queryFn: () => api<any[]>(`/fiscal/notas?origemId=${id}`), enabled: pode('fiscal', 'ver') });
   const [dev, setDev] = useState<Record<string, number>>({});
   const [destino, setDestino] = useState<'credito' | 'dinheiro'>('credito');
   const [devolvendo, setDevolvendo] = useState(false);
@@ -78,7 +77,6 @@ export function DetalheVenda() {
   if (q.error) return <Erro erro={q.error} />;
   const v = q.data;
   const ativa = v.status === 'concluida';
-  const nfce = notas.data?.find((n) => n.status === 'autorizada');
   return (
     <>
       <Topo
@@ -88,8 +86,6 @@ export function DetalheVenda() {
         acoes={<>
           <Link className="botao" to={v.tipo === 'balcao' ? '/lojas' : `/vendas/nova?tipo=${v.tipo}`}>+ Nova venda</Link>
           <a className="botao claro" href={`/imprimir/venda/${id}`} target="_blank" rel="noreferrer">Recibo</a>
-          {ativa && !nfce && <BotaoNfce vendaId={id!} revenda={v.tipo === 'revenda'} />}
-          {nfce && <a className="botao claro" href={nfce.urlDanfe} target="_blank" rel="noreferrer">Nota nº {nfce.numero}</a>}
         </>}
       />
       {devolver.isSuccess && <div className="aviso ok" style={{ marginBottom: 12 }}>Devolução registrada: {reais((devolver.data as any).valor)} {(devolver.data as any).destino === 'credito' ? 'em crédito para a cliente' : 'devolvidos em dinheiro'}.</div>}
@@ -131,6 +127,12 @@ export function DetalheVenda() {
           </table>
         </div>
         <div className="coluna">
+          {pode('fiscal', 'ver') && (
+            <div className="cartao coluna" style={{ gap: 8 }}>
+              <h3 style={{ margin: 0 }}>Nota fiscal</h3>
+              <NotaDaVenda vendaId={id!} revenda={v.tipo === 'revenda'} podeEmitir={ativa} />
+            </div>
+          )}
           <div className="cartao">
             <div className="resumo-linha"><span>Subtotal</span><span>{reais(v.subtotal)}</span></div>
             {v.desconto > 0 && <div className="resumo-linha"><span>Desconto</span><span className="menos">− {reais(v.desconto)}</span></div>}

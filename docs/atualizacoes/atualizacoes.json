@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T18:25:00-03:00",
+  "atualizadoEm": "2026-12-06T18:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -29,6 +29,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Botão \"+ Nova venda\" depois de finalizar (na venda concluída e na Frente de caixa), e atalho \"Frente de caixa (loja)\" na tela de Vendas. A Frente de caixa (abrir caixa com troco, sangria, reforço, caixa do dia e fechamento) também ficou em uma coluna no celular."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Nota fiscal da venda reorganizada: \"Emitir NFC-e\" é o botão principal; a NF-e fica como opção (\"Emitir NF-e (empresa ou outro estado)\") e abre um formulário de CPF/CNPJ e endereço (preenche pelo CNPJ e pelo CEP), que fica salvo no cadastro. Cada venda tem uma nota só: depois de emitida, aparecem \"Ver nota\" e \"Cancelar nota\", com o prazo da SEFAZ (NFC-e 30 minutos, NF-e 24 horas)."
         }
       ]
     },

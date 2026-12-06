@@ -5,6 +5,7 @@ import { api, pode } from '../api';
 import { centavosParaTexto, dataHora, paraCentavos, reais } from '../formato';
 import { Abas, Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
 import { FORMAS, PontoDeVenda } from '../componentes/PontoDeVenda';
+import { NotaDaVenda } from '../componentes/NotaDaVenda';
 
 const nomeForma = (f: string) => FORMAS.find((x) => x[0] === f)?.[1] ?? f;
 const CHAVE_LOCAL = 'aritana.pdv.local';
@@ -49,10 +50,10 @@ export function Lojas() {
                   <span>Venda nº <b>{ultima.numero}</b> registrada · {reais(ultima.total)}{ultima.troco ? <> · <b>troco {reais(ultima.troco)}</b></> : ''}<br /><span className="muted">A próxima venda já pode ser bipada abaixo.</span></span>
                   <span className="flex" style={{ flexWrap: 'wrap' }}>
                     <button className="botao pequeno" onClick={() => setUltima(null)}>+ Nova venda</button>
-                    <BotaoNfce vendaId={ultima.id} />
                     <a className="botao claro pequeno" href={`/imprimir/venda/${ultima.id}`} target="_blank" rel="noreferrer">Recibo</a>
                     <Link className="botao claro pequeno" to={`/vendas/${ultima.id}`}>Detalhes e enviar à cliente</Link>
                   </span>
+                  <div style={{ flexBasis: '100%', marginTop: 8 }}><NotaDaVenda vendaId={ultima.id} /></div>
                 </div>
               )}
               {pode('lojas', 'criar') ? <PontoDeVenda localId={localId} tipo="balcao" aoConcluir={(v) => { setUltima(v); qc.invalidateQueries({ queryKey: ['caixa-atual', localId] }); }} /> : <div className="aviso alerta">Sem permissão para vender.</div>}
@@ -143,18 +144,7 @@ function HistoricoCaixas({ localId }: { localId: string }) {
   );
 }
 
-/** NFC-e (consumidor final) ou NF-e (revendedora, ou cliente que pede nota com CPF/CNPJ e endereço). */
+/** Nota fiscal da venda (NFC-e em destaque, NF-e como opção, e só uma nota por venda). */
 export function BotaoNfce({ vendaId, revenda = false }: { vendaId: string; revenda?: boolean }) {
-  const [r, setR] = useState<any>(null);
-  const emitir = useMutation({ mutationFn: (modelo: 'nfce' | 'nfe') => api<any>(`/fiscal/${modelo}/venda/${vendaId}`, { corpo: {} }), onSuccess: setR });
-  if (!pode('fiscal', 'criar')) return null;
-  if (r?.status === 'autorizada') return <a className="botao pequeno" href={r.urlDanfe} target="_blank" rel="noreferrer">{r.modelo === 'nfe' ? 'NF-e' : 'Cupom fiscal'} nº {r.numero}</a>;
-  if (r?.status === 'processando') return <span className="muted">NF-e enviada: a Sefaz está processando (veja em Fiscal).</span>;
-  return (
-    <>
-      {!revenda && <button className="botao claro pequeno" onClick={() => emitir.mutate('nfce')} disabled={emitir.isPending}>{emitir.isPending ? 'Emitindo…' : 'Emitir NFC-e'}</button>}
-      <button className="botao claro pequeno" title={revenda ? 'Venda para revendedora sai em NF-e' : 'Para cliente que pede nota com CPF/CNPJ e endereço'} onClick={() => emitir.mutate('nfe')} disabled={emitir.isPending}>{emitir.isPending ? 'Emitindo…' : 'Emitir NF-e'}</button>
-      {(emitir.error || r?.status === 'erro') && <span className="muted" style={{ color: 'var(--erro)' }}>{(emitir.error as any)?.dados?.mensagem ?? r?.mensagem}</span>}
-    </>
-  );
+  return <NotaDaVenda vendaId={vendaId} revenda={revenda} />;
 }
