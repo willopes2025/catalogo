@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T18:40:00-03:00",
+  "atualizadoEm": "2026-12-06T18:25:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -25,6 +25,10 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Fim das abas repetidas de números no card: em CRM › Configurar › Números de WhatsApp aparece \"Números antigos (excluídos) com conversas\". Escolha o número atual e clique em Juntar: as conversas antigas passam para ele e a aba extra some. Quando o número antigo tem o mesmo telefone do atual, o sistema junta sozinho."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Botão \"+ Nova venda\" depois de finalizar (na venda concluída e na Frente de caixa), e atalho \"Frente de caixa (loja)\" na tela de Vendas. A Frente de caixa (abrir caixa com troco, sangria, reforço, caixa do dia e fechamento) também ficou em uma coluna no celular."
         }
       ]
     },

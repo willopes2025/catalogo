@@ -25,7 +25,7 @@ export function Vendas() {
   const q = useQuery({ enabled: aba !== 'link', queryKey: ['vendas', aba, tipo, de, ate, localId, visao], queryFn: () => api<{ itens: any[]; total: number }>(`/vendas?${new URLSearchParams({ aba, ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(visao && { empresaId: visao }) })}`) });
   return (
     <>
-      <Topo eb="Vendas" titulo="Vendas" sub={q.data && `${q.data.itens.length} vendas · ${reais(q.data.total)}`} acoes={pode('vendas', 'criar') && <><Link className="botao claro" to="/vendas/nova?tipo=revenda">Venda de revenda</Link><Link className="botao" to="/vendas/nova?tipo=avulsa">Venda avulsa</Link></>} />
+      <Topo eb="Vendas" titulo="Vendas" sub={q.data && `${q.data.itens.length} vendas · ${reais(q.data.total)}`} acoes={<>{pode('lojas', 'ver') && <Link className="botao claro" to="/lojas" title="Venda da loja com caixa: abrir, sangria, reforço e fechamento">Frente de caixa (loja)</Link>}{pode('vendas', 'criar') && <><Link className="botao claro" to="/vendas/nova?tipo=revenda">Venda de revenda</Link><Link className="botao" to="/vendas/nova?tipo=avulsa">Venda avulsa</Link></>}</>} />
       <Abas ativa={aba} mudar={setAba} abas={[['concluidas', 'Concluídas'], ['canceladas', 'Canceladas'], ['link', 'Pedidos pelo link']]} />
       {aba === 'link' ? <PedidosLink /> : <>
       <div className="busca">
@@ -56,6 +56,7 @@ export function NovaVenda() {
   return (
     <>
       <Topo eb="Vendas" titulo={tipo === 'revenda' ? 'Venda de revenda' : 'Venda avulsa'} sub={tipo === 'revenda' ? 'Compra da representante no modelo revenda, pelo preço de atacado, sem pedido mínimo.' : 'Venda direta da matriz para uma cliente.'} acoes={(locais.data?.length ?? 0) > 1 ? <select value={id} onChange={(e) => setLocalId(e.target.value)}>{locais.data?.map((l) => <option key={l.id} value={l.id}>Sai de: {l.nome}</option>)}</select> : locais.data?.[0] ? <span className="etiqueta neutra">Sai de: {locais.data[0].nome}</span> : null} />
+      {pode('lojas', 'ver') && <div className="aviso" style={{ marginBottom: 12 }}>Esta venda não passa pelo caixa da loja. Para vender no balcão com caixa (abrir o caixa com o troco, sangria, reforço e fechamento do dia), use a <Link className="link" to="/lojas">Frente de caixa</Link>.</div>}
       {locais.data && !locais.data.length && <div className="aviso alerta">Você não tem nenhum local de venda liberado. Peça para liberar em Configurações › Usuários.</div>}
       {id && <PontoDeVenda localId={id} tipo={tipo} aoConcluir={(v) => navegar(`/vendas/${v.id}`)} />}
     </>
@@ -85,6 +86,7 @@ export function DetalheVenda() {
         titulo={`Venda nº ${v.numero}`}
         sub={<>{dataHora(v.criadoEm)} · {v.local}{v.cliente ? ` · ${v.cliente}` : ''}{v.clienteDocumento ? ` (${documento(v.clienteDocumento)})` : ''} &nbsp; {ativa ? <span className="etiqueta ok">Concluída</span> : <span className="etiqueta neutra">Cancelada · {v.motivoCancelamento}</span>}</>}
         acoes={<>
+          <Link className="botao" to={v.tipo === 'balcao' ? '/lojas' : `/vendas/nova?tipo=${v.tipo}`}>+ Nova venda</Link>
           <a className="botao claro" href={`/imprimir/venda/${id}`} target="_blank" rel="noreferrer">Recibo</a>
           {ativa && !nfce && <BotaoNfce vendaId={id!} revenda={v.tipo === 'revenda'} />}
           {nfce && <a className="botao claro" href={nfce.urlDanfe} target="_blank" rel="noreferrer">Nota nº {nfce.numero}</a>}

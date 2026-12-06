@@ -262,7 +262,7 @@ input.invalido { border-color: var(--erro); }
 .leitor-qtd span { min-width: 18px; text-align: center; font-weight: 700; }
 .leitor-tirar { background: none; border: 0; color: var(--erro); font-size: 13px; padding: 2px 0; cursor: pointer; }
 @media (max-width: 900px) {
-  .pdv { grid-template-columns: 1fr; gap: 12px; }
+  .pdv, .caixa-dia { grid-template-columns: 1fr; gap: 12px; }
   .pdv-lado { position: static; }
   .leitor-cartoes { display: block; }
   .leitor-tabela { display: none; }

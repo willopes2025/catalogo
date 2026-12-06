@@ -30,7 +30,7 @@ export function Lojas() {
         acoes={
           <div className="flex" style={{ flexWrap: 'wrap' }}>
             <Link className="botao claro" to="/lojas/eventos">Eventos e resultado</Link>
-            <select value={localId} onChange={(e) => { setLocalId(e.target.value); setUltima(null); }} style={{ minWidth: 220 }}>
+            <select value={localId} onChange={(e) => { setLocalId(e.target.value); setUltima(null); }} style={{ minWidth: 0, maxWidth: '100%' }}>
               {pontos.map((p) => <option key={p.id} value={p.id}>{p.tipo === 'evento' ? `Evento: ${p.nome}` : p.nome}</option>)}
             </select>
           </div>
@@ -46,8 +46,9 @@ export function Lojas() {
             <>
               {ultima && (
                 <div className="aviso ok flex entre" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-                  <span>Venda nº <b>{ultima.numero}</b> registrada · {reais(ultima.total)}{ultima.troco ? <> · <b>troco {reais(ultima.troco)}</b></> : ''}</span>
-                  <span className="flex">
+                  <span>Venda nº <b>{ultima.numero}</b> registrada · {reais(ultima.total)}{ultima.troco ? <> · <b>troco {reais(ultima.troco)}</b></> : ''}<br /><span className="muted">A próxima venda já pode ser bipada abaixo.</span></span>
+                  <span className="flex" style={{ flexWrap: 'wrap' }}>
+                    <button className="botao pequeno" onClick={() => setUltima(null)}>+ Nova venda</button>
                     <BotaoNfce vendaId={ultima.id} />
                     <a className="botao claro pequeno" href={`/imprimir/venda/${ultima.id}`} target="_blank" rel="noreferrer">Recibo</a>
                     <Link className="botao claro pequeno" to={`/vendas/${ultima.id}`}>Detalhes e enviar à cliente</Link>
@@ -91,12 +92,12 @@ function CaixaDoDia({ caixa }: { caixa: any }) {
   const fechar = useMutation({ mutationFn: () => api<any>(`/caixas/${caixa.id}/fechar`, { corpo: { contado: Object.fromEntries(formas.map((f) => [f, paraCentavos(contado[f] ?? '0')])), observacao: obs || null } }), onSuccess: atualizar });
   const dif = formas.reduce((a, f) => a + paraCentavos(contado[f] ?? '0') - caixa.porForma[f], 0);
   return (
-    <div className="grade g2" style={{ alignItems: 'start' }}>
+    <div className="grade g2 caixa-dia" style={{ alignItems: 'start' }}>
       <div className="coluna">
         <div className="grade g2">
           {formas.map((f) => <Indicador key={f} rotulo={nomeForma(f)} valor={reais(caixa.porForma[f])} detalhe={f === 'dinheiro' ? 'na gaveta' : 'esperado'} tipo={f === 'dinheiro' ? 'destaque' : undefined} />)}
         </div>
-        <div className="cartao form" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="cartao form">
           <div className="secao" style={{ gridColumn: 'span 2' }}>Sangria ou reforço</div>
           <Campo rotulo="Tipo"><select value={mov.tipo} onChange={(e) => setMov({ ...mov, tipo: e.target.value })}><option value="sangria">Sangria (retirar)</option><option value="reforco">Reforço (colocar)</option></select></Campo>
           <Campo rotulo="Valor (R$)"><input inputMode="decimal" value={mov.valor} onChange={(e) => setMov({ ...mov, valor: e.target.value })} /></Campo>
