@@ -96,6 +96,7 @@ const metaSim = {
   ultimoPeriodo: null,
 };
 
+const hubChamados = [];
 function responder(res, status, corpo) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(corpo));
@@ -112,6 +113,25 @@ http
       corpo = { bruto: txt.slice(0, 200) }; // multipart (upload de mídia)
     }
     const url = new URL(req.url, 'http://x');
+    // ── Hub da Wide: suporte pela ponte (x-hub-chave) ──
+    if (url.pathname.startsWith('/hub/v1/ponte/suporte/')) {
+      if (req.headers['x-hub-chave'] !== 'chave-hub-teste') return responder(res, 401, { message: 'Chave do Hub inválida.' });
+      const partes = url.pathname.replace('/hub/v1/ponte/suporte/', '').split('/');
+      const agora = () => new Date().toISOString();
+      if (partes[0] === 'chamados' && partes.length === 1) {
+        if (req.method === 'GET') return responder(res, 200, hubChamados.map((c) => ({ numero: c.numero, titulo: c.titulo, categoria: c.categoria, prioridade: c.prioridade, status: c.status, solicitante: c.solicitante, contato: c.contato, criado_em: c.criado_em, atualizado_em: c.atualizado_em, token: c.token, mensagens: c.mensagens.length, ultimo_autor: c.mensagens.at(-1)?.autor ?? null })).reverse());
+        const c = { numero: hubChamados.length + 101, token: `tok${hubChamados.length}`, titulo: corpo.titulo, categoria: corpo.categoria, prioridade: corpo.prioridade, status: 'aberto', solicitante: corpo.solicitante, contato: corpo.contato, criado_em: agora(), atualizado_em: agora(), mensagens: [{ autor: 'cliente', nome: corpo.solicitante, texto: corpo.descricao, em: agora() }], arquivos: (corpo.anexos ?? []).map((a) => ({ nome: a.nome, url: `http://hub/arquivo/${a.nome}` })), tela: corpo.tela };
+        hubChamados.push(c);
+        return responder(res, 201, { numero: c.numero, token: c.token });
+      }
+      const c = hubChamados.find((x) => x.numero === Number(partes[1]));
+      if (!c) return responder(res, 404, { message: 'Chamado não encontrado.' });
+      if (partes.length === 2) return responder(res, 200, { numero: c.numero, titulo: c.titulo, categoria: c.categoria, prioridade: c.prioridade, status: c.status, criado_em: c.criado_em, token: c.token, mensagens: c.mensagens, arquivos: c.arquivos });
+      if (partes[2] === 'responder') { c.mensagens.push({ autor: 'cliente', nome: corpo.nome, texto: corpo.texto, em: agora() }); return responder(res, 201, { ok: true }); }
+      if (partes[2] === 'editar') { if (corpo.descricao) c.mensagens[0].texto = corpo.descricao; for (const k of ['titulo', 'categoria', 'prioridade']) if (corpo[k]) c[k] = corpo[k]; return responder(res, 201, { ok: true }); }
+      if (partes[2] === 'cancelar') { c.status = 'fechado'; c.mensagens.push({ autor: 'cliente', nome: corpo.nome, texto: `Chamado cancelado pelo cliente.${corpo.motivo ? ` Motivo: ${corpo.motivo}` : ''}`, em: agora() }); return responder(res, 201, { ok: true }); }
+      if (partes[2] === 'wide') { c.mensagens.push({ autor: 'wide', nome: 'Wide', texto: corpo.texto, em: agora() }); c.status = 'andamento'; return responder(res, 200, { ok: true }); }
+    }
     // ── CRA21 (protesto): SOAP rpc/encoded com autenticação básica ──
     if (url.pathname === '/cra/xml/protestos.php') {
       if (req.headers.authorization !== `Basic ${Buffer.from('cra-usuario:cra-senha').toString('base64')}`) { res.writeHead(401); return res.end('Unauthorized'); }

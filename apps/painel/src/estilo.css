@@ -277,3 +277,15 @@ input.invalido { border-color: var(--erro); }
 .modal { width: 100%; }
 .nota-venda { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .nota-venda .link-secundario { background: none; border: 0; padding: 4px 2px; color: var(--marrom, #5c4a3d); text-decoration: underline; font: inherit; font-size: 13px; cursor: pointer; }
+
+/* Suporte (Fale com a Wide) */
+.suporte { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.suporte-item { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--linha); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.suporte-item:last-child { border-bottom: 0; }
+.suporte-item:hover { background: var(--creme-2); }
+.suporte-msg { border: 1px solid var(--linha); border-radius: 10px; padding: 10px; background: var(--papel, #fff); }
+.suporte-msg.wide { background: var(--creme-2); border-color: var(--dourado, #b0813f); }
+@media (max-width: 900px) {
+  .suporte { grid-template-columns: 1fr; }
+  .suporte input, .suporte select, .suporte textarea { font-size: 16px; }
+}

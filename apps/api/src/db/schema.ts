@@ -697,6 +697,8 @@ export const chamados = pgTable('chamados', {
   prioridade: text('prioridade').notNull().default('normal'),
   status: text('status').notNull().default('aberto'), // aberto | em_analise | em_desenvolvimento | resolvido
   usuarioId: uuid('usuario_id').references(() => usuarios.id),
+  /** Número do chamado no Hub da Wide, quando este chamado (de antes da ligação) foi levado para lá. */
+  hubNumero: integer('hub_numero'),
   criadoEm: criadoEm(),
   atualizadoEm: atualizadoEm(),
 });

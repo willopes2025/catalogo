@@ -512,6 +512,13 @@
       "when": 1796589913684,
       "tag": "0072_usuario_locais_venda",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796594177648,
+      "tag": "0073_chamado_hub",
+      "breakpoints": true
     }
   ]
 }

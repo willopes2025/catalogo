@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T19:05:00-03:00",
+  "atualizadoEm": "2026-12-06T19:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -37,6 +37,10 @@
         {
           "area": "Ária e IA",
           "texto": "A Ária agora sempre transcreve o áudio da cliente antes de responder, mesmo com a transcrição automática do chat desligada (antes ela via só \"[áudio]\" e pedia para repetir). Se o áudio não puder ser transcrito, ela avisa com honestidade que não conseguiu ouvir, chama a equipe e deixa uma nota com o motivo, sem pedir para a cliente repetir."
+        },
+        {
+          "area": "Sistema",
+          "texto": "\"Fale com a Wide\" (Suporte) ligado direto ao Hub da Wide: os chamados abertos aqui chegam na hora para a equipe da Wide, e as respostas aparecem aqui. Dá para anexar print, editar o chamado (assunto, tipo, prioridade e o texto enquanto a Wide não respondeu) e cancelar. A tela foi refeita para o celular e o envio não trava mais."
         }
       ]
     },

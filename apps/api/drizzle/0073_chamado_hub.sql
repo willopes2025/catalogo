@@ -1,0 +1,1 @@
+ALTER TABLE "chamados" ADD COLUMN "hub_numero" integer;

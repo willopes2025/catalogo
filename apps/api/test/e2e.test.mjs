@@ -671,13 +671,41 @@ test('relatórios de desempenho, produtos (curva ABC), vendas e financeiro', asy
   assert.ok(Array.isArray(mal.semMaleta));
 });
 
-test('suporte: abrir chamado e responder', async () => {
-  const c = await ok('POST', '/suporte/chamados', { titulo: 'Dúvida sobre o acerto parcial', tipo: 'duvida', modulo: 'maletas', descricao: 'Como faço acerto parcial por vídeo?' });
+test('suporte ligado ao Hub da Wide: abrir (com print), responder, editar, cancelar e só os próprios chamados', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const c = await ok('POST', '/suporte/chamados', { titulo: 'Dúvida sobre o acerto parcial', categoria: 'duvida', modulo: 'maletas', prioridade: 'media', descricao: 'Como faço acerto parcial por vídeo?', anexos: [{ nome: 'print.png', base64: png, tipo: 'image/png' }] });
+  assert.ok(c.numero >= 101, 'número do chamado no Hub');
   await ok('POST', `/suporte/chamados/${c.id}/mensagens`, { texto: 'Complementando: a representante está em outra cidade.' });
-  const det = await ok('GET', `/suporte/chamados/${c.id}`);
+  let det = await ok('GET', `/suporte/chamados/${c.id}`);
   assert.equal(det.mensagens.length, 2);
+  assert.equal(det.arquivos[0].nome, 'print.png');
+  assert.ok(det.podeEditarTexto);
+  await ok('POST', `/suporte/chamados/${c.id}/editar`, { titulo: 'Acerto parcial por vídeo', prioridade: 'alta', descricao: 'Como faço o acerto parcial por chamada de vídeo?' });
+  det = await ok('GET', `/suporte/chamados/${c.id}`);
+  assert.deepEqual([det.titulo, det.prioridade, det.mensagens[0].texto], ['Acerto parcial por vídeo', 'alta', 'Como faço o acerto parcial por chamada de vídeo?']);
+  const lista = await ok('GET', '/suporte/chamados');
+  assert.equal(lista.conectado, true);
+  assert.ok(lista.itens.some((x) => x.numero === c.numero));
+  // A Wide respondeu: o texto do pedido não muda mais (só mensagem nova).
+  await fetch(`http://localhost:3199/hub/v1/ponte/suporte/chamados/${c.numero}/wide`, { method: 'POST', headers: { 'x-hub-chave': 'chave-hub-teste', 'content-type': 'application/json' }, body: JSON.stringify({ texto: 'Olá! É pela aba Acerto › Por vídeo.' }) });
+  det = await ok('GET', `/suporte/chamados/${c.id}`);
+  assert.ok(det.mensagens.at(-1).daWide && !det.podeEditarTexto);
+  assert.ok((await ok('GET', '/suporte/chamados')).itens.find((x) => x.numero === c.numero).respondido, 'lista mostra que a Wide respondeu');
+  assert.equal((await chamar('POST', `/suporte/chamados/${c.id}/editar`, { descricao: 'Outro texto completamente diferente' })).status, 400);
+  await ok('POST', `/suporte/chamados/${c.id}/cancelar`, { motivo: 'Resolvi aqui, obrigada!' });
+  assert.equal((await ok('GET', `/suporte/chamados/${c.id}`)).status, 'fechado');
+  // Outro usuário (sem acesso de gestão) não vê o chamado de quem abriu.
+  const grupos = await ok('GET', '/grupos');
+  const u = await ok('POST', '/usuarios', { nome: 'Usuária Suporte', email: 'suporte.teste@aritana.local', grupoId: grupos.find((g) => g.nome === 'Loja').id });
+  const salvo = token;
+  token = (await ok('POST', '/auth/login', { email: 'suporte.teste@aritana.local', senha: u.senhaProvisoria })).token;
+  await ok('POST', '/auth/trocar-senha', { atual: u.senhaProvisoria, nova: 'SuporteTeste2026x' });
+  assert.ok(!(await ok('GET', '/suporte/chamados')).itens.some((x) => x.numero === c.numero));
+  assert.equal((await chamar('GET', `/suporte/chamados/${c.id}`)).status, 403);
+  token = salvo;
   const st = await ok('GET', '/suporte/status');
   assert.ok(st.sistema.ok);
+  assert.ok(st.integracoes.some((i) => /Hub/.test(i.nome) && i.ligada));
 });
 
 test('importação do Jueri: simula sem gravar, importa, e reimportar só atualiza', async () => {
