@@ -2479,6 +2479,22 @@ test('transcrição de áudio no chat: sozinha quando chega, o agente responde a
   assert.equal(manual.transcricaoStatus, null);
   assert.match((await ok('POST', `/crm/conversas/${cv3}/mensagens/${manual.id}/transcrever`)).transcricao, /argola/);
   assert.ok((await ok('GET', '/ia/uso')).some((u) => u.recurso === 'transcricao'), 'aparece no consumo da IA');
+  // Mesmo com o automático desligado, a IA não responde "não consegui ouvir": transcreve o áudio antes de responder.
+  await ok('PUT', '/crm/ia-agente', { ativo: true, canais: [c.id], instrucoes: '', conhecimento: 'Vendemos brincos, colares e anéis.', maxRespostas: 3 });
+  await chegar('5527933334444', { audioMessage: { mimetype: 'audio/ogg; codecs=opus', url: 'https://mmg.whatsapp.net/audio-4' } });
+  let d4;
+  for (let i = 0; i < 40; i++) { await espera(150); const cv = await conversa('5527933334444'); d4 = cv && (await ok('GET', `/crm/conversas/${cv.id}/mensagens`)); if (d4?.mensagens.some((m) => m.ia && m.direcao === 'saida')) break; }
+  assert.equal(d4.mensagens.find((m) => m.tipo === 'audio').transcricaoStatus, 'feita', 'transcreveu para a IA');
+  assert.ok(d4.mensagens.some((m) => m.ia && m.direcao === 'saida' && m.texto.startsWith('Temos sim!')), 'a IA respondeu ao que foi falado');
+  // Áudio que não dá para transcrever: a IA diz a verdade e chama a equipe (não pede para repetir).
+  await chegar('5527933335555', { audioMessage: { mimetype: 'audio/ogg; codecs=opus', url: 'https://mmg.whatsapp.net/audio-falha' } });
+  let d5;
+  for (let i = 0; i < 40; i++) { await espera(150); const cv = await conversa('5527933335555'); d5 = cv && (await ok('GET', `/crm/conversas/${cv.id}/mensagens`)); if (d5?.mensagens.some((m) => m.direcao === 'interna' && /passou esta conversa/.test(m.texto))) break; }
+  const aviso = d5.mensagens.find((m) => m.ia && m.direcao === 'saida');
+  assert.match(aviso.texto, /não consegui ouvir seu áudio.*chamei alguém da equipe/);
+  assert.ok(d5.mensagens.some((m) => m.direcao === 'interna' && /não conseguiu transcrever.*corrupted/.test(m.texto)), 'nota com o motivo para a equipe');
+  assert.equal(d5.mensagens.filter((m) => m.ia && m.direcao === 'saida').length, 1, 'uma mensagem só');
+  await ok('PUT', '/crm/ia-agente', { ativo: false, canais: [], instrucoes: '', conhecimento: '', maxRespostas: 10 });
   await ok('PUT', '/integracoes/ia', { valores: { IA_TRANSCREVER_AUTO: 'sim' } });
   await ok('DELETE', `/crm/canais/${c.id}`);
 });

@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { crmConversas, crmMensagens } from '../db/schema';
 import { ArquivosService } from '../arquivos/arquivos.service';
@@ -33,6 +33,30 @@ export class TranscricaoService {
     const ps = this.andamento.get(conversaId);
     if (!ps?.size) return;
     await Promise.race([Promise.allSettled([...ps]), new Promise((r) => setTimeout(r, maxMs).unref())]);
+  }
+
+  /**
+   * Antes de a IA responder: os áudios do cliente que chegaram depois da última resposta precisam estar transcritos,
+   * mesmo com a transcrição automática do chat desligada (a IA não ouve áudio, só lê o texto). Transcreve agora o que
+   * falta (e tenta de novo o que falhou) e devolve quantos continuam sem texto.
+   */
+  async garantirParaIa(conversaId: string, maxMs = 60_000): Promise<{ semTexto: number; erro: string | null }> {
+    await this.aguardar(conversaId, maxMs);
+    const [resposta] = await this.db.select({ em: crmMensagens.criadoEm }).from(crmMensagens).where(and(eq(crmMensagens.conversaId, conversaId), eq(crmMensagens.direcao, 'saida'))).orderBy(desc(crmMensagens.criadoEm)).limit(1);
+    const pendentes = () =>
+      this.db
+        .select({ id: crmMensagens.id, midia: crmMensagens.midia, status: crmMensagens.transcricaoStatus, erro: crmMensagens.transcricaoErro })
+        .from(crmMensagens)
+        .where(and(eq(crmMensagens.conversaId, conversaId), eq(crmMensagens.direcao, 'entrada'), eq(crmMensagens.tipo, 'audio'), isNull(crmMensagens.apagadaEm), resposta ? gt(crmMensagens.criadoEm, resposta.em) : sql`true`, or(isNull(crmMensagens.transcricaoStatus), sql`${crmMensagens.transcricaoStatus} <> 'feita'`)))
+        .limit(5);
+    const faltam = await pendentes();
+    if (faltam.length && this.ia.imagem) {
+      const ps = faltam.filter((m) => m.midia && m.status !== 'pendente').map((m) => this.transcrever(m.id, null, true).catch((e) => this.log.warn(`Mensagem ${m.id} (para a IA): ${(e as Error).message}`)));
+      for (const p of ps) this.acompanhar(conversaId, p);
+      await this.aguardar(conversaId, maxMs);
+    }
+    const restam = faltam.length ? await pendentes() : [];
+    return { semTexto: restam.length, erro: restam.find((m) => m.erro)?.erro ?? (restam.length && !this.ia.imagem ? 'a chave da OpenAI não está configurada' : restam.some((m) => !m.midia) ? 'o arquivo do áudio não foi baixado' : null) };
   }
 
   private acompanhar(conversaId: string, p: Promise<unknown>) {
