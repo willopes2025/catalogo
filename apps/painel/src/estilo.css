@@ -289,3 +289,10 @@ input.invalido { border-color: var(--erro); }
   .suporte { grid-template-columns: 1fr; }
   .suporte input, .suporte select, .suporte textarea { font-size: 16px; }
 }
+
+/* Telas com coluna lateral fixa (montar pedido, acerto, conferência…): no celular uma coluna só. */
+.lado-a-lado > * { min-width: 0; }
+@media (max-width: 900px) {
+  .lado-a-lado { grid-template-columns: minmax(0, 1fr) !important; }
+  .lado-a-lado input, .lado-a-lado select, .lado-a-lado textarea { font-size: 16px; }
+}

@@ -75,7 +75,7 @@ export function NovaMaleta() {
   return (
     <>
       <Topo eb="Pedidos · Novo" titulo="Montar pedido" />
-      <div className="grade" style={{ gridTemplateColumns: '1fr 340px', alignItems: 'start' }}>
+      <div className="grade lado-a-lado" style={{ gridTemplateColumns: '1fr 340px', alignItems: 'start' }}>
         <div className="coluna">
           <div className="cartao form">
             <div className="secao">1. Representante e retirada</div>

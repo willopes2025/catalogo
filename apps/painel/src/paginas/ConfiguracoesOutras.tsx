@@ -126,7 +126,7 @@ export function Grupos() {
     setPerm({ ...perm, [mod]: [...atual] });
   };
   return (
-    <div className="grade" style={{ gridTemplateColumns: '240px 1fr', alignItems: 'start' }}>
+    <div className="grade lado-a-lado" style={{ gridTemplateColumns: '240px 1fr', alignItems: 'start' }}>
       <div className="cartao coluna" style={{ gap: 6 }}>
         {q.data!.map((g) => (
           <button key={g.id} className={`botao ${g.id === sel?.id ? '' : 'claro'}`} style={{ justifyContent: 'space-between' }} onClick={() => setSelId(g.id)}>
@@ -185,7 +185,7 @@ export function Modelos() {
   if (q.isLoading) return <Carregando />;
   const editavel = pode('configuracoes', 'editar');
   return (
-    <div className="grade" style={{ gridTemplateColumns: '300px 1fr', alignItems: 'start' }}>
+    <div className="grade lado-a-lado" style={{ gridTemplateColumns: '300px 1fr', alignItems: 'start' }}>
       <div className="coluna">
         {q.data!.map((m) => (
           <button key={m.id} className="cartao" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', borderColor: sel?.id === m.id ? 'var(--dourado)' : undefined, boxShadow: sel?.id === m.id ? '0 0 0 2px var(--areia)' : undefined }} onClick={() => setSel(m)}>

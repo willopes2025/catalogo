@@ -85,7 +85,7 @@ export function ConferenciaMaleta() {
         sub={tipo === 'saida' ? 'Bipe cada peça que vai na maleta antes de entregar.' : comPrebaixa ? `Bipe cada peça que voltou. A pré-baixa (${dataHora(m.prebaixaEm)}) diz quais deviam voltar.` : 'Bipe cada peça que voltou. Sem pré-baixa, o que não voltar conta como vendido no acerto.'}
         acoes={<Link className="botao claro" to={`/maletas/${id}`}>Voltar para o pedido</Link>}
       />
-      <div className="grade" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px', alignItems: 'start' }}>
+      <div className="grade lado-a-lado" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px', alignItems: 'start' }}>
         <div className="cartao coluna" style={{ minWidth: 0 }}>
           <BuscaPeca entradaRef={leitor} botao="Conferir" placeholder="Bipe a peça ou digite o nome (peça sem etiqueta)" opcoes={opcoes} aoCodigo={bipar} aoEscolher={(p) => bipar(p.codigoBarras)} />
           {aviso && <div className={aviso.ok ? 'muted' : 'aviso alerta'}>{aviso.texto}</div>}

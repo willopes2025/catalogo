@@ -79,7 +79,7 @@ function ConfigPainel({ catalogo, setores, pessoas, fechar }: { catalogo: NonNul
       <div className="cartao modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 6px' }}>Montar painéis</h3>
         <p className="muted" style={{ marginTop: 0 }}>Cada pessoa vê o painel dela, se você montar um; senão, o do setor (grupo de usuários); sem nenhum, os indicadores dos módulos a que tem acesso. Indicador de módulo que a pessoa não pode ver não aparece para ela.</p>
-        <div className="form" style={{ gridTemplateColumns: '1fr 2fr' }}>
+        <div className="form lado-a-lado" style={{ gridTemplateColumns: '1fr 2fr' }}>
           <Campo rotulo="Painel de"><select value={por} onChange={(e) => { const v = e.target.value as 'setor' | 'pessoa'; setPor(v); setAlvo(v === 'setor' ? setores[0]?.id ?? '' : pessoas[0]?.id ?? ''); salvar.reset(); }}><option value="setor">Um setor</option><option value="pessoa">Uma pessoa</option></select></Campo>
           <Campo rotulo={por === 'setor' ? 'Setor' : 'Pessoa'}><select value={alvo} onChange={(e) => { setAlvo(e.target.value); salvar.reset(); }}>{lista.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.n ? ` (${x.n})` : ''}</option>)}</select></Campo>
         </div>

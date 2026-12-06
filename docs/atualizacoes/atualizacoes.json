@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-06T19:50:00-03:00",
+  "atualizadoEm": "2026-12-06T20:15:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -41,6 +41,10 @@
         {
           "area": "Sistema",
           "texto": "\"Fale com a Wide\" (Suporte) ligado direto ao Hub da Wide: os chamados abertos aqui chegam na hora para a equipe da Wide, e as respostas aparecem aqui. Dá para anexar print, editar o chamado (assunto, tipo, prioridade e o texto enquanto a Wide não respondeu) e cancelar. A tela foi refeita para o celular e o envio não trava mais."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "No celular, as telas com coluna lateral (Montar pedido da maleta, Acerto, Conferência da maleta, produto e configurações) agora ficam em uma coluna só. A busca de peça (ex.: \"anel\") e a lista de peças em cartões com − e + aparecem igual em todos os estoques: depósito da matriz, loja, eventos, entrada, transferência e maletas."
         }
       ]
     },

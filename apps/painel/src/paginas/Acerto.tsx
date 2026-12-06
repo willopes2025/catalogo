@@ -121,7 +121,7 @@ export function Acerto() {
   return (
     <>
       <Topo eb={`Acerto · Maleta nº ${m.numero}`} titulo={m.representante} sub={<>{m.telefone && <>{telefone(m.telefone)} <FalarNoWhatsapp nome={m.representante} telefone={m.telefone} /> · </>}Acerto até {data(m.dataLimite)}{m.diasAtraso > 0 && <> · <span className="etiqueta erro">{m.diasAtraso} dias de atraso</span></>}</>} />
-      <div className="grade" style={{ gridTemplateColumns: '1fr 380px', alignItems: 'start' }}>
+      <div className="grade lado-a-lado" style={{ gridTemplateColumns: '1fr 380px', alignItems: 'start' }}>
         <div className="coluna">
           <div className="cartao coluna">
             <div className="flex entre">

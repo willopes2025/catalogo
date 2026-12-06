@@ -194,7 +194,7 @@ export function FichaProduto() {
       )}
       {salvar.isSuccess && !novo && <div className="aviso ok" style={{ marginBottom: 12 }}>Produto salvo.</div>}
       {salvar.error && <div style={{ marginBottom: 12 }}><Erro erro={salvar.error} /></div>}
-      <div className="grade" style={{ gridTemplateColumns: '2fr 1fr' }}>
+      <div className="grade lado-a-lado" style={{ gridTemplateColumns: '2fr 1fr' }}>
         <div className="cartao form">
           <div className="secao">Dados</div>
           {inp('descricao', 'Descrição', 'l2')}
