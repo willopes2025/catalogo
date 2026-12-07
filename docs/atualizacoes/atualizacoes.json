@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T13:15:00-03:00",
+  "atualizadoEm": "2026-12-07T15:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -17,6 +17,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Configurações › Empresas › Lojas: ao salvar ou criar uma loja aparece a confirmação (\"✓ Alterações da loja salvas\" / \"✓ Loja criada\") e o botão mostra \"Salvando…\", para não parecer que a tela travou."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Estorno parcial do acerto: campo \"Bipe ou digite a peça\" (código, referência ou nome) com \"Estornar como\" (Devolvida, Vendida ou Perdida). Cada bipe soma 1 na peça certa e a lista filtra pelo que foi digitado, sem precisar rolar a maleta inteira."
         }
       ]
     },

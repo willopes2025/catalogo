@@ -355,7 +355,28 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
   const [qtd, setQtd] = useState<Record<string, { vendida: number; devolvida: number; perdida: number }>>({});
   const lancadas = itens.filter((i) => i.vendida + i.devolvida + i.perdida > 0);
   const escolhidas = Object.entries(qtd).filter(([, q]) => q.vendida + q.devolvida + q.perdida > 0);
-  const mudar = (pid: string, k: 'vendida' | 'devolvida' | 'perdida', v: number, max: number) => setQtd({ ...qtd, [pid]: { ...(qtd[pid] ?? { vendida: 0, devolvida: 0, perdida: 0 }), [k]: Math.max(0, Math.min(max, v || 0)) } });
+  const mudar = (pid: string, k: 'vendida' | 'devolvida' | 'perdida', v: number, max: number) => setQtd((atual) => ({ ...atual, [pid]: { ...(atual[pid] ?? { vendida: 0, devolvida: 0, perdida: 0 }), [k]: Math.max(0, Math.min(max, v || 0)) } }));
+  // Bipar ou digitar a peça: acha na lista e soma 1 na coluna escolhida.
+  const [busca, setBusca] = useState('');
+  const [como, setComo] = useState<'vendida' | 'devolvida' | 'perdida'>('devolvida');
+  const [avisoBusca, setAvisoBusca] = useState<string | null>(null);
+  const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const termo = norm(busca.trim());
+  const visiveis = termo ? lancadas.filter((i) => norm(`${i.descricao} ${i.codigoBarras} ${i.referencia ?? ''}`).includes(termo) || (qtd[i.produtoId] && Object.values(qtd[i.produtoId]).some((x) => x > 0))) : lancadas;
+  const bipar = () => {
+    const t = busca.trim();
+    if (!t) return;
+    const achadas = lancadas.filter((i) => i.codigoBarras === t || (i.referencia && i.referencia === t));
+    const lista = achadas.length ? achadas : lancadas.filter((i) => norm(`${i.descricao} ${i.codigoBarras}`).includes(norm(t)));
+    if (lista.length !== 1) { setAvisoBusca(lista.length ? `${lista.length} peças com "${t}": escolha na lista abaixo.` : `Nenhuma peça "${t}" neste acerto.`); return; }
+    const i = lista[0];
+    const k = i[como] > 0 ? como : (['devolvida', 'vendida', 'perdida'] as const).find((x) => i[x] > 0)!;
+    const ja = qtd[i.produtoId]?.[k] ?? 0;
+    if (ja >= i[k]) { setAvisoBusca(`${i.descricao}: já marcou as ${i[k]} ${k}(s) deste acerto.`); return; }
+    mudar(i.produtoId, k, ja + 1, i[k]);
+    setAvisoBusca(`✓ ${i.descricao}: ${ja + 1} ${k}(s) para estornar.`);
+    setBusca('');
+  };
   const parcial = useMutation({
     mutationFn: () => api<{ credito: number; pecas: number }>(`/maletas/${maletaId}/estornar-parcial`, { corpo: { motivo: motivo.trim(), itens: escolhidas.map(([produtoId, q]) => ({ produtoId, ...q })) } }),
     onSuccess: () => { qc.invalidateQueries(); },
@@ -393,10 +414,28 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
             Escolha as peças que voltam para a maleta (ex.: marcada como devolvida mas foi vendida, ou lançada errado). O acerto e as parcelas já lançados ficam como estão;
             o que ela pagou por essas peças vira crédito, abatido no próximo acerto. A maleta volta aberta: inclua a peça esquecida, se for o caso, e faça o acerto do que faltou.
           </p>
+          <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="campo" style={{ flex: '1 1 260px', margin: 0 }}>
+              <span>Bipe ou digite a peça (código, referência ou nome)</span>
+              <input value={busca} onChange={(e) => { setBusca(e.target.value); setAvisoBusca(null); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); bipar(); } }} placeholder="Ex.: 17387002 ou anel estrela" autoFocus style={{ fontSize: 16 }} />
+            </label>
+            <label className="campo" style={{ margin: 0 }}>
+              <span>Estornar como</span>
+              <select value={como} onChange={(e) => setComo(e.target.value as typeof como)}>
+                <option value="devolvida">Devolvida</option>
+                <option value="vendida">Vendida</option>
+                <option value="perdida">Perdida</option>
+              </select>
+            </label>
+            <button className="botao claro" disabled={!busca.trim()} onClick={bipar}>Incluir</button>
+          </div>
+          {avisoBusca && <span className={avisoBusca.startsWith('✓') ? 'muted' : ''} style={{ fontSize: 13, color: avisoBusca.startsWith('✓') ? 'var(--ok, #2e7d32)' : 'var(--erro)' }}>{avisoBusca}</span>}
+          <div style={{ overflowX: 'auto' }}>
           <table className="tabela">
             <thead><tr><th>Peça</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th></tr></thead>
             <tbody>
-              {lancadas.map((i) => (
+              {!visiveis.length && <tr><td colSpan={4} className="muted">Nenhuma peça com "{busca}" neste acerto.</td></tr>}
+              {visiveis.map((i) => (
                 <tr key={i.produtoId}>
                   <td>{i.descricao}<div className="muted" style={{ fontSize: 12 }}>{i.codigoBarras} · {reais(i.preco)}</div></td>
                   {(['vendida', 'devolvida', 'perdida'] as const).map((k) => (
@@ -406,6 +445,7 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
               ))}
             </tbody>
           </table>
+          </div>
           <label className="campo"><span>Motivo</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: esqueci de lançar a venda do anel" maxLength={300} /></label>
           {parcial.error && <Erro erro={parcial.error} />}
           <div className="flex">
