@@ -17,7 +17,7 @@ import { BoletosPessoa } from '../componentes/CobrancaPessoa';
 interface Linha {
   id: string; nome: string; documento: string | null; telefone1: string | null; cidade: string | null; uf: string | null;
   status: string; modeloTrabalho: string | null; limiteCredito: number; bloqueado: boolean; nivel: string | null; lider: string | null;
-  maletaAberta: number; emAberto: number; vencido: number;
+  maletaAberta: number; emAberto: number; vencido: number; criadoEm?: string | null;
 }
 
 const MODELOS: Record<string, string> = { consignado: 'Consignado', revenda: 'Revenda', afiliado: 'Afiliada' };
@@ -59,6 +59,20 @@ export function Representantes() {
           <option value="inativo">Inativas</option>
           <option value="recusado">Recusadas</option>
         </select>
+        <select
+          value={params.get('ordem') ?? ''}
+          aria-label="Ordem"
+          onChange={(e) => {
+            const p = new URLSearchParams(params);
+            e.target.value ? p.set('ordem', e.target.value) : p.delete('ordem');
+            p.delete('pagina');
+            setParams(p);
+          }}
+        >
+          <option value="">Cadastro mais recente</option>
+          <option value="cadastro_antigo">Cadastro mais antigo</option>
+          <option value="nome">Nome (A–Z)</option>
+        </select>
         <button className="botao claro">Buscar</button>
       </form>
       {q.isLoading ? (
@@ -70,7 +84,7 @@ export function Representantes() {
       ) : (
         <table className="tabela">
           <thead>
-            <tr><th>Nome</th><th>Cidade</th><th>Telefone</th><th>Modelo</th><th>Nível</th><th>Líder</th><th className="num">Limite</th><th>Maleta</th><th>Financeiro</th><th>Situação</th></tr>
+            <tr><th>Nome</th><th>Cidade</th><th>Telefone</th><th>Modelo</th><th>Nível</th><th>Líder</th><th className="num">Limite</th><th>Maleta</th><th>Financeiro</th><th>Situação</th><th>Cadastro</th></tr>
           </thead>
           <tbody>
             {q.data!.itens.map((r) => (
@@ -85,6 +99,7 @@ export function Representantes() {
                 <td>{r.maletaAberta ? <span className="etiqueta ok">Aberta</span> : <span className="muted">—</span>}</td>
                 <td>{r.vencido ? <span className="etiqueta erro">{reais(r.vencido)} vencido</span> : r.emAberto ? <span className="muted">{reais(r.emAberto)} a vencer</span> : <span className="etiqueta ok">Em dia</span>}</td>
                 <td><StatusPessoa status={r.status} bloqueado={r.bloqueado} /></td>
+                <td className="muted" style={{ whiteSpace: 'nowrap' }}>{r.criadoEm ? data(String(r.criadoEm).slice(0, 10)) : '—'}</td>
               </tr>
             ))}
           </tbody>

@@ -97,6 +97,7 @@ export class PessoasController {
     @Query('status') status?: string,
     @Query('liderId') liderId?: string,
     @Query('pagina') paginaQ = '1',
+    @Query('ordem') ordem?: string,
   ) {
     const tipo = (TIPOS as readonly string[]).includes(tipoQ) ? (tipoQ as TipoPessoa) : 'representante';
     this.exigir(u, tipo, 'ver');
@@ -127,6 +128,7 @@ export class PessoasController {
         modeloTrabalho: pessoas.modeloTrabalho,
         limiteCredito: pessoas.limiteCredito,
         bloqueado: pessoas.bloqueado,
+        criadoEm: pessoas.criadoEm,
         nivel: niveis.nome,
         lider: lider.nome,
         maletaAberta: sql<number>`(select count(*)::int from ${maletas} m where m.representante_id = ${pessoas.id} and m.status = 'aberta')`,
@@ -137,7 +139,11 @@ export class PessoasController {
       .leftJoin(niveis, eq(niveis.id, pessoas.nivelId))
       .leftJoin(lider, eq(lider.id, pessoas.liderId))
       .where(where)
-      .orderBy(...(busca?.trim() ? [ordemBuscaNome([pessoas.nome, pessoas.nomeFantasia, pessoas.cidade], busca)] : []), asc(pessoas.nome))
+      .orderBy(
+        ...(busca?.trim() ? [ordemBuscaNome([pessoas.nome, pessoas.nomeFantasia, pessoas.cidade], busca)] : []),
+        // Padrão: cadastro mais recente primeiro. "nome" = A-Z; "cadastro_antigo" = mais antigo primeiro.
+        ...(ordem === 'nome' ? [asc(pessoas.nome)] : ordem === 'cadastro_antigo' ? [asc(pessoas.criadoEm), asc(pessoas.nome)] : [desc(pessoas.criadoEm), asc(pessoas.nome)]),
+      )
       .limit(porPagina)
       .offset((pagina - 1) * porPagina);
 

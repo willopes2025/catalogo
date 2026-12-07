@@ -47,12 +47,32 @@ export function Maletas() {
   const qs = new URLSearchParams({ aba, ...(buscaAtiva && { busca: buscaAtiva }), ...(faixa && { campoData, ...(faixa[0] && { de: faixa[0] }), ...(faixa[1] && { ate: faixa[1] }) }) });
   const q = useQuery({ queryKey: ['maletas', aba, buscaAtiva, faixa?.[0], faixa?.[1], campoData], queryFn: () => api<any[]>(`/maletas?${qs}`), enabled: aba !== 'pedidos' });
   // Busca no cabeçalho: filtra a lista por coluna, sem acento.
-  const linhas = useMemo(() => (q.data ?? []).filter((m) => {
+  // Ordem das linhas: clique no título da coluna. Padrão: baixados pela data da baixa (mais recente primeiro).
+  const [ordem, setOrdem] = useState<{ campo: string; desc: boolean } | null>(null);
+  const ordemAtual = ordem ?? (aba === 'acertadas' ? { campo: 'baixa', desc: true } : null);
+  const valorOrdem: Record<string, (m: any) => string | number> = {
+    numero: (m) => m.numero, representante: (m) => sem(m.representante ?? ''), cidade: (m) => sem(m.cidade ?? ''),
+    valor: (m) => (m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0, vendido: (m) => m.valorVendido ?? 0,
+    retirada: (m) => m.dataRetirada ?? '', acerto: (m) => m.dataLimite ?? '', baixa: (m) => (m.acertadaEm ? String(m.acertadaEm) : ''),
+  };
+  const ordenar = (campo: string) => setOrdem((o) => { const at = o ?? ordemAtual; return at?.campo === campo ? { campo, desc: !at.desc } : { campo, desc: campo === 'baixa' || campo === 'vendido' || campo === 'valor' }; });
+  const Th = ({ campo, children, num }: { campo: string; children: React.ReactNode; num?: boolean }) => (
+    <th className={`${num ? 'num ' : ''}ordenavel`} onClick={() => ordenar(campo)} title="Clique para ordenar" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+      {children}{ordemAtual?.campo === campo ? (ordemAtual.desc ? ' ▼' : ' ▲') : ''}
+    </th>
+  );
+  const linhasFiltradas = useMemo(() => (q.data ?? []).filter((m) => {
     const tem = (k: string, v: unknown) => !col[k]?.trim() || sem(v).includes(sem(col[k].trim()));
     return tem('numero', m.numero) && tem('representante', m.representante) && tem('cidade', m.cidade)
       && (!col.entrega || m.entrega === col.entrega) && (!col.etapa || m.etapa === col.etapa) && (!col.prebaixa || (col.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (col.prebaixa === 'sim') === !!m.prebaixa))
       && (!col.situacao || (col.situacao === 'atrasado' ? m.diasAtraso > 0 : col.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
   }), [q.data, col]);
+  const linhas = useMemo(() => {
+    if (!ordemAtual) return linhasFiltradas;
+    const f = valorOrdem[ordemAtual.campo];
+    return [...linhasFiltradas].sort((a, b) => { const x = f(a), y = f(b); const r = x < y ? -1 : x > y ? 1 : 0; return ordemAtual.desc ? -r : r; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linhasFiltradas, ordemAtual?.campo, ordemAtual?.desc]);
   const total = linhas.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0);
   const baixados = aba === 'acertadas';
   const totalVendido = linhas.reduce((a, m) => a + (m.valorVendido ?? 0), 0);
@@ -94,7 +114,7 @@ export function Maletas() {
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead>
-            <tr><th>Nº</th><th>Representante</th><th>Cidade</th><th className="num">Peças</th><th className="num">Valor</th>{baixados && <th className="num">Vendido</th>}<th>Retirada</th><th>Acerto até</th><th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
+            <tr><Th campo="numero">Nº</Th><Th campo="representante">Representante</Th><Th campo="cidade">Cidade</Th><th className="num">Peças</th><Th campo="valor" num>Valor</Th>{baixados && <Th campo="vendido" num>Vendido</Th>}<Th campo="retirada">Retirada</Th>{baixados ? <Th campo="baixa">Baixado em</Th> : <Th campo="acerto">Acerto até</Th>}<th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
             {filtrosAbertos && (
               <tr className="filtros-cabecalho">
                 <th><input value={col.numero ?? ''} onChange={(e) => setCol({ ...col, numero: e.target.value })} placeholder="Nº" style={{ width: 70 }} /></th>
@@ -119,7 +139,11 @@ export function Maletas() {
                 <td className="num">{reais(m.status === 'aberta' ? m.valor : m.valorEnviado)}</td>
                 {baixados && <td className="num"><b>{reais(m.valorVendido ?? 0)}</b>{m.valorEnviado > 0 && <div className="muted" style={{ fontSize: 12 }}>{Math.round(((m.valorVendido ?? 0) * 100) / m.valorEnviado)}% do enviado</div>}</td>}
                 <td>{data(m.dataRetirada)}</td>
-                <td>{data(m.dataLimite)}{m.acertadaEm && <div className="muted" style={{ fontSize: 12 }}>baixado {data(String(m.acertadaEm).slice(0, 10))}</div>}</td>
+                {baixados ? (
+                  <td><b>{m.acertadaEm ? data(String(m.acertadaEm).slice(0, 10)) : '—'}</b><div className="muted" style={{ fontSize: 12 }}>acerto até {data(m.dataLimite)}</div></td>
+                ) : (
+                  <td>{data(m.dataLimite)}{m.acertadaEm && <div className="muted" style={{ fontSize: 12 }}>baixado {data(String(m.acertadaEm).slice(0, 10))}</div>}</td>
+                )}
                 <td>{m.entrega === 'envio' ? 'Envio' : 'Retirada'}</td>
                 <td>{m.status === 'aberta' ? <EtapaMaleta etapa={m.etapa} /> : <span className="muted">—</span>}</td>
                 <td>{m.prebaixaPagaEm ? <span className="etiqueta ok">Boleto pago</span> : m.prebaixaBoleto ? <span className="etiqueta alerta">Boleto enviado</span> : m.prebaixa ? <span className="etiqueta alerta">Informada</span> : <span className="muted">—</span>}</td>

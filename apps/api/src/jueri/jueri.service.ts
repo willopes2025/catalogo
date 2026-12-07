@@ -868,6 +868,12 @@ export class JueriService {
 
   private slugs: Set<string> | null = null;
 
+  /** Data de cadastro no Jueri: vira a data de cadastro aqui (para ordenar a rede por quem entrou primeiro/último). */
+  private dataCadastro(r: Reg): { criadoEm?: Date } {
+    const d = dataISO(pegar(r, 'created_at', 'data_cadastro', 'dt_cadastro', 'data_criacao'));
+    return d ? { criadoEm: new Date(`${d}T12:00:00-03:00`) } : {};
+  }
+
   /** Acha pelo id do Jueri; senão pelo documento num cadastro que ainda não veio do Jueri; senão cria. */
   private async upsertPessoa(tx: Tx, p: Parte, valores: Record<string, unknown> & { tipo: 'representante' | 'cliente' | 'fornecedor'; idJueri: string; nome: string; documento: string | null }, soNaCriacao: Record<string, unknown> = {}) {
     const [porId] = await tx.select({ id: pessoas.id }).from(pessoas).where(eq(pessoas.idJueri, valores.idJueri));
@@ -923,6 +929,7 @@ export class JueriService {
           observacaoInterna: txt(r.observacao_interna),
           camposExtras: limpa({ 'Supervisor no Jueri': txt(r.supervisor_nome), 'Comissão de líder no Jueri': faixasLider && faixasLider !== '[]' ? faixasLider : null, 'Site': txt(r.website), 'Segmento (código no Jueri)': txt(r.fk_segmento_revendedor_id) }),
           idJueri: `rev:${r.id}`,
+          ...this.dataCadastro(r),
         };
         const id = await this.upsertPessoa(tx, pr, valores, { limiteCredito: regras.limiteInicial });
         const gerente = pegar(r, 'gerente', 'fk_revendedor_gerente_id');
@@ -954,6 +961,7 @@ export class JueriService {
           status: ativo(r) ? ('ativo' as const) : ('inativo' as const),
           observacao: txt(r.observacao),
           idJueri: `rep:${r.id}`,
+          ...this.dataCadastro(r),
         };
         const id = await this.upsertPessoa(tx, prep, valores, { limiteCredito: regras.limiteInicial, comissaoPb: op.comissaoRepresentantePb });
         // A comissão de representante só é posta se ninguém mudou à mão.
