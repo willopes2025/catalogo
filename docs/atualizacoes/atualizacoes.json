@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T10:40:00-03:00",
+  "atualizadoEm": "2026-12-07T13:15:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -13,6 +13,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Trocar o local da venda mesmo sem estoque no local certo: quando faltar a peça, aparece \"Trocar mesmo sem estoque (fica negativo)\". O saldo fica negativo e a venda fica anotada para acertar no inventário. (A venda nova sem estoque já era possível pela confirmação na hora de finalizar.)"
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Configurações › Empresas › Lojas: ao salvar ou criar uma loja aparece a confirmação (\"✓ Alterações da loja salvas\" / \"✓ Loja criada\") e o botão mostra \"Salvando…\", para não parecer que a tela travou."
         }
       ]
     },

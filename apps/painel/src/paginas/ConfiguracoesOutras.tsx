@@ -370,15 +370,16 @@ function Lojas({ empresasLista, editavel }: { empresasLista: any[]; editavel: bo
   const q = useQuery({ queryKey: ['lojas-cadastro'], queryFn: () => api<LojaLinha[]>('/empresas/lojas') });
   const [nova, setNova] = useState<null | { nome: string; cidade: string; cnpjProprio: boolean; empresaId: string; cnpj: string; razaoSocial: string; inscricaoEstadual: string; uf: string; endereco: string }>(null);
   const [edit, setEdit] = useState<Record<string, Partial<LojaLinha>>>({});
+  const [aviso, setAviso] = useState<string | null>(null);
   const cnpj = useConsulta('cnpj');
   const atualizar = () => { qc.invalidateQueries({ queryKey: ['lojas-cadastro'] }); qc.invalidateQueries({ queryKey: ['empresas'] }); qc.invalidateQueries({ queryKey: ['locais'] }); };
   const criar = useMutation({
     mutationFn: (n: NonNullable<typeof nova>) => api('/empresas/lojas', { corpo: { nome: n.nome, cidade: n.cidade || null, cnpjProprio: n.cnpjProprio, ...(n.cnpjProprio ? { empresa: { nome: n.nome, cnpj: n.cnpj, razaoSocial: n.razaoSocial || null, inscricaoEstadual: n.inscricaoEstadual || null, cidade: n.cidade || null, uf: n.uf || null, endereco: n.endereco || null } } : { empresaId: n.empresaId }) } }),
-    onSuccess: () => { setNova(null); atualizar(); },
+    onSuccess: (_r, n) => { setNova(null); setAviso(`✓ Loja "${n.nome}" criada. Ela já tem estoque e caixa próprios: coloque as peças por Estoque › Transferência ou Entrada.`); atualizar(); },
   });
   const salvar = useMutation({
     mutationFn: ({ id, d }: { id: string; d: Partial<LojaLinha> }) => api(`/empresas/lojas/${id}`, { metodo: 'PATCH', corpo: d }),
-    onSuccess: (_r, v) => { setEdit((x) => { const n = { ...x }; delete n[v.id]; return n; }); atualizar(); },
+    onSuccess: (_r, v) => { setEdit((x) => { const n = { ...x }; delete n[v.id]; return n; }); setAviso(v.d.ativo === undefined ? `✓ Alterações da loja salvas.` : v.d.ativo ? '✓ Loja reativada.' : '✓ Loja desativada.'); atualizar(); },
   });
   const matriz = empresasLista.find((e) => e.tipo === 'matriz');
   return (
@@ -418,6 +419,7 @@ function Lojas({ empresasLista, editavel }: { empresasLista: any[]; editavel: bo
           </div>
         </div>
       )}
+      {aviso && <div className="aviso ok flex entre" style={{ gap: 8 }}><span>{aviso}</span><button className="link" onClick={() => setAviso(null)}>✕</button></div>}
       {salvar.error && <Erro erro={salvar.error} />}
       {q.isLoading ? <Carregando /> : (
         <div style={{ overflowX: 'auto' }}>
@@ -435,7 +437,7 @@ function Lojas({ empresasLista, editavel }: { empresasLista: any[]; editavel: bo
                     <td>{l.ativo ? <span className="etiqueta ok">Ativa</span> : <span className="etiqueta neutra">Desativada</span>}</td>
                     {editavel && (
                       <td className="flex" style={{ gap: 6 }}>
-                        <button className="botao pequeno" disabled={!edit[l.id] || salvar.isPending} onClick={() => salvar.mutate({ id: l.id, d: { nome: e.nome, cidade: e.cidade || null, empresaId: e.empresaId } })}>Salvar</button>
+                        <button className="botao pequeno" disabled={!edit[l.id] || salvar.isPending} onClick={() => { setAviso(null); salvar.mutate({ id: l.id, d: { nome: e.nome, cidade: e.cidade || null, empresaId: e.empresaId } }); }}>{salvar.isPending && salvar.variables?.id === l.id ? 'Salvando…' : edit[l.id] ? 'Salvar' : 'Salvo'}</button>
                         <button className="botao claro pequeno" disabled={salvar.isPending} onClick={() => salvar.mutate({ id: l.id, d: { ativo: !l.ativo } })}>{l.ativo ? 'Desativar' : 'Reativar'}</button>
                       </td>
                     )}
