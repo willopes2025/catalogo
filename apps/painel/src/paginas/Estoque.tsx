@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
@@ -131,10 +131,90 @@ function Movimentar({ tipo, locais }: { tipo: 'entrada' | 'transferencia'; locai
           </div>
         )}
       </div>
+      {tipo === 'transferencia' && origemId && <EscolherDoEstoque localId={origemId} itens={itens} mudar={setItens} />}
       <div className="cartao"><Leitor itens={itens} mudar={setItens} exigirSaldo localId={tipo === 'transferencia' && origemId && !semSaldo ? origemId : undefined} /></div>
       {m.error && <Erro erro={m.error} />}
       {m.isSuccess && <div className="aviso ok">{tipo === 'entrada' ? 'Entrada registrada.' : 'Transferência registrada.'}</div>}
       <div><button className="botao" disabled={!itens.length || !destinoId || (tipo === 'transferencia' && !origemId) || m.isPending} onClick={() => m.mutate()}>{tipo === 'entrada' ? 'Registrar entrada' : 'Transferir'}</button></div>
+    </div>
+  );
+}
+
+interface LinhaSaldo { id: string; codigoBarras: string; referencia: string; descricao: string; foto: string | null; categoria: string | null; preco: number; custo: number; quantidade: number }
+
+/** Transferência por lista: filtra o estoque da origem (categoria, nome) e marca as peças — uma a uma ou todas. */
+function EscolherDoEstoque({ localId, itens, mudar }: { localId: string; itens: ItemLido[]; mudar: (i: ItemLido[]) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [categoriaId, setCategoriaId] = useState('');
+  const [busca, setBusca] = useState('');
+  const [buscaQ, setBuscaQ] = useState('');
+  const [marcadas, setMarcadas] = useState<Record<string, number>>({});
+  const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; caminho: string }[]>('/produtos/categorias'), enabled: aberto });
+  const q = useQuery({
+    queryKey: ['saldos-escolher', localId, categoriaId, buscaQ],
+    queryFn: () => api<LinhaSaldo[]>(`/estoque/saldos?${new URLSearchParams({ localId, comSaldo: '1', ...(categoriaId ? { categoriaId } : {}), ...(buscaQ ? { busca: buscaQ } : {}) })}`),
+    enabled: aberto,
+  });
+  useEffect(() => { const t = setTimeout(() => setBuscaQ(busca.trim()), 350); return () => clearTimeout(t); }, [busca]);
+  const jaNaLista = new Map(itens.map((i) => [i.produtoId, i.quantidade]));
+  const linhas = (q.data ?? []).map((l) => ({ ...l, livre: Math.max(0, l.quantidade - (jaNaLista.get(l.id) ?? 0)) })).filter((l) => l.livre > 0);
+  const todasMarcadas = linhas.length > 0 && linhas.every((l) => marcadas[l.id]);
+  const nMarcadas = Object.keys(marcadas).length;
+  const pecas = Object.values(marcadas).reduce((a, b) => a + b, 0);
+  const marcar = (l: (typeof linhas)[number], sim: boolean) => setMarcadas((m) => { const n = { ...m }; if (sim) n[l.id] = l.livre; else delete n[l.id]; return n; });
+  const incluir = () => {
+    const porId = new Map((q.data ?? []).map((l) => [l.id, l]));
+    const novos = [...itens];
+    for (const [id, qtd] of Object.entries(marcadas)) {
+      const l = porId.get(id);
+      if (!l || qtd <= 0) continue;
+      const i = novos.findIndex((x) => x.produtoId === id);
+      if (i >= 0) novos[i] = { ...novos[i], quantidade: novos[i].quantidade + qtd };
+      else novos.push({ produtoId: id, codigoBarras: l.codigoBarras, referencia: l.referencia, descricao: l.descricao, foto: l.foto, preco: l.preco, custo: l.custo, quantidade: qtd });
+    }
+    mudar(novos);
+    setMarcadas({});
+  };
+  if (!aberto) return <div><button className="botao claro" onClick={() => setAberto(true)}>☑ Escolher peças na lista do estoque (por categoria, uma a uma ou todas)</button></div>;
+  return (
+    <div className="cartao coluna" style={{ gap: 10 }}>
+      <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Escolher no estoque da origem</h3>
+        <button className="link" onClick={() => { setAberto(false); setMarcadas({}); }}>Fechar a lista</button>
+      </div>
+      <div className="flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <select value={categoriaId} onChange={(e) => { setCategoriaId(e.target.value); setMarcadas({}); }} style={{ flex: '1 1 220px' }}>
+          <option value="">Todas as categorias</option>
+          {cats.data?.map((c) => <option key={c.id} value={c.id}>{c.caminho}</option>)}
+        </select>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Filtrar por nome, código ou referência" style={{ flex: '2 1 260px' }} />
+      </div>
+      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
+        <>
+          <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <label className="check"><input type="checkbox" checked={todasMarcadas} onChange={(e) => setMarcadas(e.target.checked ? Object.fromEntries(linhas.map((l) => [l.id, l.livre])) : {})} disabled={!linhas.length} /> <b>Selecionar todas ({linhas.length} peça{linhas.length === 1 ? '' : 's'} · {linhas.reduce((a, l) => a + l.livre, 0)} unidades)</b></label>
+            <button className="botao" disabled={!nMarcadas} onClick={incluir}>Incluir {nMarcadas ? `${nMarcadas} peça(s) · ${pecas} un.` : 'selecionadas'} na transferência</button>
+          </div>
+          <div style={{ maxHeight: 420, overflow: 'auto', border: '1px solid var(--linha)', borderRadius: 8 }}>
+            <table className="tabela">
+              <thead><tr><th style={{ width: 36 }} /><th /><th>Peça</th><th>Categoria</th><th className="num">Tem aqui</th><th className="num">Levar</th></tr></thead>
+              <tbody>
+                {linhas.map((l) => (
+                  <tr key={l.id} className="clicavel" onClick={() => marcar(l, !marcadas[l.id])}>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!marcadas[l.id]} onChange={(e) => marcar(l, e.target.checked)} /></td>
+                    <td onClick={(e) => e.stopPropagation()}><FotoPeca src={l.foto} alt={l.descricao} /></td>
+                    <td>{l.descricao}<div className="muted" style={{ fontSize: 12 }}>{l.referencia} · {l.codigoBarras}</div></td>
+                    <td>{l.categoria ?? '—'}</td>
+                    <td className="num">{l.livre}</td>
+                    <td className="num" onClick={(e) => e.stopPropagation()}>{marcadas[l.id] ? <input type="number" min={1} max={l.livre} value={marcadas[l.id]} onChange={(e) => setMarcadas({ ...marcadas, [l.id]: Math.max(1, Math.min(l.livre, Number(e.target.value) || 1)) })} style={{ width: 64 }} /> : <span className="muted">—</span>}</td>
+                  </tr>
+                ))}
+                {!linhas.length && <tr><td colSpan={6} className="vazio">Nenhuma peça com estoque aqui{categoriaId || buscaQ ? ' com esse filtro' : ''}.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }

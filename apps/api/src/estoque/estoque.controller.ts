@@ -93,11 +93,12 @@ export class EstoqueController {
 
   @Get('saldos')
   @Permissao('estoque', 'ver')
-  async saldos(@Query('localId') localId?: string, @Query('busca') busca?: string, @Query('critico') critico?: string, @Query('comSaldo') comSaldoQ?: string) {
+  async saldos(@Query('localId') localId?: string, @Query('busca') busca?: string, @Query('critico') critico?: string, @Query('comSaldo') comSaldoQ?: string, @Query('categoriaId') categoriaId?: string) {
     // Só o que tem peça no local (padrão quando escolhe um local): assim aparece o estoque inteiro, sem cortar em 300.
     const comSaldo = comSaldoQ === '1' || (comSaldoQ !== '0' && !!localId);
     const filtros = [eq(produtos.ativo, true)];
     if (busca?.trim()) filtros.push(filtroBuscaProduto(busca)!);
+    if (categoriaId && /^[0-9a-f-]{36}$/i.test(categoriaId)) filtros.push(eq(produtos.categoriaId, categoriaId));
     const total = localId
       ? sql<number>`coalesce((select quantidade from ${saldos} s where s.produto_id = ${produtos.id} and s.local_id = ${localId}),0)::int`
       : sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo <> 'maleta'),0)::int`;

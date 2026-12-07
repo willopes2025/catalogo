@@ -52,7 +52,7 @@ export function Acerto() {
           }),
       );
       const r = reaberto.data!;
-      setOp((o) => ({ ...o, ...(r.forma === 'avista' || r.forma === 'prazo' ? { forma: r.forma } : {}), ...(r.modalidade ? { modalidade: r.modalidade } : {}), parcial: !!r.parcial, parcelas: r.parcelas ?? 1 }));
+      setOp((o) => ({ ...o, ...(r.forma === 'avista' || r.forma === 'prazo' ? { forma: r.forma } : {}), ...(r.modalidade ? { modalidade: r.modalidade } : {}), parcial: !!r.parcial, parcelas: Math.max(1, r.parcelas ?? 1) }));
       return;
     }
     if (conf) {

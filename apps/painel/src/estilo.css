@@ -235,7 +235,10 @@ input.invalido { border-color: var(--erro); }
 .busca-peca .sugestoes { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); background: var(--papel, #fff); border: 1px solid var(--linha); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); max-height: 360px; overflow-y: auto; }
 .busca-peca .sugestao { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--linha); background: none; text-align: left; font: inherit; cursor: pointer; }
 .busca-peca .sugestao:hover, .busca-peca .sugestao.ativa { background: var(--creme-2); }
-.busca-peca .sugestao .info { flex: 1; min-width: 0; }
+.busca-peca .sugestao .info { flex: 1 1 auto; min-width: 0; }
+/* A foto (botão de ampliar) não pode esticar: senão a descrição fica espremida na direita. */
+.busca-peca .sugestao > .foto-peca, .busca-peca .sugestao > .miniatura { flex: 0 0 auto; width: auto; }
+.busca-peca .sugestao > div:last-child { flex: 0 0 auto; }
 .busca-peca .sugestao .info small { display: block; color: var(--suave); }
 
 /* Lista de variáveis ao digitar "{" (TextoComVariaveis) */

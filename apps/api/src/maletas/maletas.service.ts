@@ -827,7 +827,7 @@ export class MaletasService {
     if (depois) return null;
     const d = (e.dados ?? {}) as { motivo?: string; acerto?: { data?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number }; itens?: Record<string, { vendida: number; devolvida: number; perdida: number }> };
     if (!d.itens) return null;
-    return { em: e.criadoEm, motivo: d.motivo ?? null, data: d.acerto?.data ?? null, forma: d.acerto?.forma ?? null, modalidade: d.acerto?.modalidade ?? null, parcial: d.acerto?.parcial ?? false, parcelas: d.acerto?.parcelas ?? 1, itens: d.itens };
+    return { em: e.criadoEm, motivo: d.motivo ?? null, data: d.acerto?.data ?? null, forma: d.acerto?.forma ?? null, modalidade: d.acerto?.modalidade ?? null, parcial: d.acerto?.parcial ?? false, parcelas: Math.max(1, d.acerto?.parcelas ?? 1), itens: d.itens };
   }
 
   /** Parcela de um acerto desta maleta, travada para mexer. */

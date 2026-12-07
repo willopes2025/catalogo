@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T15:45:00-03:00",
+  "atualizadoEm": "2026-12-07T16:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -25,6 +25,18 @@
         {
           "area": "Maletas",
           "texto": "Reabrir o acerto como no Jueri: na maleta, \"Reabrir e corrigir o acerto\" desfaz o fechamento e leva direto para a tela de acerto com tudo como estava lançado (vendidas, devolvidas e perdidas). É só mudar a peça errada e finalizar de novo; as parcelas antigas são canceladas e o que já foi pago vira crédito abatido no acerto novo. Estornar só algumas peças continua como opção secundária."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Estoque › Transferência: botão \"Escolher peças na lista do estoque\". Filtra o estoque da origem por categoria e nome, marca as peças uma a uma ou \"Selecionar todas\", ajusta a quantidade e inclui tudo na transferência de uma vez (ex.: todos os óculos do depósito para a loja)."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Corrigida a lista de sugestões da busca de peça (transferência, entrada, venda, maleta): com foto, a descrição ficava espremida num canto da tela."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Corrigido o erro \"Parcelas: esperava que o número fosse >= 1\" ao fechar de novo um acerto reaberto que não tinha valor a pagar."
         }
       ]
     },
