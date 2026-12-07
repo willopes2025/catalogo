@@ -283,6 +283,34 @@ test('conferência da maleta: saída (tira o que faltou) e volta com pré-baixa 
   assert.equal((await ok('GET', `/maletas/${m.id}`)).status, 'acertada');
 });
 
+test('estorno parcial com o acerto ainda não pago: refaz a conta e baixa a parcela (sem virar crédito), no acerto em que a peça foi vendida', async () => {
+  const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 2 }, { codigoBarras: ctx.prods[1].codigoBarras, quantidade: 1 }] });
+  const det = await ok('GET', `/maletas/${m.id}`);
+  const [a, b] = [det.itens.find((i) => i.codigoBarras === ctx.prods[0].codigoBarras), det.itens.find((i) => i.codigoBarras === ctx.prods[1].codigoBarras)];
+  const ac = await ok('POST', `/maletas/${m.id}/acerto`, { forma: 'avista', modalidade: 'presencial', parcial: false, itens: [{ produtoId: a.produtoId, vendida: 2, devolvida: 0, perdida: 0 }, { produtoId: b.produtoId, vendida: 1, devolvida: 0, perdida: 0 }], parcelas: 1, formaPagamento: 'pix', pagoAgora: false, usarCredito: false });
+  const pb = ac.resultado.comissaoPb;
+  const credAntes = (await ok('GET', `/pessoas/${ctx.rep.id}/creditos`)).saldo;
+  // 1º estorno: uma peça A não foi vendida.
+  const e1 = await ok('POST', `/maletas/${m.id}/estornar-parcial`, { motivo: 'teste', itens: [{ produtoId: a.produtoId, vendida: 1, devolvida: 0, perdida: 0 }] });
+  assert.equal(e1.credito, 0, 'acerto não pago: nada vira crédito');
+  assert.ok(e1.parcelaReduzida > 0);
+  // Ela devolve a peça (acerto só de devolução, valor zero).
+  await ok('POST', `/maletas/${m.id}/acerto`, { forma: 'avista', modalidade: 'presencial', parcial: false, itens: [{ produtoId: a.produtoId, vendida: 0, devolvida: 1, perdida: 0 }], parcelas: 1, formaPagamento: 'pix', pagoAgora: false, usarCredito: false });
+  // 2º estorno: a peça B também não foi vendida. Tem de sair do primeiro acerto, não do de devolução.
+  const e2 = await ok('POST', `/maletas/${m.id}/estornar-parcial`, { motivo: 'teste', itens: [{ produtoId: b.produtoId, vendida: 1, devolvida: 0, perdida: 0 }] });
+  assert.equal(e2.credito, 0);
+  await ok('POST', `/maletas/${m.id}/acerto`, { forma: 'avista', modalidade: 'presencial', parcial: false, itens: [{ produtoId: b.produtoId, vendida: 0, devolvida: 1, perdida: 0 }], parcelas: 1, formaPagamento: 'pix', pagoAgora: false, usarCredito: false });
+  assert.equal((await ok('GET', `/pessoas/${ctx.rep.id}/creditos`)).saldo, credAntes, 'nenhum crédito parado');
+  const vendido = a.preco;
+  const comissao = Math.round((vendido * pb) / 10000);
+  const termo = await ok('GET', `/maletas/${m.id}/termo`);
+  assert.equal(termo.totais.valorVendido, vendido);
+  assert.equal(termo.totais.comissao, comissao, 'comissão do termo sobre o que ficou vendido');
+  assert.equal(termo.totais.valorAPagar, vendido - comissao);
+  const fim = await ok('GET', `/maletas/${m.id}`);
+  assert.deepEqual(fim.parcelasAcerto.filter((p) => p.status === 'aberto').map((p) => p.valor), [vendido - comissao], 'a parcela em aberto já é o valor certo');
+});
+
 test('alterar a maleta: trocar a consignatária (crédito e promissória) e mudar a data do acerto (gerência direto, os outros pedem autorização)', async () => {
   const cpf = (base) => { const d = String(base).padStart(9, '0').slice(0, 9).split('').map(Number); for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += d[i] * (n + 1 - i); const r = (s * 10) % 11; d.push(r === 10 ? 0 : r); } return d.join(''); };
   const nova = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Nova Consignataria Teste', documento: cpf(772000011), telefone1: '27997720011', cidade: 'Serra', uf: 'ES', modeloTrabalho: 'consignado', limiteCredito: 100000 });

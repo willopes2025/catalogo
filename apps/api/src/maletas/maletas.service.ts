@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
 import {
+  aplicarPercentual,
   calcularAcerto,
   diasEntre,
   gerarParcelas,
@@ -694,16 +695,20 @@ export class MaletasService {
       const [m] = await tx.select().from(maletas).where(eq(maletas.id, id)).for('update');
       if (!m) throw new NotFoundException('Maleta não encontrada.');
       if (m.status === 'cancelada') throw new BadRequestException('Maleta cancelada não tem acerto para estornar.');
-      const [a] = await tx.select().from(acertos).where(eq(acertos.maletaId, id)).orderBy(sql`${acertos.criadoEm} desc`).limit(1);
-      if (!a) throw new BadRequestException('Esta maleta não tem acerto para estornar.');
+      const todos = await tx.select().from(acertos).where(eq(acertos.maletaId, id)).orderBy(sql`${acertos.criadoEm} desc`);
+      if (!todos.length) throw new BadRequestException('Esta maleta não tem acerto para estornar.');
       const escolhidos = itens.filter((i) => i.vendida + i.devolvida + i.perdida > 0);
       if (!escolhidos.length) throw new BadRequestException('Escolha ao menos uma peça para estornar.');
+      // O acerto em que a peça foi vendida/perdida (não necessariamente o último: pode haver acertos depois, só de devolução).
+      type Lanc = { produtoId: string; quantidade: number; preco: number };
+      const lancou = (x: (typeof todos)[number], k: 'itensVendidos' | 'itensPerdidos', pid: string) => ((x.resultado as Record<string, unknown>)?.[k] as Lanc[] | undefined)?.some((l) => l.produtoId === pid && l.quantidade > 0);
+      const a = todos.find((x) => escolhidos.some((i) => (i.vendida && lancou(x, 'itensVendidos', i.produtoId)) || (i.perdida && lancou(x, 'itensPerdidos', i.produtoId)))) ?? todos[0];
       const res = (a.resultado ?? {}) as { comissaoPb?: number };
       const comissaoPb = Number(res.comissaoPb ?? 0);
       const regras = (a.regras ?? {}) as { perdidaPeloCusto?: boolean };
       const ref = { referenciaTipo: 'maleta', referenciaId: id, usuarioId, permitirNegativo: true, motivo: `Estorno parcial do acerto: ${motivo}` };
-      let credito = 0;
       let vendidoEstornado = 0;
+      let perdidasEstornadas = 0;
       const resumo: string[] = [];
       for (const i of escolhidos) {
         const [it] = await tx
@@ -738,19 +743,55 @@ export class MaletasService {
           .update(maletaItens)
           .set({ vendida: sql`${maletaItens.vendida} - ${i.vendida}`, devolvida: sql`${maletaItens.devolvida} - ${i.devolvida}`, perdida: sql`${maletaItens.perdida} - ${i.perdida}` })
           .where(and(eq(maletaItens.maletaId, id), eq(maletaItens.produtoId, i.produtoId)));
-        // O que ela pagou por essas peças no acerto volta como crédito: venda sem a comissão; perdida pelo valor cobrado.
-        credito += Math.round(it.it.preco * i.vendida * (1 - comissaoPb / 10000));
-        credito += (regras.perdidaPeloCusto === false ? it.it.preco : it.it.custo) * i.perdida;
         vendidoEstornado += it.it.preco * i.vendida;
+        perdidasEstornadas += (regras.perdidaPeloCusto === false ? it.it.preco : it.it.custo) * i.perdida;
         resumo.push(`${it.descricao} (${[i.vendida && `${i.vendida} vendida`, i.devolvida && `${i.devolvida} devolvida`, i.perdida && `${i.perdida} perdida`].filter(Boolean).join(', ')})`);
       }
+      // Refaz a conta do acerto sem essas peças (vendido, comissão, perdidas, total), como se não tivessem entrado nele.
+      let credito = 0;
+      let parcelaReduzida = 0;
+      if (vendidoEstornado || perdidasEstornadas) {
+        const r = { ...(a.resultado as Record<string, unknown>) } as Record<string, any>;
+        const num = (k: string) => Number(r[k] ?? 0);
+        const tirar = (k: 'itensVendidos' | 'itensPerdidos', campo: 'vendida' | 'perdida') => {
+          if (!Array.isArray(r[k])) return;
+          const lista: Lanc[] = (r[k] as Lanc[]).map((l) => ({ ...l }));
+          for (const i of escolhidos) {
+            let n = i[campo];
+            for (const l of lista) if (n && l.produtoId === i.produtoId) { const t = Math.min(n, l.quantidade); l.quantidade -= t; n -= t; }
+          }
+          r[k] = lista.filter((l) => l.quantidade > 0);
+        };
+        tirar('itensVendidos', 'vendida');
+        tirar('itensPerdidos', 'perdida');
+        const totalVendido = Math.max(0, num('totalVendido') - vendidoEstornado);
+        const comissao = aplicarPercentual(totalVendido, comissaoPb);
+        const perdidas = Math.max(0, num('perdidas') - perdidasEstornadas);
+        const subtotal = totalVendido - comissao + perdidas + num('multa') + num('juros') + num('frete');
+        const creditoUsado = Math.min(num('creditoUsado'), Math.max(0, subtotal));
+        const totalAPagar = Math.max(0, subtotal - creditoUsado);
+        const reducao = a.totalAPagar - totalAPagar;
+        Object.assign(r, { totalVendido, comissao, liquidoVendas: totalVendido - comissao, perdidas, subtotal, creditoUsado, totalAPagar });
+        if (r.pecas) r.pecas = { ...r.pecas, vendidas: Math.max(0, Number(r.pecas.vendidas ?? 0) - escolhidos.reduce((t, i) => t + i.vendida, 0)), perdidas: Math.max(0, Number(r.pecas.perdidas ?? 0) - escolhidos.reduce((t, i) => t + i.perdida, 0)) };
+        await tx.update(acertos).set({ resultado: r, totalAPagar }).where(eq(acertos.id, a.id));
+        // A diferença sai primeiro das parcelas ainda em aberto (sem boleto/Pix emitido); o que já foi pago volta como crédito.
+        let falta = Math.max(0, reducao);
+        const abertas = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'acerto'), eq(titulos.origemId, a.id), eq(titulos.status, 'aberto'), sql`${titulos.cobrancaExternaId} is null`)).orderBy(desc(titulos.parcela));
+        for (const t of abertas) {
+          if (!falta) break;
+          const tira = Math.min(falta, t.valor);
+          await tx.update(titulos).set(t.valor - tira === 0 ? { valor: 0, status: 'cancelado' } : { valor: t.valor - tira }).where(eq(titulos.id, t.id));
+          falta -= tira;
+        }
+        parcelaReduzida = Math.max(0, reducao) - falta;
+        // Crédito usado no acerto que deixou de ser preciso também volta.
+        credito = falta + (num('creditoUsado') - creditoUsado);
+      }
       if (credito > 0) await tx.insert(creditos).values({ pessoaId: m.representanteId, valor: credito, descricao: `Estorno parcial do acerto da maleta nº ${m.numero}: ${motivo}`, origemTipo: 'estorno_acerto', origemId: a.id, usuarioId });
-      // O vendido do acerto deixa de contar essas peças (o próximo acerto conta de novo, se ela vendeu).
-      if (vendidoEstornado) await tx.update(acertos).set({ resultado: sql`jsonb_set(${acertos.resultado}, '{totalVendido}', to_jsonb(greatest(0, coalesce((${acertos.resultado}->>'totalVendido')::int, 0) - ${vendidoEstornado})))` }).where(eq(acertos.id, a.id));
       const nota = `Estorno parcial do acerto de ${a.data.split('-').reverse().join('/')}: ${resumo.join('; ')}. Motivo: ${motivo}`;
       await tx.update(maletas).set({ status: 'aberta', acertadaEm: null, observacaoInterna: sql`concat_ws(E'\n', ${maletas.observacaoInterna}, ${nota}::text)` }).where(eq(maletas.id, id));
-      await this.auditoria.registrar({ usuarioId, acao: 'estornar_acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { motivo, acertoId: a.id, itens: escolhidos, credito } }, tx);
-      return { ok: true, credito, pecas: escolhidos.reduce((t, i) => t + i.vendida + i.devolvida + i.perdida, 0) };
+      await this.auditoria.registrar({ usuarioId, acao: 'estornar_acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { motivo, acertoId: a.id, itens: escolhidos, credito, parcelaReduzida } }, tx);
+      return { ok: true, credito, parcelaReduzida, pecas: escolhidos.reduce((t, i) => t + i.vendida + i.devolvida + i.perdida, 0) };
     });
   }
 

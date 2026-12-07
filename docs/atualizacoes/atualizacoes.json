@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T16:20:00-03:00",
+  "atualizadoEm": "2026-12-07T20:55:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -49,6 +49,10 @@
         {
           "area": "Maletas",
           "texto": "Frete no fechamento do acerto: campo \"Frete (R$)\" na tela do acerto. O valor entra na conta (soma no que a consultora paga), aparece no histórico do pedido e na impressão."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Estorno parcial de peça refaz a conta do acerto: o vendido, a comissão e o valor a pagar saem sem a peça, e a parcela ainda em aberto diminui (antes a cobrança ficava igual e a diferença virava crédito). Só vira crédito o que já foi pago. O estorno também passa a mexer no acerto em que a peça foi vendida, e o termo do pedido sai com a comissão certa."
         }
       ]
     },

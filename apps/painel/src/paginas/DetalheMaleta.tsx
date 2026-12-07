@@ -379,14 +379,14 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
     setBusca('');
   };
   const parcial = useMutation({
-    mutationFn: () => api<{ credito: number; pecas: number }>(`/maletas/${maletaId}/estornar-parcial`, { corpo: { motivo: motivo.trim(), itens: escolhidas.map(([produtoId, q]) => ({ produtoId, ...q })) } }),
+    mutationFn: () => api<{ credito: number; pecas: number; parcelaReduzida?: number }>(`/maletas/${maletaId}/estornar-parcial`, { corpo: { motivo: motivo.trim(), itens: escolhidas.map(([produtoId, q]) => ({ produtoId, ...q })) } }),
     onSuccess: () => { qc.invalidateQueries(); },
   });
   if (parcial.data)
     return (
       <div className="cartao coluna aviso ok" style={{ marginBottom: 14 }}>
         <b>Estorno parcial feito.</b>
-        <span>{parcial.data.pecas} peça(s) voltaram para a maleta, que está aberta de novo. {parcial.data.credito > 0 ? `${reais(parcial.data.credito)} que ela já tinha pago por essas peças viraram crédito, abatido no próximo acerto. ` : ''}Agora inclua a peça esquecida (se for o caso) e faça o acerto do que faltou.</span>
+        <span>{parcial.data.pecas} peça(s) voltaram para a maleta, que está aberta de novo. A conta do acerto foi refeita sem essas peças. {parcial.data.parcelaReduzida ? `A parcela em aberto baixou ${reais(parcial.data.parcelaReduzida)}. ` : ''}{parcial.data.credito > 0 ? `${reais(parcial.data.credito)} que ela já tinha pago por essas peças viraram crédito, abatido no próximo acerto. ` : ''}Agora inclua a peça esquecida (se for o caso) e faça o acerto do que faltou.</span>
         <div><button className="botao claro" onClick={fechar}>Fechar</button></div>
       </div>
     );
