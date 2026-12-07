@@ -144,6 +144,16 @@ export class VendasController {
     return this.envio.enviar(id, { email: d.email || null, telefone: d.telefone || null }, u.id);
   }
 
+  /** Venda lançada no estoque errado: passa para o local certo (peças, caixa, financeiro e empresa da nota). */
+  @Post('vendas/:id/trocar-local')
+  async trocarLocal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    const d = validar(z.object({ localId: z.string().uuid('Escolha o local'), motivo: z.string().trim().min(5, 'Conte o motivo (ex.: lançada no estoque errado)').max(300) }), body);
+    await exigirLocalDeVenda(this.db, u.id, d.localId);
+    return this.svc.trocarLocal(id, d.localId, d.motivo, u.id);
+  }
+
   @Post('vendas/:id/cancelar')
   async cancelar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const v = await this.svc.obter(id);

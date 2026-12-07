@@ -144,6 +144,7 @@ export function DetalheVenda() {
           </div>
           {ativa && <EnviarParaCliente vendaId={id!} />}
           {ativa && !devolvendo && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && v.itens.some((i: any) => i.quantidade > i.devolvida) && <button className="botao claro" onClick={() => setDevolvendo(true)}>Devolver ou trocar peças</button>}
+          {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && !v.itens.some((i: any) => i.devolvida > 0) && <TrocarLocal vendaId={id!} localAtual={v.localId} nomeAtual={v.local} />}
           {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && Object.values(dev).some((x) => x > 0) && (
             <div className="cartao coluna">
               <h3>Devolução ou troca</h3>
@@ -194,6 +195,39 @@ function EnviarParaCliente({ vendaId }: { vendaId: string }) {
       )}
       {p && <button className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => setVer(!ver)}>{ver ? 'Esconder a mensagem' : 'Ver a mensagem'}</button>}
       {ver && p && <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, background: 'var(--creme-2)', padding: 10, borderRadius: 8, margin: 0 }}>{p.texto}</pre>}
+    </div>
+  );
+}
+
+/** Venda lançada no estoque errado: passa para o local certo (as peças voltam ao antigo e saem do novo). */
+function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; localAtual: string; nomeAtual: string }) {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const [localId, setLocalId] = useState('');
+  const [motivo, setMotivo] = useState('Lançada no estoque errado');
+  const locais = useQuery({ queryKey: ['locais', 'venda'], queryFn: () => api<any[]>('/vendas/locais'), enabled: aberto });
+  const trocar = useMutation({
+    mutationFn: () => api<{ local: string }>(`/vendas/${vendaId}/trocar-local`, { corpo: { localId, motivo } }),
+    onSuccess: () => { setAberto(false); setLocalId(''); qc.invalidateQueries({ queryKey: ['venda', vendaId] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
+  });
+  if (!aberto) return <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setAberto(true)}>Saiu do estoque errado? Trocar o local</button>;
+  const opcoes = (locais.data ?? []).filter((l) => l.id !== localAtual);
+  return (
+    <div className="cartao coluna" style={{ gap: 8 }}>
+      <h3 style={{ margin: 0 }}>Trocar o local da venda</h3>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Hoje sai de <b>{nomeAtual}</b>. As peças voltam para lá e saem do local escolhido; caixa, financeiro e a empresa da nota passam junto. Se já tem nota emitida, cancele a nota antes.</p>
+      <Campo rotulo="Passar para">
+        <select value={localId} onChange={(e) => setLocalId(e.target.value)} style={{ fontSize: 16 }}>
+          <option value="">Escolha</option>
+          {opcoes.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+        </select>
+      </Campo>
+      <Campo rotulo="Motivo"><input value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ fontSize: 16 }} /></Campo>
+      {trocar.error && <Erro erro={trocar.error} />}
+      <div className="flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="botao" disabled={!localId || motivo.trim().length < 5 || trocar.isPending} onClick={() => trocar.mutate()}>{trocar.isPending ? 'Trocando…' : 'Trocar o local'}</button>
+        <button className="botao claro" disabled={trocar.isPending} onClick={() => setAberto(false)}>Voltar</button>
+      </div>
     </div>
   );
 }

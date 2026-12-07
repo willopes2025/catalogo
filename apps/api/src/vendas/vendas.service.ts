@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
-import { caixaMovimentos, caixas, configuracoes, creditos, locaisEstoque, pessoas, produtos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
+import { caixaMovimentos, caixas, configuracoes, creditos, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
@@ -257,6 +257,51 @@ export class VendasService {
       .where(eq(vendaItens.vendaId, id));
     const pagamentos = await this.db.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
     return { ...v.v, cliente: v.cliente, clienteDocumento: v.clienteDocumento, local: v.local, itens, pagamentos };
+  }
+
+  /**
+   * Venda lançada no estoque errado (ex.: saiu do Depósito da matriz em vez da Loja): passa a venda para o local certo.
+   * As peças voltam ao local antigo e saem do novo; a venda, os títulos e o caixa passam para a empresa do novo local.
+   * Não cria venda nova nem conta a venda duas vezes nos relatórios.
+   */
+  async trocarLocal(id: string, localId: string, motivo: string, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
+      if (!v || v.status !== 'concluida') throw new BadRequestException('Venda não encontrada ou cancelada.');
+      if (v.localId === localId) throw new BadRequestException('A venda já está neste local.');
+      const [novo] = await tx.select().from(locaisEstoque).where(eq(locaisEstoque.id, localId));
+      if (!novo || !novo.ativo || novo.tipo === 'maleta') throw new BadRequestException('Escolha uma loja, depósito ou evento.');
+      const [antigo] = await tx.select().from(locaisEstoque).where(eq(locaisEstoque.id, v.localId));
+      const [nota] = await tx.select({ modelo: notasFiscais.modelo, numero: notasFiscais.numero }).from(notasFiscais).where(and(eq(notasFiscais.origemTipo, 'venda'), eq(notasFiscais.origemId, id), inArray(notasFiscais.status, ['pendente', 'processando', 'autorizada'])));
+      if (nota) throw new BadRequestException(`Esta venda já tem ${nota.modelo === 'nfe' ? 'NF-e' : 'NFC-e'}${nota.numero ? ` nº ${nota.numero}` : ''}, emitida pela empresa do local antigo. Cancele a nota, troque o local e emita de novo.`);
+      const itens = await tx.select().from(vendaItens).where(eq(vendaItens.vendaId, id));
+      if (itens.some((i) => i.devolvida > 0)) throw new BadRequestException('A venda já teve devolução: não dá para trocar o local.');
+      // Caixa: venda de balcão vai para o caixa aberto do novo local (o do local antigo precisa estar aberto ainda).
+      let caixaId: string | null = null;
+      if (v.caixaId) {
+        const [c] = await tx.select().from(caixas).where(eq(caixas.id, v.caixaId));
+        if (c?.status !== 'aberto') throw new BadRequestException('O caixa desta venda já foi fechado: não dá para trocar o local.');
+        const aberto = await this.caixaAberto(localId, tx);
+        if (!aberto) throw new BadRequestException(`Abra o caixa de ${novo.nome} antes de passar a venda para lá.`);
+        caixaId = aberto.id;
+        await tx.update(caixaMovimentos).set({ caixaId }).where(and(eq(caixaMovimentos.vendaId, id), eq(caixaMovimentos.caixaId, v.caixaId)));
+      }
+      // Estoque: o movimento de venda passa a sair do novo local (sem movimento a mais nos relatórios).
+      for (const i of itens) {
+        await tx.insert(saldos).values({ produtoId: i.produtoId, localId: v.localId, quantidade: i.quantidade }).onConflictDoUpdate({ target: [saldos.produtoId, saldos.localId], set: { quantidade: sql`${saldos.quantidade} + ${i.quantidade}` } });
+        const [s] = await tx.insert(saldos).values({ produtoId: i.produtoId, localId, quantidade: -i.quantidade }).onConflictDoUpdate({ target: [saldos.produtoId, saldos.localId], set: { quantidade: sql`${saldos.quantidade} - ${i.quantidade}` } }).returning();
+        if (s.quantidade < 0) {
+          const [p] = await tx.select({ d: produtos.descricao, c: produtos.codigoBarras }).from(produtos).where(eq(produtos.id, i.produtoId));
+          throw new BadRequestException(`${novo.nome} não tem estoque de ${p?.d ?? 'produto'} (${p?.c ?? ''}): faltam ${-s.quantidade}. Dê entrada ou transfira a peça para lá antes.`);
+        }
+      }
+      await tx.update(movimentos).set({ origemId: localId, motivo: sql`${movimentos.motivo} || ${` · local trocado de ${antigo?.nome ?? '?'} para ${novo.nome}`}` }).where(and(eq(movimentos.referenciaTipo, 'venda'), eq(movimentos.referenciaId, id), eq(movimentos.tipo, 'venda'), eq(movimentos.origemId, v.localId)));
+      const nota2 = `Local trocado de ${antigo?.nome ?? '?'} para ${novo.nome} em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: ${motivo}`;
+      await tx.update(vendas).set({ localId, empresaId: novo.empresaId, caixaId: v.caixaId ? caixaId : v.caixaId, observacao: v.observacao ? `${v.observacao}\n${nota2}` : nota2 }).where(eq(vendas.id, id));
+      await tx.update(titulos).set({ empresaId: novo.empresaId }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id)));
+      await this.auditoria.registrar({ usuarioId, acao: 'trocar_local', entidade: 'venda', entidadeId: id, dados: { de: v.localId, para: localId, motivo } }, tx);
+      return { ok: true, local: novo.nome };
+    });
   }
 
   /** Cancelamento no mesmo dia: devolve estoque, estorna caixa, cancela títulos e créditos usados. */

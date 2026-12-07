@@ -524,6 +524,27 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   assert.equal((await chamar('POST', '/caixas/abrir', { localId: ctx.loja.id })).status, 403);
   token = salvo;
   await ok('PATCH', `/usuarios/${u.id}`, { locaisVenda: [] });
+  // Venda lançada no estoque errado: troca o local sem contar duas vezes.
+  const saldoEm = async (localId, p) => (await ok('GET', `/produtos?${new URLSearchParams({ busca: p.codigoBarras, localId })}`)).itens.find((x) => x.id === p.id)?.saldoLocal ?? 0;
+  const pz = ctx.prods[1];
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: pz.codigoBarras, quantidade: 1 }] });
+  const errada = await ok('POST', '/vendas', { localId: ctx.deposito.id, tipo: 'avulsa', itens: [{ codigoBarras: pz.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: pz.preco }] });
+  const [dep0, loja0] = [await saldoEm(ctx.deposito.id, pz), await saldoEm(ctx.loja.id, pz)];
+  let loja1 = loja0;
+  if (loja0 < 1) {
+    const semPeca = await chamar('POST', `/vendas/${errada.id}/trocar-local`, { localId: ctx.loja.id, motivo: 'Lançada no estoque errado' });
+    assert.equal(semPeca.status, 400);
+    assert.match(semPeca.dados.mensagem, /não tem estoque/);
+    await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, itens: [{ codigoBarras: pz.codigoBarras, quantidade: 1 }] });
+    loja1 = await saldoEm(ctx.loja.id, pz);
+  }
+  await ok('POST', `/vendas/${errada.id}/trocar-local`, { localId: ctx.loja.id, motivo: 'Lançada no estoque errado' });
+  assert.equal(await saldoEm(ctx.deposito.id, pz), dep0 + 1, 'a peça volta ao depósito');
+  assert.equal(await saldoEm(ctx.loja.id, pz), loja1 - 1, 'e sai da loja');
+  const trocada = await ok('GET', `/vendas/${errada.id}`);
+  assert.equal(trocada.localId, ctx.loja.id);
+  assert.match(trocada.observacao, /Local trocado de .* para /);
+  assert.equal((await chamar('POST', `/vendas/${errada.id}/trocar-local`, { localId: ctx.loja.id, motivo: 'de novo aqui' })).status, 400, 'já está no local');
   // Enviar para a cliente: resumo da compra (e o link da nota, se houver) por WhatsApp/e-mail.
   const vv = (await ok('GET', '/vendas?aba=concluidas')).itens[0];
   const prev = await ok('GET', `/vendas/${vv.id}/envio`);

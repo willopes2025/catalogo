@@ -1,7 +1,17 @@
 {
-  "atualizadoEm": "2026-12-06T20:15:00-03:00",
+  "atualizadoEm": "2026-12-07T07:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-07",
+      "titulo": "Correção de venda lançada no estoque errado",
+      "itens": [
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda lançada no estoque errado (ex.: saiu do Depósito da matriz em vez da Loja): na venda, \"Saiu do estoque errado? Trocar o local\". As peças voltam para o local antigo e saem do certo; caixa, financeiro e a empresa da nota passam junto, sem contar a venda duas vezes. Se já tiver nota emitida, cancele a nota antes."
+        }
+      ]
+    },
     {
       "data": "2026-12-06",
       "titulo": "Venda por loja, venda no celular e envio para a cliente",
