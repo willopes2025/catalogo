@@ -264,7 +264,7 @@ export class VendasService {
    * As peças voltam ao local antigo e saem do novo; a venda, os títulos e o caixa passam para a empresa do novo local.
    * Não cria venda nova nem conta a venda duas vezes nos relatórios.
    */
-  async trocarLocal(id: string, localId: string, motivo: string, usuarioId: string) {
+  async trocarLocal(id: string, localId: string, motivo: string, usuarioId: string, semEstoque = false) {
     return this.db.transaction(async (tx) => {
       const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
       if (!v || v.status !== 'concluida') throw new BadRequestException('Venda não encontrada ou cancelada.');
@@ -290,16 +290,16 @@ export class VendasService {
       for (const i of itens) {
         await tx.insert(saldos).values({ produtoId: i.produtoId, localId: v.localId, quantidade: i.quantidade }).onConflictDoUpdate({ target: [saldos.produtoId, saldos.localId], set: { quantidade: sql`${saldos.quantidade} + ${i.quantidade}` } });
         const [s] = await tx.insert(saldos).values({ produtoId: i.produtoId, localId, quantidade: -i.quantidade }).onConflictDoUpdate({ target: [saldos.produtoId, saldos.localId], set: { quantidade: sql`${saldos.quantidade} - ${i.quantidade}` } }).returning();
-        if (s.quantidade < 0) {
+        if (s.quantidade < 0 && !semEstoque) {
           const [p] = await tx.select({ d: produtos.descricao, c: produtos.codigoBarras }).from(produtos).where(eq(produtos.id, i.produtoId));
           throw new BadRequestException(`${novo.nome} não tem estoque de ${p?.d ?? 'produto'} (${p?.c ?? ''}): faltam ${-s.quantidade}. Dê entrada ou transfira a peça para lá antes.`);
         }
       }
-      await tx.update(movimentos).set({ origemId: localId, motivo: sql`${movimentos.motivo} || ${` · local trocado de ${antigo?.nome ?? '?'} para ${novo.nome}`}` }).where(and(eq(movimentos.referenciaTipo, 'venda'), eq(movimentos.referenciaId, id), eq(movimentos.tipo, 'venda'), eq(movimentos.origemId, v.localId)));
-      const nota2 = `Local trocado de ${antigo?.nome ?? '?'} para ${novo.nome} em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: ${motivo}`;
+      await tx.update(movimentos).set({ origemId: localId, motivo: sql`${movimentos.motivo} || ${` · local trocado de ${antigo?.nome ?? '?'} para ${novo.nome}${semEstoque ? ' (sem estoque: acertar no inventário)' : ''}`}` }).where(and(eq(movimentos.referenciaTipo, 'venda'), eq(movimentos.referenciaId, id), eq(movimentos.tipo, 'venda'), eq(movimentos.origemId, v.localId)));
+      const nota2 = `Local trocado de ${antigo?.nome ?? '?'} para ${novo.nome}${semEstoque ? ' (sem estoque no local: acertar no inventário)' : ''} em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: ${motivo}`;
       await tx.update(vendas).set({ localId, empresaId: novo.empresaId, caixaId: v.caixaId ? caixaId : v.caixaId, observacao: v.observacao ? `${v.observacao}\n${nota2}` : nota2 }).where(eq(vendas.id, id));
       await tx.update(titulos).set({ empresaId: novo.empresaId }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id)));
-      await this.auditoria.registrar({ usuarioId, acao: 'trocar_local', entidade: 'venda', entidadeId: id, dados: { de: v.localId, para: localId, motivo } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'trocar_local', entidade: 'venda', entidadeId: id, dados: { de: v.localId, para: localId, motivo, semEstoque } }, tx);
       return { ok: true, local: novo.nome };
     });
   }

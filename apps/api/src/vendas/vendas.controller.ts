@@ -149,9 +149,9 @@ export class VendasController {
   async trocarLocal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const v = await this.svc.obter(id);
     this.exigir(u, v.tipo, 'editar');
-    const d = validar(z.object({ localId: z.string().uuid('Escolha o local'), motivo: z.string().trim().min(5, 'Conte o motivo (ex.: lançada no estoque errado)').max(300) }), body);
+    const d = validar(z.object({ localId: z.string().uuid('Escolha o local'), motivo: z.string().trim().min(5, 'Conte o motivo (ex.: lançada no estoque errado)').max(300), semEstoque: z.boolean().optional() }), body);
     await exigirLocalDeVenda(this.db, u.id, d.localId);
-    return this.svc.trocarLocal(id, d.localId, d.motivo, u.id);
+    return this.svc.trocarLocal(id, d.localId, d.motivo, u.id, !!d.semEstoque);
   }
 
   @Post('vendas/:id/cancelar')

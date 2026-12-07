@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T07:00:00-03:00",
+  "atualizadoEm": "2026-12-07T10:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -9,6 +9,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Venda lançada no estoque errado (ex.: saiu do Depósito da matriz em vez da Loja): na venda, \"Saiu do estoque errado? Trocar o local\". As peças voltam para o local antigo e saem do certo; caixa, financeiro e a empresa da nota passam junto, sem contar a venda duas vezes. Se já tiver nota emitida, cancele a nota antes."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Trocar o local da venda mesmo sem estoque no local certo: quando faltar a peça, aparece \"Trocar mesmo sem estoque (fica negativo)\". O saldo fica negativo e a venda fica anotada para acertar no inventário. (A venda nova sem estoque já era possível pela confirmação na hora de finalizar.)"
         }
       ]
     },

@@ -545,6 +545,15 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   assert.equal(trocada.localId, ctx.loja.id);
   assert.match(trocada.observacao, /Local trocado de .* para /);
   assert.equal((await chamar('POST', `/vendas/${errada.id}/trocar-local`, { localId: ctx.loja.id, motivo: 'de novo aqui' })).status, 400, 'já está no local');
+  // Sem estoque no local certo: dá para trocar mesmo assim (fica negativo, para acertar no inventário).
+  const evento = (await ok('GET', '/estoque/locais')).find((l) => l.tipo === 'evento');
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: pz.codigoBarras, quantidade: 1 }] });
+  const errada2 = await ok('POST', '/vendas', { localId: ctx.deposito.id, tipo: 'avulsa', itens: [{ codigoBarras: pz.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: pz.preco }] });
+  const ev0 = await saldoEm(evento.id, pz);
+  if (ev0 < 1) assert.equal((await chamar('POST', `/vendas/${errada2.id}/trocar-local`, { localId: evento.id, motivo: 'Lançada no estoque errado' })).status, 400);
+  await ok('POST', `/vendas/${errada2.id}/trocar-local`, { localId: evento.id, motivo: 'Lançada no estoque errado', semEstoque: true });
+  assert.equal(await saldoEm(evento.id, pz), ev0 - 1, 'saiu do evento mesmo sem estoque');
+  assert.match((await ok('GET', `/vendas/${errada2.id}`)).observacao, /sem estoque no local/);
   // Enviar para a cliente: resumo da compra (e o link da nota, se houver) por WhatsApp/e-mail.
   const vv = (await ok('GET', '/vendas?aba=concluidas')).itens[0];
   const prev = await ok('GET', `/vendas/${vv.id}/envio`);

@@ -207,7 +207,7 @@ function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; loca
   const [motivo, setMotivo] = useState('Lançada no estoque errado');
   const locais = useQuery({ queryKey: ['locais', 'venda'], queryFn: () => api<any[]>('/vendas/locais'), enabled: aberto });
   const trocar = useMutation({
-    mutationFn: () => api<{ local: string }>(`/vendas/${vendaId}/trocar-local`, { corpo: { localId, motivo } }),
+    mutationFn: (semEstoque?: boolean) => api<{ local: string }>(`/vendas/${vendaId}/trocar-local`, { corpo: { localId, motivo, semEstoque: semEstoque === true || undefined } }),
     onSuccess: () => { setAberto(false); setLocalId(''); qc.invalidateQueries({ queryKey: ['venda', vendaId] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
   });
   if (!aberto) return <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setAberto(true)}>Saiu do estoque errado? Trocar o local</button>;
@@ -225,7 +225,8 @@ function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; loca
       <Campo rotulo="Motivo"><input value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ fontSize: 16 }} /></Campo>
       {trocar.error && <Erro erro={trocar.error} />}
       <div className="flex" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button className="botao" disabled={!localId || motivo.trim().length < 5 || trocar.isPending} onClick={() => trocar.mutate()}>{trocar.isPending ? 'Trocando…' : 'Trocar o local'}</button>
+        <button className="botao" disabled={!localId || motivo.trim().length < 5 || trocar.isPending} onClick={() => trocar.mutate(false)}>{trocar.isPending ? 'Trocando…' : 'Trocar o local'}</button>
+        {/não tem estoque/.test((trocar.error as Error | null)?.message ?? '') && <button className="botao perigo" disabled={trocar.isPending} onClick={() => trocar.mutate(true)}>Trocar mesmo sem estoque (fica negativo)</button>}
         <button className="botao claro" disabled={trocar.isPending} onClick={() => setAberto(false)}>Voltar</button>
       </div>
     </div>
