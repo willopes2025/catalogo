@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T16:10:00-03:00",
+  "atualizadoEm": "2026-12-07T16:20:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -37,6 +37,18 @@
         {
           "area": "Maletas",
           "texto": "Corrigido o erro \"Parcelas: esperava que o número fosse >= 1\" ao fechar de novo um acerto reaberto que não tinha valor a pagar."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Pedidos baixados agora vêm ordenados pela data da baixa (mais recente primeiro), com a coluna \"Baixado em\". Dá para clicar no título das colunas para mudar a ordem."
+        },
+        {
+          "area": "Recrutamento",
+          "texto": "Lista de representantes ordenada pela data de cadastro (mais recentes primeiro), com a coluna \"Cadastro\" e a opção de ver das mais antigas ou por nome. Quem veio do Jueri passa a usar a data de cadastro do Jueri na próxima importação."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Frete no fechamento do acerto: campo \"Frete (R$)\" na tela do acerto. O valor entra na conta (soma no que a consultora paga), aparece no histórico do pedido e na impressão."
         }
       ]
     },

@@ -45,6 +45,8 @@ export interface DadosAcerto {
   dispensarAtraso?: boolean;
   /** Comissão combinada só para este acerto (em pontos-base: 3000 = 30%). Vazio = a da regra/ficha. */
   comissaoPb?: number | null;
+  /** Frete cobrado da consultora neste acerto (centavos): entra no total a pagar. */
+  frete?: number;
 }
 
 @Injectable()
@@ -427,6 +429,9 @@ export class MaletasService {
       regras,
       vendidoAnterior: doBanco.reduce((a, b) => a + b.preco * b.vendida, 0),
     });
+    // Frete (envio ou retirada da maleta): soma no que a consultora paga.
+    const frete = Math.max(0, Math.round(d.frete ?? 0));
+    if (frete > 0) Object.assign(resultado, { frete, totalAPagar: resultado.totalAPagar + frete });
     if (d.parcelas > regras.parcelasMaximas) throw new BadRequestException(`Máximo de ${regras.parcelasMaximas} parcelas.`);
     if (d.forma === 'avista' && d.parcelas > 1) throw new BadRequestException('Pagamento à vista não pode ser parcelado.');
     const primeiro = d.primeiroVencimento ?? dataAcerto;
@@ -538,7 +543,7 @@ export class MaletasService {
         await tx.update(maletas).set({ prebaixaEm: null }).where(eq(maletas.id, id));
       }
 
-      await this.auditoria.registrar({ usuarioId, acao: fechou ? 'acerto' : 'acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { acertoId: acerto.id, total: resultado.totalAPagar, limite: [sit.limite, lim.limite], ...(d.dispensarAtraso ? { dispensouAtraso: true } : {}), ...(d.comissaoPb != null ? { comissaoCombinadaPb: d.comissaoPb } : {}) } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: fechou ? 'acerto' : 'acerto_parcial', entidade: 'maleta', entidadeId: id, dados: { acertoId: acerto.id, total: resultado.totalAPagar, limite: [sit.limite, lim.limite], ...(d.dispensarAtraso ? { dispensouAtraso: true } : {}), ...(d.comissaoPb != null ? { comissaoCombinadaPb: d.comissaoPb } : {}), ...(d.frete ? { frete: d.frete } : {}) } }, tx);
       return { acerto, resultado, parcelas, limiteNovo: lim.limite, motivoLimite: lim.motivo, fechou };
     });
   }
@@ -825,9 +830,9 @@ export class MaletasService {
     if (!e) return null;
     const [depois] = await this.db.select({ id: acertos.id }).from(acertos).where(and(eq(acertos.maletaId, id), gt(acertos.criadoEm, e.criadoEm))).limit(1);
     if (depois) return null;
-    const d = (e.dados ?? {}) as { motivo?: string; acerto?: { data?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number }; itens?: Record<string, { vendida: number; devolvida: number; perdida: number }> };
+    const d = (e.dados ?? {}) as { motivo?: string; acerto?: { data?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number; resultado?: { frete?: number } }; itens?: Record<string, { vendida: number; devolvida: number; perdida: number }> };
     if (!d.itens) return null;
-    return { em: e.criadoEm, motivo: d.motivo ?? null, data: d.acerto?.data ?? null, forma: d.acerto?.forma ?? null, modalidade: d.acerto?.modalidade ?? null, parcial: d.acerto?.parcial ?? false, parcelas: Math.max(1, d.acerto?.parcelas ?? 1), itens: d.itens };
+    return { em: e.criadoEm, motivo: d.motivo ?? null, data: d.acerto?.data ?? null, forma: d.acerto?.forma ?? null, modalidade: d.acerto?.modalidade ?? null, parcial: d.acerto?.parcial ?? false, parcelas: Math.max(1, d.acerto?.parcelas ?? 1), frete: d.acerto?.resultado?.frete ?? 0, itens: d.itens };
   }
 
   /** Parcela de um acerto desta maleta, travada para mexer. */

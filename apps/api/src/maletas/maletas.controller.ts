@@ -46,6 +46,7 @@ const acertoSchema = z.object({
   usarCredito: z.boolean().default(true),
   dispensarAtraso: z.boolean().default(false),
   comissaoPb: z.number().int().min(0).max(10000).nullable().optional(),
+  frete: z.number().int().min(0).max(10_000_000).default(0),
 });
 
 const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), vendida: qtd, devolvida: qtd })) });
@@ -387,9 +388,10 @@ export class MaletasController {
         percentualVendido: valorEnviado ? Math.round((valorVendido / valorEnviado) * 10000) / 100 : 0,
         credito: soma('creditoUsado'),
         acrescimo: soma('multa') + soma('juros') + soma('perdidas'),
+        frete: soma('frete'),
         comissao,
         comissaoPb: ultimo ? Number((ultimo.a.resultado as Record<string, unknown>).comissaoPb ?? 0) : 0,
-        valorLiquido: valorVendido + soma('multa') + soma('juros') + soma('perdidas') - soma('creditoUsado'),
+        valorLiquido: valorVendido + soma('multa') + soma('juros') + soma('perdidas') + soma('frete') - soma('creditoUsado'),
         valorAPagar: hist.reduce((t, h) => t + h.a.totalAPagar, 0),
       },
       pontos: pts[0]?.total ?? 0,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ErroApi } from '../api';
-import { data, pct, reais, telefone } from '../formato';
+import { centavosParaTexto, data, paraCentavos, pct, reais, telefone } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
@@ -18,12 +18,13 @@ export function Acerto() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['maleta', id], queryFn: () => api<any>(`/maletas/${id}`) });
   // Acerto reaberto para corrigir: começa com o que estava lançado nele.
-  const reaberto = useQuery({ queryKey: ['maleta', id, 'acerto-reaberto'], queryFn: () => api<{ itens: Record<string, { vendida: number; devolvida: number; perdida: number }> | null; data?: string; motivo?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number }>(`/maletas/${id}/acerto-reaberto`) });
+  const reaberto = useQuery({ queryKey: ['maleta', id, 'acerto-reaberto'], queryFn: () => api<{ itens: Record<string, { vendida: number; devolvida: number; perdida: number }> | null; data?: string; motivo?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number; frete?: number }>(`/maletas/${id}/acerto-reaberto`) });
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [bipagem, setBipagem] = useState(true);
   const [avisoBip, setAvisoBip] = useState<string | null>(null);
   const [op, setOp] = useState({ forma: 'avista' as 'avista' | 'prazo', modalidade: 'presencial', parcial: false, parcelas: 1, primeiroVencimento: '', formaPagamento: 'pix', usarCredito: true, dispensarAtraso: false });
   const [comissaoTexto, setComissaoTexto] = useState('');
+  const [freteTexto, setFreteTexto] = useState('');
   const leitor = useRef<HTMLInputElement>(null);
 
   // Conferência de volta feita depois do último acerto: o acerto começa com ela.
@@ -53,6 +54,7 @@ export function Acerto() {
       );
       const r = reaberto.data!;
       setOp((o) => ({ ...o, ...(r.forma === 'avista' || r.forma === 'prazo' ? { forma: r.forma } : {}), ...(r.modalidade ? { modalidade: r.modalidade } : {}), parcial: !!r.parcial, parcelas: Math.max(1, r.parcelas ?? 1) }));
+      if (r.frete) setFreteTexto(centavosParaTexto(r.frete));
       return;
     }
     if (conf) {
@@ -117,8 +119,8 @@ export function Acerto() {
   }
 
   const corpo = useMemo(
-    () => ({ ...op, comissaoPb: comissaoTexto.trim() && !Number.isNaN(Number(comissaoTexto.replace(',', '.'))) ? Math.round(Number(comissaoTexto.replace(',', '.')) * 100) : null, primeiroVencimento: op.primeiroVencimento || undefined, pagoAgora: false, itens: linhas.map(({ produtoId, vendida, devolvida, perdida }) => ({ produtoId, vendida, devolvida, perdida })) }),
-    [op, linhas, comissaoTexto],
+    () => ({ ...op, comissaoPb: comissaoTexto.trim() && !Number.isNaN(Number(comissaoTexto.replace(',', '.'))) ? Math.round(Number(comissaoTexto.replace(',', '.')) * 100) : null, primeiroVencimento: op.primeiroVencimento || undefined, frete: Math.max(0, paraCentavos(freteTexto || '0') || 0), pagoAgora: false, itens: linhas.map(({ produtoId, vendida, devolvida, perdida }) => ({ produtoId, vendida, devolvida, perdida })) }),
+    [op, linhas, comissaoTexto, freteTexto],
   );
   const sim = useQuery({ queryKey: ['simular', id, corpo], queryFn: () => api<any>(`/maletas/${id}/simular-acerto`, { corpo }), enabled: linhas.length > 0, placeholderData: (p) => p, retry: false });
   const fechar = useMutation({
@@ -201,6 +203,7 @@ export function Acerto() {
               </div>
             </div>
             <Campo rotulo="Comissão combinada (%)" ajuda={`Só para este acerto. Vazio = a da ficha/regra${sim.data?.resultado ? ` (${pct(sim.data.resultado.comissaoPb)})` : ''}`}><input value={comissaoTexto} onChange={(e) => setComissaoTexto(e.target.value)} inputMode="decimal" placeholder="Ex.: 35" /></Campo>
+            <Campo rotulo="Frete (R$)" ajuda="Custo do envio ou da retirada da maleta. Soma no que a consultora paga."><input value={freteTexto} onChange={(e) => setFreteTexto(e.target.value)} inputMode="decimal" placeholder="0,00" /></Campo>
             {m.diasAtraso > 0 && (
               <div className="campo l2"><label>&nbsp;</label>
                 <label className="check"><input type="checkbox" checked={op.dispensarAtraso} onChange={(e) => setOp({ ...op, dispensarAtraso: e.target.checked })} /> Atraso combinado: não cobrar multa e juros (e não baixar o limite)</label>
@@ -219,6 +222,7 @@ export function Acerto() {
                 {r.perdidas > 0 && <div className="resumo-linha"><span>Peças perdidas ({r.pecas.perdidas}) pelo {sim.data.regras.perdidaPeloCusto ? 'custo' : 'preço'}</span><span className="mais">+ {reais(r.perdidas)}</span></div>}
                 {r.multa > 0 && <div className="resumo-linha"><span>Multa por atraso ({r.diasAtraso} dias)</span><span className="mais">+ {reais(r.multa)}</span></div>}
                 {r.juros > 0 && <div className="resumo-linha"><span>Juros</span><span className="mais">+ {reais(r.juros)}</span></div>}
+                {r.frete > 0 && <div className="resumo-linha"><span>Frete</span><span className="mais">+ {reais(r.frete)}</span></div>}
                 {r.creditoUsado > 0 && <div className="resumo-linha"><span>Créditos usados</span><span className="menos">− {reais(r.creditoUsado)}</span></div>}
                 <div className="resumo-linha total"><span>A pagar</span><span>{reais(r.totalAPagar)}</span></div>
                 {sim.data.parcelas.length > 1 && sim.data.parcelas.map((p: any) => <div key={p.numero} className="resumo-linha"><span className="muted">{p.numero}ª parcela · {data(p.vencimento)}</span><span>{reais(p.valor)}</span></div>)}

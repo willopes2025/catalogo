@@ -295,7 +295,7 @@ function TermoDetalhado({ id }: { id: string }) {
           <tbody>
             <tr><th colSpan={2}>Quantidade Total: {tt.quantidade}</th><th colSpan={3}>Valor Total: {reais(tt.valor)}</th></tr>
             <tr><th colSpan={2}>Quantidade Total Vendida: {tt.quantidadeVendida}</th><th colSpan={3}>Valor Total Vendido: {reais(tt.valorVendido)} ({tt.percentualVendido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)</th></tr>
-            <tr className="peq"><th>Crédito: {reais(tt.credito)}</th><th>Desconto: {reais(0)}</th><th>Acréscimo: {reais(tt.acrescimo)}</th><th>Frete: {reais(0)}</th><th>Valor Líquido: {reais(tt.valorLiquido)}</th></tr>
+            <tr className="peq"><th>Crédito: {reais(tt.credito)}</th><th>Desconto: {reais(0)}</th><th>Acréscimo: {reais(tt.acrescimo)}</th><th>Frete: {reais(tt.frete ?? 0)}</th><th>Valor Líquido: {reais(tt.valorLiquido)}</th></tr>
             <tr className="peq"><th colSpan={3}>Comissão: {reais(tt.comissao)} ({(tt.comissaoPb / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)</th><th colSpan={2}>Valor a Pagar: {reais(tt.valorAPagar)}</th></tr>
           </tbody>
         </table>

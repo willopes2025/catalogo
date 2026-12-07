@@ -171,6 +171,10 @@ test('acerto com 10 dias de atraso, parcelado em 2, com peça perdida', async ()
   assert.equal(simCombinado.resultado.comissao, Math.round(vendido * 0.35));
   assert.equal(simCombinado.resultado.totalAPagar, vendido - Math.round(vendido * 0.35) + c.custo);
   assert.ok(simCombinado.limiteNovo >= sim.limiteNovo, 'atraso perdoado não derruba o limite');
+  // Frete cobrado no acerto: soma no total a pagar.
+  const simFrete = await ok('POST', `/maletas/${ctx.maleta.id}/simular-acerto`, { ...dados, frete: 2500 });
+  assert.equal(simFrete.resultado.frete, 2500);
+  assert.equal(simFrete.resultado.totalAPagar, sim.resultado.totalAPagar + 2500);
 
   // a simulação não grava nada
   const aindaAberta = await ok('GET', `/maletas/${ctx.maleta.id}`);

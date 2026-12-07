@@ -175,7 +175,7 @@ export function DetalheMaleta() {
           <h3 style={{ marginBottom: 8 }}>Acertos</h3>
           {m.acertos.map((a: any) => (
             <div key={a.id} className="resumo-linha">
-              <span>{data(a.data)} · {a.parcial ? 'Parcial' : 'Final'} · {a.forma === 'avista' ? 'à vista' : 'a prazo'} · {a.modalidade} · vendido {reais(a.resultado.totalVendido)} · comissão {reais(a.resultado.comissao)}{a.resultado.multa ? ` · multa e juros ${reais(a.resultado.multa + a.resultado.juros)}` : ''}</span>
+              <span>{data(a.data)} · {a.parcial ? 'Parcial' : 'Final'} · {a.forma === 'avista' ? 'à vista' : 'a prazo'} · {a.modalidade} · vendido {reais(a.resultado.totalVendido)} · comissão {reais(a.resultado.comissao)}{a.resultado.multa ? ` · multa e juros ${reais(a.resultado.multa + a.resultado.juros)}` : ''}{a.resultado.frete ? ` · frete ${reais(a.resultado.frete)}` : ''}</span>
               <span className="flex" style={{ gap: 8, alignItems: 'center' }}>
                 <b>{reais(a.totalAPagar)}{a.parcelas > 1 ? ` em ${a.parcelas}x` : ''}</b>
                 {pode('maletas', 'excluir') && <CorrigirDataAcerto maletaId={id!} acerto={a} />}
