@@ -5514,9 +5514,15 @@ test('estornar acerto: peças voltam para a maleta, parcelas canceladas (paga de
   assert.equal(await saldoA(), antesDep - 3, 'a devolvida saiu do depósito de volta para a maleta');
   assert.equal((await ok('GET', `/financeiro/titulos?pessoaId=${rep.id}`)).itens.length, 0, 'parcelas do acerto canceladas: ela volta a dever a maleta');
   assert.equal((await chamar('POST', `/maletas/${m.id}/estornar-acerto`, { motivo: 'de novo' })).status, 400, 'sem acerto para estornar');
+  // Reabrir como no Jueri: a tela de acerto começa com o que estava lançado.
+  const rea = await ok('GET', `/maletas/${m.id}/acerto-reaberto`);
+  assert.deepEqual(rea.itens[ia.produtoId], { vendida: 2, devolvida: 1, perdida: 0 });
+  assert.deepEqual(rea.itens[ib.produtoId], { vendida: 0, devolvida: 0, perdida: 1 });
+  assert.deepEqual([rea.forma, rea.parcelas, rea.motivo], ['prazo', 2, 'Fecharam o acerto por engano']);
   // Dá para fazer o acerto certo depois.
   const ac2 = await ok('POST', `/maletas/${m.id}/acerto`, { forma: 'avista', modalidade: 'presencial', dataAcerto, parcelas: 1, formaPagamento: 'pix', usarCredito: false, itens: [{ produtoId: ia.produtoId, vendida: 1, devolvida: 2, perdida: 0 }, { produtoId: ib.produtoId, vendida: 0, devolvida: 1, perdida: 0 }] });
   assert.equal(ac2.fechou, true);
+  assert.equal((await ok('GET', `/maletas/${m.id}/acerto-reaberto`)).itens, null, 'depois do acerto novo não está mais reaberto');
   // Pagamento na própria maleta: o acerto não nasce pago; dá baixa escolhendo como pagou.
   const det2 = await ok('GET', `/maletas/${m.id}`);
   const parc = det2.parcelasAcerto.find((p) => p.status === 'aberto');

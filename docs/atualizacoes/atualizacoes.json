@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T15:10:00-03:00",
+  "atualizadoEm": "2026-12-07T15:45:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -21,6 +21,10 @@
         {
           "area": "Maletas",
           "texto": "Estorno parcial do acerto: campo \"Bipe ou digite a peça\" (código, referência ou nome) com \"Estornar como\" (Devolvida, Vendida ou Perdida). Cada bipe soma 1 na peça certa e a lista filtra pelo que foi digitado, sem precisar rolar a maleta inteira."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Reabrir o acerto como no Jueri: na maleta, \"Reabrir e corrigir o acerto\" desfaz o fechamento e leva direto para a tela de acerto com tudo como estava lançado (vendidas, devolvidas e perdidas). É só mudar a peça errada e finalizar de novo; as parcelas antigas são canceladas e o que já foi pago vira crédito abatido no acerto novo. Estornar só algumas peças continua como opção secundária."
         }
       ]
     },

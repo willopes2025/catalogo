@@ -428,6 +428,13 @@ export class MaletasController {
   }
 
   /** Estorna o último acerto (só a gerência: quem pode excluir em Maletas). A maleta volta aberta. */
+  /** O que estava no acerto reaberto, para a tela de acerto começar igual (só corrigir a peça errada). */
+  @Get(':id/acerto-reaberto')
+  @Permissao('maletas', 'ver')
+  async acertoReaberto(@Param('id', ParseUUIDPipe) id: string) {
+    return (await this.svc.acertoReaberto(id)) ?? { itens: null };
+  }
+
   @Post(':id/estornar-acerto')
   @Permissao('maletas', 'excluir')
   async estornarAcerto(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

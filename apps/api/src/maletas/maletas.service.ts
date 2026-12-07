@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
 import {
   calcularAcerto,
   diasEntre,
@@ -809,9 +809,25 @@ export class MaletasService {
       await tx.delete(acertos).where(eq(acertos.id, a.id));
       const nota2 = `Acerto de ${a.data.split('-').reverse().join('/')} estornado: ${motivo}`;
       await tx.update(maletas).set({ status: 'aberta', acertadaEm: null, observacaoInterna: sql`concat_ws(E'\n', ${maletas.observacaoInterna}, ${nota2}::text)` }).where(eq(maletas.id, id));
-      await this.auditoria.registrar({ usuarioId, acao: 'estornar_acerto', entidade: 'maleta', entidadeId: id, dados: { motivo, acerto: a, parcelas: ts.map((t) => ({ id: t.id, valor: t.valor, status: t.status })), viraCredito } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'estornar_acerto', entidade: 'maleta', entidadeId: id, dados: { motivo, acerto: a, itens: Object.fromEntries(porProduto), parcelas: ts.map((t) => ({ id: t.id, valor: t.valor, status: t.status })), viraCredito } }, tx);
       return { ok: true, parcelasCanceladas: ts.length, viraCredito, apagarNoAsaas };
     });
+  }
+
+  /**
+   * Acerto reaberto (estornado para corrigir, como no Jueri): o que estava lançado nele, para a tela de acerto começar igual
+   * e a pessoa só mudar a peça errada. Vale até o próximo acerto.
+   */
+  async acertoReaberto(id: string) {
+    const [m] = await this.db.select({ status: maletas.status }).from(maletas).where(eq(maletas.id, id));
+    if (!m || m.status !== 'aberta') return null;
+    const [e] = await this.db.select().from(auditoriaTb).where(and(eq(auditoriaTb.entidade, 'maleta'), eq(auditoriaTb.entidadeId, id), eq(auditoriaTb.acao, 'estornar_acerto'))).orderBy(desc(auditoriaTb.criadoEm)).limit(1);
+    if (!e) return null;
+    const [depois] = await this.db.select({ id: acertos.id }).from(acertos).where(and(eq(acertos.maletaId, id), gt(acertos.criadoEm, e.criadoEm))).limit(1);
+    if (depois) return null;
+    const d = (e.dados ?? {}) as { motivo?: string; acerto?: { data?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number }; itens?: Record<string, { vendida: number; devolvida: number; perdida: number }> };
+    if (!d.itens) return null;
+    return { em: e.criadoEm, motivo: d.motivo ?? null, data: d.acerto?.data ?? null, forma: d.acerto?.forma ?? null, modalidade: d.acerto?.modalidade ?? null, parcial: d.acerto?.parcial ?? false, parcelas: d.acerto?.parcelas ?? 1, itens: d.itens };
   }
 
   /** Parcela de um acerto desta maleta, travada para mexer. */

@@ -17,6 +17,8 @@ export function Acerto() {
   const navegar = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['maleta', id], queryFn: () => api<any>(`/maletas/${id}`) });
+  // Acerto reaberto para corrigir: começa com o que estava lançado nele.
+  const reaberto = useQuery({ queryKey: ['maleta', id, 'acerto-reaberto'], queryFn: () => api<{ itens: Record<string, { vendida: number; devolvida: number; perdida: number }> | null; data?: string; motivo?: string; forma?: string; modalidade?: string; parcial?: boolean; parcelas?: number }>(`/maletas/${id}/acerto-reaberto`) });
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [bipagem, setBipagem] = useState(true);
   const [avisoBip, setAvisoBip] = useState<string | null>(null);
@@ -32,8 +34,27 @@ export function Acerto() {
     return [...(d.conferencias ?? [])].reverse().find((c: any) => c.tipo === 'volta' && c.criadoEm > ultimoAcerto) ?? null;
   }, [q.data]);
 
+  const ehReaberto = !!reaberto.data?.itens && !conf;
   useEffect(() => {
-    if (!q.data) return;
+    if (!q.data || reaberto.isLoading) return;
+    if (ehReaberto) {
+      const ant = reaberto.data!.itens!;
+      setBipagem(false);
+      setLinhas(
+        q.data.itens
+          .filter((i: any) => i.naMaleta > 0)
+          .map((i: any) => {
+            const a = ant[i.produtoId];
+            if (!a) return { ...i, vendida: i.naMaleta, devolvida: 0, perdida: 0 }; // peça incluída depois: começa como vendida
+            const devolvida = Math.min(i.naMaleta, a.devolvida);
+            const perdida = Math.min(i.naMaleta - devolvida, a.perdida);
+            return { ...i, devolvida, perdida, vendida: Math.max(0, i.naMaleta - devolvida - perdida) };
+          }),
+      );
+      const r = reaberto.data!;
+      setOp((o) => ({ ...o, ...(r.forma === 'avista' || r.forma === 'prazo' ? { forma: r.forma } : {}), ...(r.modalidade ? { modalidade: r.modalidade } : {}), parcial: !!r.parcial, parcelas: r.parcelas ?? 1 }));
+      return;
+    }
     if (conf) {
       const porProduto = new Map<string, any>(conf.itens.map((i: any) => [i.produtoId, i]));
       const temPre = !!q.data.prebaixaEm;
@@ -65,10 +86,10 @@ export function Acerto() {
         }),
     );
     if (temPre) setBipagem(false);
-  }, [q.data]);
+  }, [q.data, reaberto.isLoading, ehReaberto]);
 
   useEffect(() => {
-    if (bipagem && !conf) setLinhas((ls) => ls.map((l) => ({ ...l, vendida: l.naMaleta - l.perdida, devolvida: 0 })));
+    if (bipagem && !conf && !ehReaberto) setLinhas((ls) => ls.map((l) => ({ ...l, vendida: l.naMaleta - l.perdida, devolvida: 0 })));
   }, [bipagem, conf]);
 
   const tabela = useFiltroColunas(linhas, COLUNAS);
@@ -121,6 +142,12 @@ export function Acerto() {
   return (
     <>
       <Topo eb={`Acerto · Maleta nº ${m.numero}`} titulo={m.representante} sub={<>{m.telefone && <>{telefone(m.telefone)} <FalarNoWhatsapp nome={m.representante} telefone={m.telefone} /> · </>}Acerto até {data(m.dataLimite)}{m.diasAtraso > 0 && <> · <span className="etiqueta erro">{m.diasAtraso} dias de atraso</span></>}</>} />
+      {ehReaberto && (
+        <div className="aviso" style={{ marginBottom: 12 }}>
+          <b>Acerto reaberto para corrigir.</b> As peças já vêm como estavam no acerto{reaberto.data?.data ? ` de ${data(reaberto.data.data)}` : ''}{reaberto.data?.motivo ? ` (motivo: ${reaberto.data.motivo})` : ''}.
+          Mude só o que estava errado — ex.: a peça que voltou, de "Vendida" para "Devolvida" — e finalize o acerto de novo.
+        </div>
+      )}
       <div className="grade lado-a-lado" style={{ gridTemplateColumns: '1fr 380px', alignItems: 'start' }}>
         <div className="coluna">
           <div className="cartao coluna">

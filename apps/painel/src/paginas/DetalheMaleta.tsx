@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
 import { centavosParaTexto, data, dataHora, paraCentavos, reais, telefone } from '../formato';
 import { Carregando, ETAPAS_MALETA, Erro, StatusMaleta, Topo } from '../componentes/ui';
@@ -349,7 +349,8 @@ export function AutorizacoesDaMaleta({ maletaId }: { maletaId?: string }) {
 /** Estorna o último acerto: peças voltam para a maleta, parcelas canceladas, maleta aberta de novo. Só a gerência. */
 function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string; acerto: any; itens: any[]; fechar: () => void }) {
   const qc = useQueryClient();
-  const [tipo, setTipo] = useState<'parcial' | 'total'>('parcial');
+  const [tipo, setTipo] = useState<'parcial' | 'total'>('total');
+  const navegarAcerto = useNavigate();
   const [motivo, setMotivo] = useState('');
   const [certeza, setCerteza] = useState(false);
   const [qtd, setQtd] = useState<Record<string, { vendida: number; devolvida: number; perdida: number }>>({});
@@ -391,7 +392,8 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
     );
   const estornar = useMutation({
     mutationFn: () => api<{ parcelasCanceladas: number; viraCredito: number }>(`/maletas/${maletaId}/estornar-acerto`, { corpo: { motivo: motivo.trim() } }),
-    onSuccess: () => { qc.invalidateQueries(); },
+    // Como no Jueri: reabre o acerto e já leva para a tela de acerto com tudo como estava, para corrigir e fechar de novo.
+    onSuccess: () => { qc.invalidateQueries(); navegarAcerto(`/maletas/${maletaId}/acerto`); },
   });
   if (estornar.data)
     return (
@@ -403,11 +405,7 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
     );
   return (
     <div className="cartao coluna" style={{ marginBottom: 14 }}>
-      <h3 style={{ margin: 0 }}>Estornar o acerto{acerto ? ` de ${data(acerto.data)}` : ''}</h3>
-      <div className="flex" style={{ gap: 8 }}>
-        <button className={`botao pequeno ${tipo === 'parcial' ? '' : 'claro'}`} onClick={() => setTipo('parcial')}>Parcial (só algumas peças)</button>
-        <button className={`botao pequeno ${tipo === 'total' ? '' : 'claro'}`} onClick={() => setTipo('total')}>Total (desfaz o acerto inteiro)</button>
-      </div>
+      <h3 style={{ margin: 0 }}>{tipo === 'total' ? 'Reabrir o acerto' : 'Estornar algumas peças'}{acerto ? ` de ${data(acerto.data)}` : ''}</h3>
       {tipo === 'parcial' ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
@@ -452,20 +450,24 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
             <button className="botao perigo" disabled={motivo.trim().length < 3 || !escolhidas.length || parcial.isPending} onClick={() => parcial.mutate()}>{parcial.isPending ? 'Estornando…' : `Estornar ${escolhidas.length} peça(s)`}</button>
             <button className="botao claro" onClick={fechar}>Desistir</button>
           </div>
+          <button className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setTipo('total')}>← Voltar: reabrir o acerto inteiro para corrigir</button>
         </>
       ) : <>
-      <p className="muted" style={{ margin: 0 }}>
-        Desfaz o último acerto: as peças vendidas, devolvidas e perdidas voltam para a maleta, as parcelas do acerto são canceladas (boletos apagados no Asaas),
-        o crédito usado volta, os pontos do acerto saem e o limite volta ao de antes. A maleta fica aberta e a representante volta a dever. Parcela marcada como paga no próprio acerto
-        só é cancelada; pagamento que entrou de verdade depois vira crédito dela.
+      <p style={{ margin: 0 }}>
+        Como no Jueri: o acerto volta a ficar aberto e você vai para a tela de acerto <b>com tudo como estava lançado</b> (vendidas, devolvidas e perdidas).
+        Corrija só o que estava errado — tire a peça, mude de vendida para devolvida, inclua a que faltou — e feche o acerto de novo.
       </p>
-      <label className="campo"><span>Motivo</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: fecharam o acerto por engano" maxLength={300} /></label>
-      <label className="check"><input type="checkbox" checked={certeza} onChange={(e) => setCerteza(e.target.checked)} /> Entendi: o acerto será desfeito</label>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        As parcelas deste acerto são canceladas (boletos apagados no Asaas) e saem de novo no acerto corrigido. O que já foi pago de verdade vira crédito dela e é abatido no acerto novo.
+      </p>
+      <label className="campo"><span>Motivo</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: lancei o anel como vendido, mas voltou" maxLength={300} /></label>
+      <label className="check"><input type="checkbox" checked={certeza} onChange={(e) => setCerteza(e.target.checked)} /> Entendi: o acerto será reaberto para corrigir</label>
       {estornar.error && <Erro erro={estornar.error} />}
-      <div className="flex">
-        <button className="botao perigo" disabled={motivo.trim().length < 3 || !certeza || estornar.isPending} onClick={() => estornar.mutate()}>{estornar.isPending ? 'Estornando…' : 'Estornar acerto'}</button>
+      <div className="flex" style={{ flexWrap: 'wrap' }}>
+        <button className="botao perigo" disabled={motivo.trim().length < 3 || !certeza || estornar.isPending} onClick={() => estornar.mutate()}>{estornar.isPending ? 'Reabrindo…' : 'Reabrir e corrigir o acerto'}</button>
         <button className="botao claro" onClick={fechar}>Desistir</button>
       </div>
+      <button className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setTipo('parcial')}>Outra opção: estornar só algumas peças, sem refazer o acerto</button>
       </>}
     </div>
   );
