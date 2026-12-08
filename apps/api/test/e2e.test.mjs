@@ -3843,6 +3843,32 @@ test('Wide Cobranças: inadimplente passado do prazo entra na lista, a gestão e
   void novo;
 });
 
+test('título: baixa com desconto, acréscimo, tarifa, juros e observação (como no Jueri); trocar a forma de pagamento depois de pago', async () => {
+  const dia = (n) => new Date(Date.now() - 3 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+  const emp = (await ok('GET', '/empresas'))[0];
+  const conta = (await ok('GET', '/financeiro/contas'))[0];
+  const [t] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', descricao: 'Pedido teste baixa Jueri', valor: 17883, vencimento: dia(-3), formaPagamento: 'promissoria' });
+  // Edição: forma, observação; contato só se não veio de venda/acerto.
+  await ok('PATCH', `/financeiro/titulos/${t.id}`, { formaPagamento: 'boleto', observacao: 'Combinou pagar sexta' });
+  let l = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=vencidos&busca=baixa%20Jueri')).itens.find((x) => x.id === t.id);
+  assert.deepEqual([l.formaPagamento, l.observacao], ['boleto', 'Combinou pagar sexta']);
+  assert.equal((await chamar('PATCH', `/financeiro/titulos/${t.id}`, { pagoEm: dia(0) })).status, 400, 'data de pagamento só em título pago');
+  // Baixa: 178,83 − 10,00 desconto + 5,00 acréscimo + 3,00 juros = 176,83; tarifa só registra.
+  const b = await ok('POST', `/financeiro/titulos/${t.id}/baixar`, { contaId: conta.id, pagoEm: dia(0), desconto: 1000, acrescimo: 500, jurosMulta: 300, tarifa: 199, formaPagamento: 'pix', observacao: 'Pagou no Pix' });
+  assert.deepEqual([b.valorPago, b.valor, b.saldo], [17683, 17883, null], 'sem valor informado, paga o devido e quita');
+  l = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos&busca=baixa%20Jueri')).itens.find((x) => x.id === t.id);
+  assert.deepEqual([l.desconto, l.acrescimo, l.jurosMulta, l.tarifa, l.formaPagamento, l.observacao], [1000, 500, 300, 199, 'pix', 'Pagou no Pix']);
+  // Depois de pago: troca a forma (ex.: era Pix, foi cartão) e a data.
+  await ok('PATCH', `/financeiro/titulos/${t.id}`, { formaPagamento: 'credito', pagoEm: dia(-1) });
+  l = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos&busca=baixa%20Jueri')).itens.find((x) => x.id === t.id);
+  assert.deepEqual([l.formaPagamento, l.pagoEm], ['credito', dia(-1)]);
+  assert.equal((await chamar('PATCH', `/financeiro/titulos/${t.id}`, { valor: 100 })).status, 400, 'valor de título pago não muda');
+  // Pagamento parcial com desconto: abre saldo só do que faltou do título.
+  const [t2] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', descricao: 'Parcial teste baixa Jueri', valor: 10000, vencimento: dia(0) });
+  const b2 = await ok('POST', `/financeiro/titulos/${t2.id}/baixar`, { contaId: conta.id, valorPago: 5000, desconto: 1000 });
+  assert.deepEqual([b2.valor, b2.saldo.valor], [6000, 4000]);
+});
+
 test('Assistente: consulta inadimplentes, prepara envio em lote, confirma por voz, resume o negócio e respeita permissões', async () => {
   await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
   const estado = await ok('GET', '/assistente/estado');

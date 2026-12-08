@@ -299,3 +299,6 @@ input.invalido { border-color: var(--erro); }
   .lado-a-lado { grid-template-columns: minmax(0, 1fr) !important; }
   .lado-a-lado input, .lado-a-lado select, .lado-a-lado textarea { font-size: 16px; }
 }
+
+.form .linha-toda { grid-column: 1 / -1; }
+@media (max-width: 700px) { .modal .form[style*="repeat(4"] { grid-template-columns: 1fr 1fr !important; } }

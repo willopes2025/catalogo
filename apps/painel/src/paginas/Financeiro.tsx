@@ -129,12 +129,8 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   const contas = useQuery({ queryKey: ['contas', visao], queryFn: () => api<any[]>(comVisao('/financeiro/contas', visao)) });
   const [cobranca, setCobranca] = useState<any | null>(null);
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
-  const [baixa, setBaixa] = useState<{ id: string; valor: string; pagoEm: string; desconto: boolean; total: number } | null>(null);
+  const [baixa, setBaixa] = useState<any | null>(null);
   const [comprovante, setComprovante] = useState<string | null>(null);
-  const baixar = useMutation({
-    mutationFn: () => api(`/financeiro/titulos/${baixa!.id}/baixar`, { corpo: { contaId: contaId || null, valorPago: baixa!.valor ? paraCentavos(baixa!.valor) : undefined, pagoEm: baixa!.pagoEm || undefined, quitarComDesconto: baixa!.desconto } }),
-    onSuccess: () => { setComprovante(baixa!.id); setBaixa(null); qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
-  });
   const acao = useMutation({
     mutationFn: ({ id, tipo, motivo }: { id: string; tipo: 'cancelar' | 'estornar'; motivo: string }) => api(`/financeiro/titulos/${id}/${tipo}`, { corpo: { motivo } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
@@ -230,19 +226,9 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
           <span className="muted" style={{ alignSelf: 'center' }}>Boleto e Pix são gerados no Asaas; quando a pessoa paga, o título baixa sozinho.</span>
         </div>
       )}
-      {(baixar.error || acao.error) && <Erro erro={baixar.error ?? acao.error} />}
+      {acao.error && <Erro erro={acao.error} />}
       {comprovante && <ComprovantePagamento key={comprovante} tituloId={comprovante} titulo="Baixa feita. Comprovante de pagamento" fechar={() => setComprovante(null)} />}
-      {baixa && (
-        <div className="cartao form" style={{ marginBottom: 14 }}>
-          <div className="secao">Baixar título de {reais(baixa.total)}</div>
-          <Campo rotulo="Valor pago (R$)" ajuda="Em branco = valor cheio"><input inputMode="decimal" autoFocus value={baixa.valor} onChange={(e) => setBaixa({ ...baixa, valor: e.target.value })} /></Campo>
-          <Campo rotulo="Data do pagamento"><input type="date" value={baixa.pagoEm} onChange={(e) => setBaixa({ ...baixa, pagoEm: e.target.value })} /></Campo>
-          {baixa.valor && paraCentavos(baixa.valor) < baixa.total ? (
-            <label className="check l2"><input type="checkbox" checked={baixa.desconto} onChange={(e) => setBaixa({ ...baixa, desconto: e.target.checked })} /> Dar o restante como desconto (sem isso, abre um título com o saldo de {reais(baixa.total - paraCentavos(baixa.valor))})</label>
-          ) : <div className="l2" />}
-          <div className="flex" style={{ gridColumn: 'span 4' }}><button className="botao" disabled={baixar.isPending} onClick={() => baixar.mutate()}>Confirmar baixa</button><button className="botao claro" onClick={() => setBaixa(null)}>Voltar</button></div>
-        </div>
-      )}
+      {baixa && <BaixarTitulo titulo={baixa} contas={contas.data ?? []} contaPadrao={contaId} fechar={() => setBaixa(null)} feito={(id) => { setBaixa(null); setComprovante(id); }} />}
       {cobranca && (
         <div className="aviso ok" style={{ marginBottom: 12 }}>
           {cobranca.tipo === 'PIX' ? 'Pix' : 'Boleto'} emitido para <b>{cobranca.t.pessoa}</b>, vencimento {data(cobranca.vencimento)}. <a href={cobranca.url} target="_blank" rel="noreferrer">Abrir link de pagamento</a>
@@ -276,7 +262,7 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
                     ligando === t.id ? <LigarPessoa tituloId={t.id} sugestao={sugestaoDe(t.descricao)} fechar={() => setLigando(null)} /> : <> <button className="botao claro pequeno" onClick={() => setLigando(t.id)}>Ligar pessoa</button></>
                   )}
                 </td>
-                <td>{t.formaPagamento ?? '—'}</td>
+                <td>{nomeForma(t.formaPagamento)}</td>
                 <td className="num">{reais(t.valor)}</td>
                 <td>{t.status === 'pago' ? <span className="etiqueta ok">Pago {data(t.pagoEm)}</span> : t.diasAtraso > 0 ? <span className="etiqueta erro">{t.diasAtraso} dias</span> : <span className="etiqueta alerta">A vencer</span>}</td>
                 <td>
@@ -294,9 +280,10 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
                         )}
                       </>
                     )}
-                    {t.status === 'aberto' && pode('financeiro', 'editar') && <button className="botao claro pequeno" onClick={() => { setBaixa({ id: t.id, valor: '', pagoEm: '', desconto: false, total: t.valor }); window.scrollTo(0, 0); }}>Baixar</button>}
+                    {t.status === 'aberto' && pode('financeiro', 'editar') && <button className="botao claro pequeno" onClick={() => setBaixa(t)}>Baixar</button>}
                     {t.status === 'aberto' && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'cancelar')}>{t.totalParcelas > 1 ? 'Excluir esta parcela' : 'Excluir'}</button>}
                     {t.status === 'aberto' && t.totalParcelas > 1 && pode('financeiro', 'excluir') && <button className="botao claro pequeno" disabled={excluir.isPending} onClick={() => pedirExclusao({ todasParcelasDe: t.id }, `Excluir TODAS as parcelas em aberto de "${t.descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '')}"? As já pagas ficam.`)}>Excluir todas as parcelas</button>}
+                    {pode('financeiro', 'editar') && t.status !== 'cancelado' && <button className="botao claro pequeno" onClick={() => setEditando(t)}>Dados da conta</button>}
                     {t.status === 'pago' && <button className="botao claro pequeno" onClick={() => { setComprovante(t.id); window.scrollTo(0, 0); }}>Comprovante</button>}
                     {t.status === 'pago' && pode('financeiro', 'excluir') && !(t.cobrancaUrl && ['pix', 'boleto'].includes(t.formaPagamento)) && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => pedirMotivo(t.id, 'estornar')}>Estornar</button>}
                   </div>
@@ -326,13 +313,16 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
     centroCustoId: titulo?.centroCustoId ?? centroCustoInicial ?? '',
     tipo: tipoInicial, empresaId: visao, descricao: titulo?.descricao ?? '', planoContaId: titulo?.planoContaId ?? '', valor: titulo ? (titulo.valor / 100).toFixed(2).replace('.', ',') : '',
     vencimento: titulo?.vencimento ?? hojeISO(), parcelas: '1', formaPagamento: '', pago: false, pagoEm: hojeISO(), contaId: '',
-    repetir: false, meses: '12', pessoaId: '',
+    repetir: false, meses: '12', pessoaId: titulo?.pessoaId ?? '',
+    observacao: titulo?.observacao ?? '', formaEdit: titulo?.formaPagamento ?? '', contaPaga: titulo?.contaId ?? '', pagoEmEdit: titulo?.pagoEm ?? '',
   });
+  const [pessoaNome, setPessoaNome] = useState<string>(titulo?.pessoa ?? '');
+  const podeTrocarPessoa = !!titulo && titulo.status === 'aberto' && !titulo.cobrancaUrl && (!titulo.origemTipo || String(titulo.origemTipo).startsWith('jueri') || !titulo.pessoaId);
   const fornecedores = useQuery({ queryKey: ['pessoas', 'fornecedor'], queryFn: () => api<{ itens: { id: string; nome: string }[] }>('/pessoas?tipo=fornecedor&limite=500').then((r) => r.itens).catch(() => []), enabled: !titulo && f.tipo === 'pagar', staleTime: 60_000 });
   const travado = !!titulo && (titulo.status !== 'aberto' || !!titulo.cobrancaUrl);
   const salvar = useMutation({
     mutationFn: () => titulo
-      ? api(`/financeiro/titulos/${titulo.id}`, { metodo: 'PATCH', corpo: { descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, ...(travado ? {} : { vencimento: f.vencimento, ...(titulo.origemTipo && !String(titulo.origemTipo).startsWith('jueri') ? {} : { valor: paraCentavos(f.valor) }) }) } })
+      ? api(`/financeiro/titulos/${titulo.id}`, { metodo: 'PATCH', corpo: { descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, formaPagamento: f.formaEdit || null, observacao: f.observacao, ...(podeTrocarPessoa && f.pessoaId !== (titulo.pessoaId ?? '') ? { pessoaId: f.pessoaId || null } : {}), ...(titulo.status === 'pago' ? { contaId: f.contaPaga || null, ...(f.pagoEmEdit ? { pagoEm: f.pagoEmEdit } : {}) } : {}), ...(travado ? {} : { vencimento: f.vencimento, ...(titulo.origemTipo && !String(titulo.origemTipo).startsWith('jueri') ? {} : { valor: paraCentavos(f.valor) }) }) } })
       : api('/financeiro/titulos', { corpo: { empresaId: f.empresaId || empresas.data?.[0]?.id, tipo: f.tipo, descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, valor: paraCentavos(f.valor), vencimento: f.pago ? f.pagoEm : f.vencimento, parcelas: f.pago || f.repetir ? 1 : Number(f.parcelas) || 1, repetirMeses: !f.pago && f.repetir ? Number(f.meses) || 12 : null, pessoaId: f.pessoaId || null, formaPagamento: f.formaPagamento || null, ...(f.pago ? { pagoEm: f.pagoEm, contaId: f.contaId || null } : {}) } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); qc.invalidateQueries({ queryKey: ['dre'] }); qc.invalidateQueries({ queryKey: ['plano-contas'] }); qc.invalidateQueries({ queryKey: ['eventos-resultado'] }); fechar(); },
   });
@@ -340,7 +330,13 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
   return (
     <div className="modal-fundo" onClick={fechar}>
       <div className="cartao modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
-        <h3 style={{ marginTop: 0 }}>{titulo ? 'Editar lançamento' : 'Novo lançamento'}</h3>
+        <h3 style={{ marginTop: 0 }}>{titulo ? 'Dados da conta' : 'Novo lançamento'}</h3>
+        {titulo && (
+          <p className="muted" style={{ marginTop: -6 }}>
+            Lançado em {data(String(titulo.criadoEm ?? '').slice(0, 10))}{titulo.totalParcelas > 1 ? ` · parcela ${titulo.parcela} de ${titulo.totalParcelas}` : ' · única'}
+            {titulo.status === 'pago' ? ` · pago em ${data(titulo.pagoEm)} (${reais(titulo.valorPago ?? titulo.valor)})` : ''}
+          </p>
+        )}
         <div className="form" style={{ gridTemplateColumns: '1fr 1fr' }}>
           {!titulo && (
             <Campo rotulo="Tipo">
@@ -373,13 +369,32 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
               <select value={f.pessoaId} onChange={(e) => setF({ ...f, pessoaId: e.target.value })}><option value="">Nenhum</option>{fornecedores.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>
             </Campo>
           )}
+          {titulo && (
+            <Campo rotulo="Forma de pagamento" erro={erros.formaPagamento} ajuda="Finalizou como promissória e ela pagou de outro jeito? Troque aqui, mesmo depois de pago.">
+              <select value={f.formaEdit} onChange={(e) => setF({ ...f, formaEdit: e.target.value })}>
+                <option value="">Não informada</option>
+                {opcoesForma(f.formaEdit).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+              </select>
+            </Campo>
+          )}
+          {titulo && (
+            <Campo rotulo={titulo.tipo === 'pagar' ? 'Fornecedor' : 'Contato'} className="l2" ajuda={podeTrocarPessoa ? undefined : titulo.status !== 'aberto' ? 'Título já baixado: o contato não muda.' : titulo.cobrancaUrl ? 'Tem boleto/Pix emitido: não troca o contato.' : 'Veio de uma venda, acerto ou acordo: o contato não muda aqui.'}>
+              {podeTrocarPessoa ? <EscolherPessoa nome={pessoaNome} escolher={(id, nome) => { setF({ ...f, pessoaId: id }); setPessoaNome(nome); }} tipo={titulo.tipo} /> : <input disabled value={pessoaNome || '—'} />}
+            </Campo>
+          )}
+          {titulo?.status === 'pago' && <>
+            <Campo rotulo="Data do pagamento" erro={erros.pagoEm}><input type="date" max={hojeISO()} value={f.pagoEmEdit} onChange={(e) => setF({ ...f, pagoEmEdit: e.target.value })} /></Campo>
+            <Campo rotulo="Conta bancária" erro={erros.contaId}><select value={f.contaPaga} onChange={(e) => setF({ ...f, contaPaga: e.target.value })}><option value="">—</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>
+            {(titulo.desconto || titulo.acrescimo || titulo.jurosMulta || titulo.tarifa) ? <p className="muted l2" style={{ margin: 0 }}>Na baixa: {[titulo.desconto && `desconto ${reais(titulo.desconto)}`, titulo.acrescimo && `acréscimo ${reais(titulo.acrescimo)}`, titulo.jurosMulta && `juros e multa ${reais(titulo.jurosMulta)}`, titulo.tarifa && `tarifa ${reais(titulo.tarifa)}`].filter(Boolean).join(' · ')}</p> : null}
+          </>}
+          {titulo && <Campo rotulo="Observação" className="l2"><textarea rows={3} maxLength={1000} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} /></Campo>}
           {!titulo && <label className="check l2"><input type="checkbox" checked={f.pago} onChange={(e) => setF({ ...f, pago: e.target.checked })} /> {f.tipo === 'pagar' ? 'Já foi paga' : 'Já foi recebida'}</label>}
           {!titulo && f.pago && <>
             <Campo rotulo={f.tipo === 'pagar' ? 'Paga em' : 'Recebida em'} erro={erros.pagoEm}><input type="date" max={hojeISO()} value={f.pagoEm} onChange={(e) => setF({ ...f, pagoEm: e.target.value })} /></Campo>
             <Campo rotulo="Conta bancária ou caixa" erro={erros.contaId}><select value={f.contaId} onChange={(e) => setF({ ...f, contaId: e.target.value })}><option value="">Escolha…</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>
           </>}
         </div>
-        {travado && <p className="muted">Este título está {titulo.status === 'aberto' ? 'com boleto ou Pix emitido' : titulo.status}: só a descrição e a conta do plano mudam aqui.</p>}
+        {travado && <p className="muted">Este título está {titulo.status === 'aberto' ? 'com boleto ou Pix emitido' : titulo.status}: valor e vencimento não mudam aqui (a forma de pagamento, a observação e a conta do plano mudam).</p>}
         {salvar.error && <Erro erro={salvar.error} />}
         <div className="flex" style={{ marginTop: 12 }}>
           <button className="botao" disabled={salvar.isPending || f.descricao.trim().length < 2 || (!titulo && (!f.valor || (f.pago && !f.contaId)))} onClick={() => salvar.mutate()}>Salvar</button>
@@ -471,6 +486,99 @@ function ResumoReceber({ visao, irPara }: { visao: string; irPara: (aba: 'aberto
         <div className="resumo-linha"><span>Vencido</span><b>{reais(c.vencido)}{pct(c.vencido, c.total)}</b></div>
         <div className="resumo-linha"><span>Protestado</span><b>{reais(c.protestado)}{pct(c.protestado, c.total)}</b></div>
         <div className="resumo-linha" style={{ opacity: 0.85 }}><span>Sendo renegociado</span><b>{reais(r.total)}{pct(r.total, c.total)}</b></div>
+      </div>
+    </div>
+  );
+}
+
+/** Formas de pagamento de um título (as mesmas do Jueri). */
+export const FORMAS_TITULO: [string, string][] = [
+  ['promissoria', 'Promissória'], ['pix', 'Pix'], ['boleto', 'Boleto'], ['dinheiro', 'Dinheiro'], ['debito', 'Cartão de débito'], ['credito', 'Cartão de crédito'],
+  ['cartao', 'Cartão'], ['deposito', 'Depósito/transferência'], ['transferencia', 'Transferência'], ['cheque', 'Cheque'], ['debito_em_conta', 'Débito em conta'], ['acordo', 'Acordo'], ['cartorio', 'Cartório'],
+];
+export const nomeForma = (f?: string | null) => (f ? FORMAS_TITULO.find(([k]) => k === f)?.[1] ?? f : '—');
+const opcoesForma = (atual: string) => (atual && !FORMAS_TITULO.some(([k]) => k === atual) ? [...FORMAS_TITULO, [atual, atual] as [string, string]] : FORMAS_TITULO);
+
+/** Busca a revendedora, cliente ou fornecedor para o contato do título. */
+function EscolherPessoa({ nome, escolher, tipo }: { nome: string; escolher: (id: string, nome: string) => void; tipo: string }) {
+  const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState(false);
+  const termo = busca.trim();
+  const achadas = useQuery({
+    queryKey: ['escolher-pessoa', tipo, termo],
+    enabled: aberto && termo.length >= 2,
+    queryFn: async () => {
+      const tipos = tipo === 'pagar' ? ['fornecedor'] : ['representante', 'cliente'];
+      const rs = await Promise.all(tipos.map((t) => api<{ itens: any[] }>(`/pessoas?tipo=${t}&busca=${encodeURIComponent(termo)}`).catch(() => ({ itens: [] }))));
+      return rs.flatMap((r, i) => r.itens.map((p) => ({ ...p, tipoNome: tipos[i] === 'representante' ? 'revendedora' : tipos[i] }))).slice(0, 8);
+    },
+  });
+  if (!aberto) return <div className="flex"><input disabled value={nome || '—'} /><button type="button" className="botao claro pequeno" onClick={() => setAberto(true)}>Trocar</button></div>;
+  return (
+    <div className="coluna" style={{ gap: 4 }}>
+      <input autoFocus placeholder="Nome, CPF ou telefone" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      {achadas.data?.map((p) => (
+        <button type="button" key={p.id} className="botao claro pequeno" style={{ justifyContent: 'flex-start' }} onClick={() => { escolher(p.id, p.nome); setAberto(false); setBusca(''); }}>
+          {p.nome} <span className="muted">· {p.tipoNome}{p.cidade ? ` · ${p.cidade}` : ''}</span>
+        </button>
+      ))}
+      {termo.length >= 2 && achadas.data?.length === 0 && <span className="muted">Ninguém com esse nome.</span>}
+      <button type="button" className="botao claro pequeno" onClick={() => setAberto(false)}>Voltar</button>
+    </div>
+  );
+}
+
+/** Baixa do título (como no Jueri): desconto, acréscimo, tarifa, juros e multa, conta, data, valor pago e observação. */
+function BaixarTitulo({ titulo, contas, contaPadrao, fechar, feito }: { titulo: any; contas: any[]; contaPadrao: string; fechar: () => void; feito: (id: string) => void }) {
+  const qc = useQueryClient();
+  const txt = (c?: number | null) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
+  const [f, setF] = useState({ desconto: '', acrescimo: '', tarifa: '', jurosMulta: '', contaId: contaPadrao || contas[0]?.id || '', pagoEm: hojeISO(), formaPagamento: titulo.formaPagamento && titulo.formaPagamento !== 'promissoria' ? titulo.formaPagamento : '', valorPago: txt(titulo.valor), observacao: titulo.observacao ?? '', quitar: false });
+  const c = (v: string) => (v.trim() ? paraCentavos(v) : 0);
+  const devido = titulo.valor - c(f.desconto) + c(f.acrescimo) + c(f.jurosMulta);
+  const pago = f.valorPago.trim() ? paraCentavos(f.valorPago) : devido;
+  const recalcular = () => setF((x) => ({ ...x, valorPago: txt(titulo.valor - c(x.desconto) + c(x.acrescimo) + c(x.jurosMulta)) || '0,00' }));
+  const baixar = useMutation({
+    mutationFn: () => api(`/financeiro/titulos/${titulo.id}/baixar`, { corpo: { contaId: f.contaId || null, pagoEm: f.pagoEm || undefined, valorPago: pago, desconto: c(f.desconto) || undefined, acrescimo: c(f.acrescimo) || undefined, tarifa: c(f.tarifa) || undefined, jurosMulta: c(f.jurosMulta) || undefined, formaPagamento: f.formaPagamento || undefined, observacao: f.observacao, quitarComDesconto: f.quitar } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); feito(titulo.id); },
+  });
+  const erros = camposComErro(baixar.error);
+  return (
+    <div className="modal-fundo" onClick={fechar}>
+      <div className="cartao modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 760 }}>
+        <h3 style={{ marginTop: 0 }}>Dados da conta</h3>
+        <div className="grade g2" style={{ marginBottom: 12 }}>
+          <div><b>Descrição:</b> {titulo.descricao}</div>
+          <div><b>Valor a pagar:</b> {reais(titulo.valor)}</div>
+          <div><b>Contato:</b> {titulo.pessoa ?? '—'}</div>
+          <div><b>Data de vencimento:</b> {data(titulo.vencimento)}{titulo.diasAtraso > 0 ? <span className="etiqueta erro" style={{ marginLeft: 6 }}>{titulo.diasAtraso} dias</span> : null}</div>
+        </div>
+        <div className="secao">Dados do recebimento</div>
+        <div className="form" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+          <Campo rotulo="Desconto (R$)" erro={erros.desconto}><input inputMode="decimal" placeholder="0,00" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} /></Campo>
+          <Campo rotulo="Acréscimo (R$)" erro={erros.acrescimo}><input inputMode="decimal" placeholder="0,00" value={f.acrescimo} onChange={(e) => setF({ ...f, acrescimo: e.target.value })} /></Campo>
+          <Campo rotulo="Valor da tarifa (R$)" erro={erros.tarifa} ajuda="Taxa do banco ou maquininha (só registra)."><input inputMode="decimal" placeholder="0,00" value={f.tarifa} onChange={(e) => setF({ ...f, tarifa: e.target.value })} /></Campo>
+          <Campo rotulo="Juros e multa (R$)" erro={erros.jurosMulta}><input inputMode="decimal" placeholder="0,00" value={f.jurosMulta} onChange={(e) => setF({ ...f, jurosMulta: e.target.value })} /></Campo>
+          <Campo rotulo="Conta bancária" erro={erros.contaId}><select value={f.contaId} onChange={(e) => setF({ ...f, contaId: e.target.value })}><option value="">Escolha…</option>{contas.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</select></Campo>
+          <Campo rotulo="Data de pagamento" erro={erros.pagoEm}><input type="date" max={hojeISO()} value={f.pagoEm} onChange={(e) => setF({ ...f, pagoEm: e.target.value })} /></Campo>
+          <Campo rotulo="Forma de pagamento" erro={erros.formaPagamento}>
+            <select value={f.formaPagamento} onChange={(e) => setF({ ...f, formaPagamento: e.target.value })}><option value="">{titulo.formaPagamento ? `Manter (${nomeForma(titulo.formaPagamento)})` : 'Não informada'}</option>{FORMAS_TITULO.filter(([k]) => k !== 'promissoria').map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+          </Campo>
+          <Campo rotulo="Valor pago (R$)" erro={erros.valorPago} ajuda={`Devido: ${reais(devido)}`}>
+            <div className="flex" style={{ gap: 4 }}>
+              <button type="button" className="botao claro pequeno" title="Calcular: valor − desconto + acréscimo + juros e multa" onClick={recalcular}>🧮</button>
+              <input inputMode="decimal" value={f.valorPago} onChange={(e) => setF({ ...f, valorPago: e.target.value })} />
+            </div>
+          </Campo>
+          {pago < devido && (
+            <label className="check" style={{ gridColumn: '1 / -1' }}><input type="checkbox" checked={f.quitar} onChange={(e) => setF({ ...f, quitar: e.target.checked })} /> Dar o restante como desconto (sem isso, abre um título com o saldo de {reais(devido - pago)})</label>
+          )}
+          <Campo rotulo="Observação" erro={erros.observacao} className="linha-toda"><textarea rows={3} maxLength={1000} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} /></Campo>
+        </div>
+        {baixar.error && <Erro erro={baixar.error} />}
+        <div className="flex" style={{ marginTop: 12 }}>
+          <button className="botao" disabled={baixar.isPending || !f.contaId} onClick={() => baixar.mutate()}>{baixar.isPending ? 'Salvando…' : 'Salvar baixa'}</button>
+          <button className="botao claro" onClick={fechar}>Voltar</button>
+        </div>
       </div>
     </div>
   );

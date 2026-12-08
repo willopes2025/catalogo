@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AvisoRascunho, usarRascunho } from '../componentes/rascunho';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
@@ -17,7 +18,11 @@ export function DetalheMaleta() {
   const { id } = useParams();
   const qc = useQueryClient();
   const [modo, setModo] = useState<'ver' | 'incluir' | 'retirar' | 'consignataria' | 'data' | 'estornar' | 'imprimir' | 'correios'>('ver');
-  const [itens, setItens] = useState<ItemLido[]>([]);
+  // Incluir/retirar peças: o que já foi bipado fica guardado; saiu da tela, ao voltar continua de onde parou.
+  const [troc, setTroc, rTroca] = usarRascunho<{ modo: 'incluir' | 'retirar'; itens: ItemLido[] } | null>(`maleta.${id}.troca`, null, (v) => !v || !v.itens.length);
+  const itens = troc && troc.modo === modo ? troc.itens : [];
+  const setItens = (i: ItemLido[]) => { if (modo === 'incluir' || modo === 'retirar') setTroc({ modo, itens: i }); };
+  useEffect(() => { if (troc?.itens.length && modo === 'ver') setModo(troc.modo); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const [copiado, setCopiado] = useState(false);
   const [qsAviso, setQsAviso] = useSearchParams();
   // Pergunta "Enviar e-mail?" uma vez no fim: ao montar (vem da nova maleta), ao terminar as alterações e no acerto.
@@ -36,7 +41,7 @@ export function DetalheMaleta() {
   });
   const troca = useMutation({
     mutationFn: () => api(`/maletas/${id}/${modo}`, { corpo: { itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })) } }),
-    onSuccess: () => { setItens([]); setModo('ver'); setAlterou(true); qc.invalidateQueries({ queryKey: ['maleta', id] }); },
+    onSuccess: () => { rTroca.descartar(); setModo('ver'); setAlterou(true); qc.invalidateQueries({ queryKey: ['maleta', id] }); },
   });
   const cancelar = useMutation({
     mutationFn: (motivo: string) => api(`/maletas/${id}/cancelar`, { corpo: { motivo } }),
@@ -130,9 +135,10 @@ export function DetalheMaleta() {
       {(modo === 'incluir' || modo === 'retirar') && (
         <div className="cartao coluna" style={{ marginBottom: 14 }}>
           <h3>{modo === 'incluir' ? 'Incluir peças (troca no meio do ciclo)' : 'Retirar peças que voltam para a matriz'}</h3>
+          {rTroca.restaurado && troc?.modo === modo && itens.length > 0 && <AvisoRascunho em={rTroca.restaurado} descartar={rTroca.descartar} texto={`Continuando de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s) já bipada(s)`} />}
           <Leitor itens={itens} mudar={setItens} exigirSaldo={modo === 'incluir'} localId={modo === 'incluir' ? m.origemId ?? undefined : undefined} opcoes={modo === 'retirar' ? pecasDaMaleta : undefined} />
           {troca.error && <Erro erro={troca.error} />}
-          <div className="flex"><button className="botao" disabled={!itens.length || troca.isPending} onClick={() => troca.mutate()}>Confirmar</button><button className="botao claro" onClick={() => setModo('ver')}>Desistir</button></div>
+          <div className="flex"><button className="botao" disabled={!itens.length || troca.isPending} onClick={() => troca.mutate()}>Confirmar</button><button className="botao claro" onClick={() => { if (!itens.length || window.confirm('Desistir e apagar as peças já bipadas?')) { rTroca.descartar(); setModo('ver'); } }}>Desistir</button></div>
         </div>
       )}
 
@@ -353,7 +359,7 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
   const navegarAcerto = useNavigate();
   const [motivo, setMotivo] = useState('');
   const [certeza, setCerteza] = useState(false);
-  const [qtd, setQtd] = useState<Record<string, { vendida: number; devolvida: number; perdida: number }>>({});
+  const [qtd, setQtd, rQtd] = usarRascunho<Record<string, { vendida: number; devolvida: number; perdida: number }>>(`estorno-parcial.${maletaId}`, {});
   const lancadas = itens.filter((i) => i.vendida + i.devolvida + i.perdida > 0);
   const escolhidas = Object.entries(qtd).filter(([, q]) => q.vendida + q.devolvida + q.perdida > 0);
   const mudar = (pid: string, k: 'vendida' | 'devolvida' | 'perdida', v: number, max: number) => setQtd((atual) => ({ ...atual, [pid]: { ...(atual[pid] ?? { vendida: 0, devolvida: 0, perdida: 0 }), [k]: Math.max(0, Math.min(max, v || 0)) } }));
@@ -380,7 +386,7 @@ function EstornarAcerto({ maletaId, acerto, itens, fechar }: { maletaId: string;
   };
   const parcial = useMutation({
     mutationFn: () => api<{ credito: number; pecas: number; parcelaReduzida?: number }>(`/maletas/${maletaId}/estornar-parcial`, { corpo: { motivo: motivo.trim(), itens: escolhidas.map(([produtoId, q]) => ({ produtoId, ...q })) } }),
-    onSuccess: () => { qc.invalidateQueries(); },
+    onSuccess: () => { rQtd.descartar(); qc.invalidateQueries(); },
   });
   if (parcial.data)
     return (

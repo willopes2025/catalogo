@@ -1,7 +1,29 @@
 {
-  "atualizadoEm": "2026-12-07T22:10:00-03:00",
+  "atualizadoEm": "2026-12-08T11:15:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-08",
+      "titulo": "Financeiro como no Jueri e telas que guardam onde parou",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Baixa de conta como no Jueri: em Financeiro › Contas a receber/pagar, \"Baixar\" abre os dados da conta com desconto, acréscimo, valor da tarifa, juros e multa, conta bancária, data de pagamento, forma de pagamento, valor pago (com botão de calcular) e observação."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "\"Dados da conta\" em cada lançamento: dá para trocar a forma de pagamento a qualquer momento (ex.: finalizou como promissória e ela pagou no cartão ou Pix), o contato, a observação e, em conta já paga, a conta bancária e a data do pagamento."
+        },
+        {
+          "area": "Sistema",
+          "texto": "Telas que guardam onde parou: montar pedido, conferência de saída e de volta, acerto, incluir/retirar peças da maleta, estorno parcial, transferência/entrada de estoque e venda (loja e vendas). Se sair da tela no meio, ao voltar aparece \"Continuando de onde parou\", com a opção de começar do zero. Fica guardado no aparelho por 7 dias ou até concluir."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Conversa interna: ao apertar Enter a tela não sobe mais; só a caixa de mensagens rola para a última."
+        }
+      ]
+    },
     {
       "data": "2026-12-07",
       "titulo": "Correção de venda lançada no estoque errado",

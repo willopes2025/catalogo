@@ -513,6 +513,12 @@ export const titulos = pgTable(
     /** Título que entrou num acordo (fica "renegociado"; volta a aberto se o acordo quebrar). */
     renegociadoAcordoId: uuid('renegociado_acordo_id'),
     idJueri: text('id_jueri'),
+    observacao: text('observacao'),
+    /** Detalhe da baixa (como no Jueri): desconto e acréscimo dados, tarifa do banco/maquininha, juros e multa cobrados. */
+    desconto: integer('desconto'),
+    acrescimo: integer('acrescimo'),
+    tarifa: integer('tarifa'),
+    jurosMulta: integer('juros_multa'),
     criadoEm: criadoEm(),
   },
   (t) => ({

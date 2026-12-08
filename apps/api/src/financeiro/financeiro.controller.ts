@@ -24,6 +24,11 @@ const baixaSchema = z.object({
   formaPagamento: z.string().max(30).optional(),
   /** Pagou menos, mas a matriz dá o resto como desconto (não abre saldo). */
   quitarComDesconto: z.boolean().default(false),
+  desconto: centavos.optional(),
+  acrescimo: centavos.optional(),
+  tarifa: centavos.optional(),
+  jurosMulta: centavos.optional(),
+  observacao: z.string().max(1000).optional().nullable(),
 });
 
 @Controller('financeiro')
@@ -106,6 +111,13 @@ export class FinanceiroController {
         pagoEm: titulos.pagoEm,
         valorPago: titulos.valorPago,
         conta: contas.nome,
+        contaId: titulos.contaId,
+        observacao: titulos.observacao,
+        desconto: titulos.desconto,
+        acrescimo: titulos.acrescimo,
+        tarifa: titulos.tarifa,
+        jurosMulta: titulos.jurosMulta,
+        criadoEm: titulos.criadoEm,
         cobrancaTipo: titulos.cobrancaTipo,
         cobrancaUrl: titulos.cobrancaUrl,
         pixCopiaCola: titulos.pixCopiaCola,

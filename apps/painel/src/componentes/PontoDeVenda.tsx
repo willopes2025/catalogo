@@ -4,6 +4,7 @@ import { api, pode } from '../api';
 import { centavosParaTexto, paraCentavos, reais } from '../formato';
 import { Campo, Erro } from './ui';
 import { Leitor, type ItemLido } from './Leitor';
+import { AvisoRascunho, usarRascunho } from './rascunho';
 
 export const FORMAS: [string, string][] = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito'], ['credito_loja', 'Crédito da cliente'], ['boleto', 'Boleto / crediário']];
 const MAQUININHAS = ['PagBank', 'Stone', 'InfinitePay'];
@@ -16,9 +17,10 @@ interface Pag { forma: string; valor: string; parcelas: number; maquininha: stri
  */
 export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; tipo: 'balcao' | 'avulsa' | 'revenda'; aoConcluir: (venda: any) => void }) {
   const qc = useQueryClient();
-  const [itens, setItens] = useState<ItemLido[]>([]);
+  // Venda em andamento fica guardada neste aparelho: saiu da tela, ao voltar os itens e a cliente estão lá.
+  const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`venda.${tipo}.${localId}`, []);
   const [buscaCliente, setBuscaCliente] = useState('');
-  const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
+  const [cliente, setCliente] = usarRascunho<{ id: string; nome: string } | null>(`venda.${tipo}.${localId}.cliente`, null, (v) => !v);
   const [descTexto, setDescTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
   const [acrescTexto, setAcrescTexto] = useState('');
@@ -104,6 +106,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   return (
     <div className="pdv">
       <div className="cartao">
+        <AvisoRascunho em={rItens.restaurado} descartar={() => { rItens.descartar(); setCliente(null); }} texto={`Continuando a venda de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s)`} />
         <Leitor itens={itens} mudar={setItens} usarAtacado={tipo === 'revenda'} localId={localId} />
       </div>
       <div className="coluna pdv-lado">

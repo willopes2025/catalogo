@@ -1,3 +1,4 @@
+import { hoje } from '../maletas/maletas.service';
 import { BadRequestException, Body, Controller, Delete, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -157,11 +158,30 @@ export class GerencialController {
   @Patch('titulos/:id')
   @Permissao('financeiro', 'editar')
   async editarTitulo(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ descricao: z.string().trim().min(2).max(200).optional(), planoContaId: uuid.nullable().optional(), centroCustoId: uuid.nullable().optional(), vencimento: dataISO.optional(), valor: centavos.refine((v) => v > 0, 'Informe o valor').optional() }), body);
+    const d = validar(z.object({ descricao: z.string().trim().min(2).max(200).optional(), planoContaId: uuid.nullable().optional(), centroCustoId: uuid.nullable().optional(), vencimento: dataISO.optional(), valor: centavos.refine((v) => v > 0, 'Informe o valor').optional(), formaPagamento: z.string().trim().max(30).nullable().optional(), pessoaId: uuid.nullable().optional(), observacao: z.string().max(1000).nullable().optional(), contaId: uuid.nullable().optional(), pagoEm: dataISO.optional() }), body);
     const [t] = await this.db.select().from(titulos).where(eq(titulos.id, id));
     if (!t) throw new NotFoundException('Título não encontrado.');
     const mudar: Partial<typeof titulos.$inferInsert> = {};
     if (d.descricao) mudar.descricao = d.descricao;
+    // Forma de pagamento muda a qualquer momento (ex.: finalizou como promissória e ela pagou no cartão ou Pix).
+    if (d.formaPagamento !== undefined && (d.formaPagamento || null) !== t.formaPagamento) {
+      if (t.status === 'cancelado') throw new BadRequestException('Título cancelado não muda.');
+      mudar.formaPagamento = d.formaPagamento || null;
+    }
+    if (d.observacao !== undefined) mudar.observacao = d.observacao?.trim() || null;
+    if (d.pessoaId !== undefined && d.pessoaId !== t.pessoaId) {
+      if (t.status !== 'aberto') throw new BadRequestException(`O título está ${t.status}: o contato não muda mais.`);
+      if (t.cobrancaExternaId) throw new BadRequestException('Este título já tem boleto ou Pix emitido no nome de outra pessoa. Cancele a cobrança antes de trocar o contato.');
+      if (t.origemTipo && !t.origemTipo.startsWith('jueri') && t.pessoaId) throw new BadRequestException('Este título veio de uma venda, acerto ou acordo: o contato não muda aqui.');
+      mudar.pessoaId = d.pessoaId;
+    }
+    // Título pago: dá para corrigir a conta bancária e o dia do pagamento.
+    if ((d.contaId !== undefined && d.contaId !== t.contaId) || (d.pagoEm && d.pagoEm !== t.pagoEm)) {
+      if (t.status !== 'pago') throw new BadRequestException('Conta bancária e data de pagamento só mudam em título pago (para receber, use Baixar).');
+      if (d.pagoEm && d.pagoEm > hoje()) throw new BadRequestException('A data do pagamento não pode ser no futuro.');
+      if (d.contaId !== undefined) mudar.contaId = d.contaId;
+      if (d.pagoEm) mudar.pagoEm = d.pagoEm;
+    }
     if (d.centroCustoId !== undefined) {
       if (d.centroCustoId) {
         const [l] = await this.db.execute<{ tipo: string }>(sql`select tipo::text from locais_estoque where id = ${d.centroCustoId}::uuid`).then((r) => r.rows);

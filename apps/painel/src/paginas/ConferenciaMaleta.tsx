@@ -6,6 +6,7 @@ import { dataHora } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
 
 const COLUNAS = { codigo: (l: Linha) => `${l.codigoBarras ?? ''} ${l.referencia}`, descricao: (l: Linha) => l.descricao };
 
@@ -22,8 +23,10 @@ export function ConferenciaMaleta() {
   const navegar = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['maleta', id], queryFn: () => api<any>(`/maletas/${id}`) });
-  const [lidos, setLidos] = useState<Record<string, number>>({});
-  const [sobras, setSobras] = useState<Record<string, number>>({});
+  // Saiu da tela no meio da conferência? Ao voltar, o que já foi bipado continua lá.
+  const chave = `conferencia.${id}.${tipo}`;
+  const [lidos, setLidos, rLidos] = usarRascunho<Record<string, number>>(`${chave}.lidos`, {});
+  const [sobras, setSobras, rSobras] = usarRascunho<Record<string, number>>(`${chave}.sobras`, {});
   const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null);
   const [observacao, setObservacao] = useState('');
   const [tratamento, setTratamento] = useState<'nada' | 'retirar' | 'cobrar' | 'investigar'>('nada');
@@ -44,6 +47,8 @@ export function ConferenciaMaleta() {
   const salvar = useMutation({
     mutationFn: () => api<any>(`/maletas/${id}/conferencia`, { corpo: { tipo, itens: linhas.map((l) => ({ produtoId: l.produtoId, conferido: l.conferido })), sobras: Object.entries(sobras).map(([c, n]) => ({ codigo: c, quantidade: n })), observacao: observacao || null, tratamento } }),
     onSuccess: () => {
+      apagarRascunho(`${chave}.lidos`);
+      apagarRascunho(`${chave}.sobras`);
       qc.invalidateQueries({ queryKey: ['maleta', id] });
       navegar(tipo === 'volta' ? `/maletas/${id}/acerto` : `/maletas/${id}`);
     },
@@ -85,6 +90,7 @@ export function ConferenciaMaleta() {
         sub={tipo === 'saida' ? 'Bipe cada peça que vai na maleta antes de entregar.' : comPrebaixa ? `Bipe cada peça que voltou. A pré-baixa (${dataHora(m.prebaixaEm)}) diz quais deviam voltar.` : 'Bipe cada peça que voltou. Sem pré-baixa, o que não voltar conta como vendido no acerto.'}
         acoes={<Link className="botao claro" to={`/maletas/${id}`}>Voltar para o pedido</Link>}
       />
+      <AvisoRascunho em={rLidos.restaurado ?? rSobras.restaurado} descartar={() => { rLidos.descartar(); rSobras.descartar(); }} texto={`Continuando a conferência: ${Object.values(lidos).reduce((x, n) => x + n, 0)} peça(s) já bipada(s)`} />
       <div className="grade lado-a-lado" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px', alignItems: 'start' }}>
         <div className="cartao coluna" style={{ minWidth: 0 }}>
           <BuscaPeca entradaRef={leitor} botao="Conferir" placeholder="Bipe a peça ou digite o nome (peça sem etiqueta)" opcoes={opcoes} aoCodigo={bipar} aoEscolher={(p) => bipar(p.codigoBarras)} />

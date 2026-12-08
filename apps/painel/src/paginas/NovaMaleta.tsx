@@ -7,6 +7,7 @@ import { Campo, Erro, Topo } from '../componentes/ui';
 import { Leitor, type ItemLido } from '../componentes/Leitor';
 import { usarIa } from '../componentes/ia';
 import { paraCentavos } from '../formato';
+import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
 
 interface Situacao {
   representante: { id: string; nome: string; status: string; modeloTrabalho: string | null };
@@ -16,12 +17,18 @@ interface Situacao {
 export function NovaMaleta() {
   const [params] = useSearchParams();
   const navegar = useNavigate();
-  const [repId, setRepId] = useState(params.get('representante') ?? '');
+  // Saiu da tela no meio da montagem? Ao voltar, a lista e a representante estão como estavam.
+  const chaveRascunho = `nova-maleta${params.get('pedido') ? `.pedido.${params.get('pedido')}` : params.get('representante') ? `.rep.${params.get('representante')}` : ''}`;
+  const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`${chaveRascunho}.itens`, []);
+  // Os dados do pedido só ficam guardados junto com as peças (sem peça, a próxima montagem começa limpa).
+  const [cab, setCab, rCab] = usarRascunho(`${chaveRascunho}.dados`, { repId: params.get('representante') ?? '', origemId: '', entrega: 'retirada' as 'retirada' | 'envio', obs: '' }, () => itens.length === 0);
+  const { repId, origemId, entrega, obs } = cab;
+  const setRepId = (v: string) => setCab((c) => ({ ...c, repId: v }));
+  const setOrigemId = (v: string) => setCab((c) => ({ ...c, origemId: v }));
+  const setEntrega = (v: 'retirada' | 'envio') => setCab((c) => ({ ...c, entrega: v }));
+  const setObs = (v: string) => setCab((c) => ({ ...c, obs: v }));
   const [buscaRep, setBuscaRep] = useState('');
-  const [origemId, setOrigemId] = useState('');
-  const [entrega, setEntrega] = useState<'retirada' | 'envio'>('retirada');
-  const [obs, setObs] = useState('');
-  const [itens, setItens] = useState<ItemLido[]>([]);
+  const descartarRascunho = () => { rItens.descartar(); rCab.descartar(); };
   const [excecao, setExcecao] = useState(false);
 
   const reps = useQuery({ queryKey: ['reps-ativas', buscaRep], queryFn: () => api<{ itens: any[] }>(`/pessoas?tipo=representante&status=ativo&busca=${encodeURIComponent(buscaRep)}`) });
@@ -33,7 +40,7 @@ export function NovaMaleta() {
   const [pedidoCarregado, setPedidoCarregado] = useState(false);
   useEffect(() => {
     if (doPedido.data && !pedidoCarregado) {
-      setItens(doPedido.data.pecas);
+      if (!rItens.restaurado) setItens(doPedido.data.pecas);
       setPedidoCarregado(true);
     }
   }, [doPedido.data, pedidoCarregado]);
@@ -68,6 +75,8 @@ export function NovaMaleta() {
       // O pedido da representante fica como atendido, com o número da maleta na resposta para ela.
       // Só fecha o pedido dela quando todas as peças entraram (montando só as separadas, o resto continua aguardando).
       if (pedidoId && doPedido.data?.status === 'novo' && doPedido.data.pecas.length + doPedido.data.indisponiveis >= doPedido.data.totalPedido) await api(`/portal/admin/pedidos/${pedidoId}`, { corpo: { status: 'atendido', resposta: `Suas peças entraram no pedido${m.numero ? ` nº ${m.numero}` : ''}.` } }).catch(() => undefined);
+      apagarRascunho(`${chaveRascunho}.itens`);
+      apagarRascunho(`${chaveRascunho}.dados`);
       navegar(`/maletas/${m.id}?avisar=montagem`);
     },
   });
@@ -75,6 +84,7 @@ export function NovaMaleta() {
   return (
     <>
       <Topo eb="Pedidos · Novo" titulo="Montar pedido" />
+      <AvisoRascunho em={rItens.restaurado} descartar={descartarRascunho} texto={`Continuando a montagem de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s) na lista`} />
       <div className="grade lado-a-lado" style={{ gridTemplateColumns: '1fr 340px', alignItems: 'start' }}>
         <div className="coluna">
           <div className="cartao form">

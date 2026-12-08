@@ -5,6 +5,7 @@ import { api, pode } from '../api';
 import { dataHora, reais } from '../formato';
 import { Abas, Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
 import { Leitor, type ItemLido } from '../componentes/Leitor';
+import { AvisoRascunho, usarRascunho } from '../componentes/rascunho';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 
 const COLUNAS_SALDO = { codigo: (s: any) => s.codigoBarras, ref: (s: any) => s.referencia, descricao: (s: any) => s.descricao, categoria: (s: any) => s.categoria };
@@ -103,7 +104,8 @@ function Saldos({ locais }: { locais: Local[] }) {
 
 function Movimentar({ tipo, locais }: { tipo: 'entrada' | 'transferencia'; locais: Local[] }) {
   const qc = useQueryClient();
-  const [itens, setItens] = useState<ItemLido[]>([]);
+  // Transferência/entrada em andamento fica guardada: saiu da tela, ao voltar a lista está lá.
+  const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`estoque.${tipo}`, []);
   const [destinoId, setDestinoId] = useState('');
   const [origemId, setOrigemId] = useState('');
   const [motivo, setMotivo] = useState('');
@@ -114,7 +116,7 @@ function Movimentar({ tipo, locais }: { tipo: 'entrada' | 'transferencia'; locai
       tipo === 'entrada'
         ? api('/estoque/entradas', { corpo: { destinoId, motivo: motivo || undefined, chaveNota: chaveNota || undefined, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })) } })
         : api('/estoque/transferencias', { corpo: { origemId, destinoId, motivo: motivo || undefined, semSaldo: semSaldo || undefined, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })) } }),
-    onSuccess: () => { setItens([]); setMotivo(''); setChaveNota(''); setSemSaldo(false); qc.invalidateQueries(); },
+    onSuccess: () => { rItens.descartar(); setMotivo(''); setChaveNota(''); setSemSaldo(false); qc.invalidateQueries(); },
   });
   if (!pode('estoque', 'criar')) return <div className="aviso alerta">Você não tem permissão para movimentar o estoque.</div>;
   return (
@@ -132,6 +134,7 @@ function Movimentar({ tipo, locais }: { tipo: 'entrada' | 'transferencia'; locai
         )}
       </div>
       {tipo === 'transferencia' && origemId && <EscolherDoEstoque localId={origemId} itens={itens} mudar={setItens} />}
+      <AvisoRascunho em={rItens.restaurado} descartar={rItens.descartar} texto={`Continuando de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s) na lista`} />
       <div className="cartao"><Leitor itens={itens} mudar={setItens} exigirSaldo localId={tipo === 'transferencia' && origemId && !semSaldo ? origemId : undefined} /></div>
       {m.error && <Erro erro={m.error} />}
       {m.isSuccess && <div className="aviso ok">{tipo === 'entrada' ? 'Entrada registrada.' : 'Transferência registrada.'}</div>}

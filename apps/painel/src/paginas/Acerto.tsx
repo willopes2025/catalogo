@@ -7,6 +7,9 @@ import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
+import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
+
+type RascunhoAcerto = { itens: Record<string, [number, number, number]>; op: Record<string, unknown>; comissao: string; frete: string; bipagem: boolean };
 
 interface Linha { produtoId: string; codigoBarras: string; referencia: string; descricao: string; foto?: string | null; preco: number; custo: number; naMaleta: number; vendida: number; devolvida: number; perdida: number }
 
@@ -26,6 +29,12 @@ export function Acerto() {
   const [comissaoTexto, setComissaoTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
   const leitor = useRef<HTMLInputElement>(null);
+  // Saiu da tela no meio do acerto? Ao voltar, as peças bipadas e as opções estão como estavam.
+  const chaveRascunho = `acerto.${id}`;
+  const [rascunho, setRascunho, rRasc] = usarRascunho<RascunhoAcerto | null>(chaveRascunho, null, (v) => !v);
+  const base = useRef<string | null>(null);
+  const pularResetBipagem = useRef(false);
+  const instantaneo = (ls: Linha[], o: typeof op, c: string, f: string, b: boolean): RascunhoAcerto => ({ itens: Object.fromEntries(ls.map((l) => [l.produtoId, [l.vendida, l.devolvida, l.perdida]])), op: o, comissao: c, frete: f, bipagem: b });
 
   // Conferência de volta feita depois do último acerto: o acerto começa com ela.
   const conf = useMemo(() => {
@@ -90,7 +99,41 @@ export function Acerto() {
     if (temPre) setBipagem(false);
   }, [q.data, reaberto.isLoading, ehReaberto]);
 
+  // Depois de montar a lista: aplica o rascunho (se houver) e guarda a "foto" inicial para saber se mexeram.
+  const aplicado = useRef(false);
   useEffect(() => {
+    if (aplicado.current || !linhas.length) return;
+    aplicado.current = true;
+    const r = rascunho;
+    if (r) {
+      pularResetBipagem.current = true;
+      setLinhas((ls) => ls.map((l) => {
+        const x = r.itens[l.produtoId];
+        if (!x) return l;
+        const devolvida = Math.min(l.naMaleta, x[1]);
+        const perdida = Math.min(l.naMaleta - devolvida, x[2]);
+        return { ...l, devolvida, perdida, vendida: Math.max(0, Math.min(x[0], l.naMaleta - devolvida - perdida)) };
+      }));
+      setOp((o) => ({ ...o, ...(r.op as Partial<typeof o>) }));
+      setComissaoTexto(r.comissao);
+      setFreteTexto(r.frete);
+      setBipagem(r.bipagem);
+    } else {
+      base.current = JSON.stringify(instantaneo(linhas, op, comissaoTexto, freteTexto, bipagem));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linhas]);
+  // Guarda o que mudou em relação à lista inicial.
+  useEffect(() => {
+    if (!aplicado.current || !linhas.length) return;
+    const atual = instantaneo(linhas, op, comissaoTexto, freteTexto, bipagem);
+    if (base.current && JSON.stringify(atual) === base.current) setRascunho(null);
+    else setRascunho(atual);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linhas, op, comissaoTexto, freteTexto, bipagem]);
+
+  useEffect(() => {
+    if (pularResetBipagem.current) { pularResetBipagem.current = false; return; }
     if (bipagem && !conf && !ehReaberto) setLinhas((ls) => ls.map((l) => ({ ...l, vendida: l.naMaleta - l.perdida, devolvida: 0 })));
   }, [bipagem, conf]);
 
@@ -128,6 +171,7 @@ export function Acerto() {
     onSuccess: () => {
       // A simulação não vale mais depois de fechar: remove em vez de recalcular.
       qc.removeQueries({ queryKey: ['simular', id] });
+      apagarRascunho(chaveRascunho);
       // Depois de fechar, vai direto receber: baixa (Pix, dinheiro, cartão) ou gerar Pix/boleto.
       navegar(`/maletas/${id}?receber=1&avisar=acerto`);
       qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== 'simular' });
@@ -144,6 +188,7 @@ export function Acerto() {
   return (
     <>
       <Topo eb={`Acerto · Maleta nº ${m.numero}`} titulo={m.representante} sub={<>{m.telefone && <>{telefone(m.telefone)} <FalarNoWhatsapp nome={m.representante} telefone={m.telefone} /> · </>}Acerto até {data(m.dataLimite)}{m.diasAtraso > 0 && <> · <span className="etiqueta erro">{m.diasAtraso} dias de atraso</span></>}</>} />
+      <AvisoRascunho em={rRasc.restaurado} descartar={() => { rRasc.descartar(); base.current = null; window.location.reload(); }} texto="Continuando o acerto de onde parou" />
       {ehReaberto && (
         <div className="aviso" style={{ marginBottom: 12 }}>
           <b>Acerto reaberto para corrigir.</b> As peças já vêm como estavam no acerto{reaberto.data?.data ? ` de ${data(reaberto.data.data)}` : ''}{reaberto.data?.motivo ? ` (motivo: ${reaberto.data.motivo})` : ''}.

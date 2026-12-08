@@ -314,7 +314,8 @@ function Mensagens({ conversaId, titulo, participantes, voltar }: { conversaId: 
     onSuccess: (m) => { setTexto(''); setAnexo(null); qc.setQueryData<{ mensagens: Mensagem[] }>(['mesa', 'mensagens', conversaId], (a) => ({ mensagens: [...(a?.mensagens ?? []), m] })); qc.invalidateQueries({ queryKey: ['mesa', 'conversas'] }); },
   });
   const n = q.data?.mensagens.length ?? 0;
-  useEffect(() => { fim.current?.scrollIntoView({ block: 'end' }); }, [n]);
+  // Rola só a caixa das mensagens (scrollIntoView rolava a página inteira e a tela "subia" a cada Enter).
+  useEffect(() => { const caixa = fim.current?.parentElement; if (caixa) caixa.scrollTop = caixa.scrollHeight; }, [n]);
   // Abrir a conversa marca como lida: o aviso do menu acompanha.
   useEffect(() => { if (n) { qc.invalidateQueries({ queryKey: ['mesa', 'resumo'] }); qc.invalidateQueries({ queryKey: ['mesa', 'conversas'] }); } }, [n, qc]);
   return (
