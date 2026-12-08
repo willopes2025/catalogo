@@ -255,7 +255,7 @@ function EtiquetasPorCategoria() {
         </table>
       </div>
       <div className="secao" style={{ marginTop: 8 }}>Acertar a posição na impressora</div>
-      <p className="muted" style={{ marginTop: 0 }}>Imprima uma etiqueta com "Contorno de teste". Se o quadro sair fora da etiqueta, desloque aqui (em mm; negativo volta para a esquerda ou para cima).</p>
+      <p className="muted" style={{ marginTop: 0 }}>O jeito mais fácil é na própria tela de impressão das etiquetas: marque "Contorno de teste", imprima e use as setas até o quadro cair certinho, depois "Guardar posição". Aqui dá para digitar o deslocamento direto (em mm; negativo volta para a esquerda ou para cima).</p>
       {MODELOS.map((m) => (
         <div key={m.id} className="flex" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div style={{ minWidth: 220 }}><b>{m.nome}</b><div className="muted" style={{ fontSize: 12 }}>{m.descricao}</div></div>

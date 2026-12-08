@@ -41,10 +41,12 @@ function cortar(f: PDFFont, t: string, tam: number, maxPt?: number) {
   return `${s}…`;
 }
 
-function texto(pg: PDFPage, f: PDFFont, alturaPt: number, el: Elemento, x0: number, y0: number, t: string) {
+function texto(pg: PDFPage, f: PDFFont, alturaPt: number, el: Elemento, x0: number, y0: number, t: string, encolher = false) {
   if (!t) return;
-  const tam = el.fontePt ?? 7;
   const w = el.w ? el.w * PT : undefined;
+  let tam = el.fontePt ?? 7;
+  // Texto que não cabe (ex.: "Aritana Semi Joias"): diminui a letra até caber, em vez de cortar com "…".
+  if (encolher && w) while (tam > 4 && f.widthOfTextAtSize(t, tam) > w) tam = Math.round((tam - 0.25) * 100) / 100;
   const s = cortar(f, t, tam, w);
   const largura = f.widthOfTextAtSize(s, tam);
   const x = (x0 + el.x) * PT + (el.centro && w ? Math.max(0, (w - largura) / 2) : 0);
@@ -91,7 +93,7 @@ export async function gerarPdfEtiquetas(modelo: ModeloEtiqueta, etiquetas: Dados
         switch (el.campo) {
           case 'barras': codigoDeBarras(pg, f, A, el, x0, y0, e.codigoBarras); break;
           case 'preco': if (o.mostrarPreco) texto(pg, f, A, el, x0, y0, reais(e.preco)); break;
-          case 'empresa': texto(pg, f, A, el, x0, y0, o.empresa); break;
+          case 'empresa': texto(pg, f, A, el, x0, y0, o.empresa, true); break;
           case 'tamanho': texto(pg, f, A, el, x0, y0, e.tamanho ?? ''); break;
           // Como no Jueri: sai a localização; sem ela, a referência.
           case 'localizacao': texto(pg, f, A, el, x0, y0, e.localizacao || (o.mostrarRef ? e.referencia : '')); break;

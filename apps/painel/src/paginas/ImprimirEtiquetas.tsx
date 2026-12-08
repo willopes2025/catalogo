@@ -62,6 +62,21 @@ function Barras({ codigo, alturaMm, larguraMm, fontePt = 6.5 }: { codigo: string
   );
 }
 
+/** Diminui a letra até o texto caber na largura (mesma regra do PDF). */
+function tamanhoQueCabe(t: string, pt: number, larguraMm?: number) {
+  if (!larguraMm || !t) return pt;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return pt;
+  let tam = pt;
+  const larguraPt = larguraMm * (72 / 25.4);
+  while (tam > 4) {
+    ctx.font = `bold ${tam}px Helvetica, Arial, sans-serif`;
+    if (ctx.measureText(t).width <= larguraPt) break;
+    tam = Math.round((tam - 0.25) * 100) / 100;
+  }
+  return tam;
+}
+
 interface InfoProduto { codigoBarras: string; categoriaId: string | null; categoriaPaiId: string | null; categoria: string | null; tamanho: string | null; localizacao: string | null }
 type Etq = Item & { info?: InfoProduto };
 
@@ -73,7 +88,7 @@ function Conteudo({ el, e, c }: { el: Elemento; e: Etq; c: Impressao }) {
     case 'preco':
       return c.etiquetaMostrarPreco ? <div style={caixa}>{reais(e.preco)}</div> : null;
     case 'empresa':
-      return <div style={caixa}>{c.etiquetaTexto}</div>;
+      return <div style={{ ...caixa, fontSize: `${tamanhoQueCabe(c.etiquetaTexto, el.fontePt ?? 7, el.w)}pt`, textOverflow: 'clip' }}>{c.etiquetaTexto}</div>;
     case 'tamanho':
       return e.info?.tamanho ? <div style={caixa}>{e.info.tamanho}</div> : null;
     case 'localizacao':
@@ -118,6 +133,9 @@ export function ImprimirEtiquetas() {
   const [gerando, setGerando] = useState(false);
   const [erroPdf, setErroPdf] = useState<string | null>(null);
   const [pdf, setPdf] = useState<{ url: string; nome: string } | null>(null);
+  // Acertar a posição aqui mesmo: as setas mexem a prévia e o PDF; "Guardar posição" vale para as próximas impressões.
+  const [ajustes, setAjustes] = useState<Record<string, { esqMm: number; topoMm: number }> | null>(null);
+  const [guardando, setGuardando] = useState<'' | 'salvando' | 'ok' | string>('');
   const cfg = useQuery({ queryKey: ['config', 'impressao'], queryFn: () => api<Impressao>('/configuracoes/chave/impressao') });
   const cfgEtq = useQuery({ queryKey: ['config', 'etiquetas'], queryFn: () => api<CfgEtiquetas>('/configuracoes/chave/etiquetas') });
   const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; caminho: string }[]>('/produtos/categorias') });
@@ -153,13 +171,32 @@ export function ImprimirEtiquetas() {
   const ids = MODELOS.map((m) => m.id).filter((id) => grupos.has(id));
   const atual = escolhido && grupos.has(escolhido) ? escolhido : ids[0];
   const modelo = atual ? modeloPorId(atual) : null;
+  const todosAjustes = ajustes ?? ce.ajustes ?? {};
+  const ajuste = modelo ? todosAjustes[modelo.id] ?? { esqMm: 0, topoMm: 0 } : { esqMm: 0, topoMm: 0 };
+  const mover = (k: 'esqMm' | 'topoMm', d: number) => {
+    if (!modelo) return;
+    const n = Math.round((ajuste[k] + d) * 10) / 10;
+    setAjustes({ ...todosAjustes, [modelo.id]: { ...ajuste, [k]: Math.max(k === 'esqMm' ? -20 : -10, Math.min(k === 'esqMm' ? 40 : 10, n)) } });
+    setGuardando('');
+  };
+  async function guardarPosicao() {
+    setGuardando('salvando');
+    try {
+      await api('/configuracoes/chave/etiquetas', { metodo: 'PUT', corpo: { ...ce, ajustes: todosAjustes } });
+      await cfgEtq.refetch();
+      setAjustes(null);
+      setGuardando('ok');
+    } catch (e) {
+      setGuardando((e as Error).message);
+    }
+  }
   async function abrirPdf() {
     if (!modelo) return;
     setGerando(true);
     setErroPdf(null);
     try {
       const etqs = grupos.get(modelo.id)!;
-      const bytes = await gerarPdfEtiquetas(modelo, etqs.map((e) => ({ codigoBarras: e.codigoBarras, referencia: e.referencia, preco: e.preco, localizacao: e.info?.localizacao ?? null, tamanho: e.info?.tamanho ?? null })), { empresa: c.etiquetaTexto, mostrarPreco: c.etiquetaMostrarPreco, mostrarRef: c.etiquetaMostrarRef, ajuste: ce.ajustes[modelo.id] ?? { esqMm: 0, topoMm: 0 }, contorno });
+      const bytes = await gerarPdfEtiquetas(modelo, etqs.map((e) => ({ codigoBarras: e.codigoBarras, referencia: e.referencia, preco: e.preco, localizacao: e.info?.localizacao ?? null, tamanho: e.info?.tamanho ?? null })), { empresa: c.etiquetaTexto, mostrarPreco: c.etiquetaMostrarPreco, mostrarRef: c.etiquetaMostrarRef, ajuste, contorno });
       if (pdf) URL.revokeObjectURL(pdf.url);
       const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
       setPdf({ url, nome: `etiquetas-${modelo.id}.pdf` });
@@ -178,7 +215,7 @@ export function ImprimirEtiquetas() {
         <button className="botao claro" disabled={!modelo} onClick={() => window.print()} title="Imprime direto pelo navegador">Imprimir pelo navegador</button>
         <button className="botao claro" onClick={() => window.close()}>Fechar</button>
       </div>
-      <div className="nota-tela" style={{ padding: '16px 16px 10px', maxWidth: 720, margin: '0 auto', fontSize: 14, color: '#555' }}>
+      <div className="nota-tela" style={{ padding: '68px 16px 10px', maxWidth: 720, margin: '0 auto', fontSize: 14, color: '#555' }}>
         {!ids.length && <div className="vazio">A fila de etiquetas está vazia. Volte ao Estoque → Etiquetas.</div>}
         {ids.length > 1 && (
           <>
@@ -188,12 +225,33 @@ export function ImprimirEtiquetas() {
             </div>
           </>
         )}
-        {modelo && <p style={{ margin: 0 }}>{grupos.get(modelo.id)!.length} etiqueta(s) no modelo <b>{modelo.nome}</b>. Use <b>"Gerar PDF para imprimir"</b>, como no Jueri: o PDF abre no tamanho exato da etiqueta ({modelo.folhaL} × {modelo.folhaA} mm); imprima pelo leitor de PDF (Adobe ou o do navegador) em <b>"Tamanho real"</b> (sem "Ajustar à página"), na Argox. Para acertar a posição, gere com "Contorno de teste" e ajuste em Configurações › Avisos e regras.</p>}
+        {modelo && <p style={{ margin: 0 }}>{grupos.get(modelo.id)!.length} etiqueta(s) no modelo <b>{modelo.nome}</b>. Use <b>"Gerar PDF para imprimir"</b>, como no Jueri: o PDF abre no tamanho exato da etiqueta ({modelo.folhaL} × {modelo.folhaA} mm); imprima pelo leitor de PDF (Adobe ou o do navegador) em <b>"Tamanho real"</b> (sem "Ajustar à página"), na Argox.</p>}
+        {modelo && (
+          <div className="cartao" style={{ marginTop: 10, padding: 12 }}>
+            <b>Acertar a posição na etiqueta</b>
+            <ol style={{ margin: '6px 0 8px', paddingLeft: 18 }}>
+              <li>Marque <b>"Contorno de teste"</b>, gere o PDF e imprima uma etiqueta.</li>
+              <li>Se o quadro saiu fora do lugar, use as setas (cada clique move 0,5 mm) e imprima de novo.</li>
+              <li>Ficou certo? Clique em <b>"Guardar posição"</b>: vale para as próximas impressões deste modelo.</li>
+            </ol>
+            <div className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button className="botao claro pequeno" title="Mover para a esquerda" onClick={() => mover('esqMm', -0.5)}>← Esquerda</button>
+              <button className="botao claro pequeno" title="Mover para a direita" onClick={() => mover('esqMm', 0.5)}>Direita →</button>
+              <button className="botao claro pequeno" title="Mover para cima" onClick={() => mover('topoMm', -0.5)}>↑ Cima</button>
+              <button className="botao claro pequeno" title="Mover para baixo" onClick={() => mover('topoMm', 0.5)}>Baixo ↓</button>
+              <span className="muted" style={{ fontSize: 13 }}>Deslocamento: {ajuste.esqMm.toString().replace('.', ',')} mm {ajuste.esqMm >= 0 ? 'à direita' : 'à esquerda'} · {ajuste.topoMm.toString().replace('.', ',')} mm {ajuste.topoMm >= 0 ? 'para baixo' : 'para cima'}</span>
+              <button className="botao pequeno" disabled={!ajustes || guardando === 'salvando'} onClick={() => void guardarPosicao()}>{guardando === 'salvando' ? 'Guardando…' : 'Guardar posição'}</button>
+              {ajustes && <button className="botao claro pequeno" onClick={() => { setAjustes(null); setGuardando(''); }}>Desfazer</button>}
+              {guardando === 'ok' && <span className="etiqueta ok">✓ Posição guardada</span>}
+            </div>
+            {guardando && guardando !== 'ok' && guardando !== 'salvando' && <div className="aviso erro" style={{ marginTop: 6 }}>Não consegui guardar: {guardando}</div>}
+          </div>
+        )}
         {erroPdf && <div className="aviso erro" style={{ marginTop: 8 }}>Não consegui gerar o PDF: {erroPdf}</div>}
         {pdf && <div className="aviso ok flex" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>PDF pronto. Se não abriu sozinho: <a className="botao pequeno" href={pdf.url} target="_blank" rel="noreferrer">Abrir PDF</a><a className="botao claro pequeno" href={pdf.url} download={pdf.nome}>Baixar PDF</a></div>}
       </div>
       <style>{`html, body { background: #fff !important; } .acoes-impressao { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 5; }`}</style>
-      {modelo && <Folhas modelo={modelo} etqs={grupos.get(modelo.id)!} c={c} ajuste={ce.ajustes[modelo.id] ?? { esqMm: 0, topoMm: 0 }} contorno={contorno} />}
+      {modelo && <Folhas modelo={modelo} etqs={grupos.get(modelo.id)!} c={c} ajuste={ajuste} contorno={contorno} />}
     </>
   );
 }

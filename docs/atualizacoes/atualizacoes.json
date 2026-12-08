@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-08T12:00:00-03:00",
+  "atualizadoEm": "2026-12-08T12:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -29,6 +29,18 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Conferência automática com o Asaas: a cada 3 horas o sistema pergunta ao Asaas a situação de cada boleto/Pix em aberto e baixa sozinho o que já foi pago (pega os casos em que o aviso do Asaas não chegou, como boletos emitidos antes de a conta vir do Jueri). Em Financeiro › Contas a receber tem o botão \"Conferir pagamentos no Asaas agora\", e o \"Ver situação agora\" da ficha também já baixa se estiver pago."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Etiquetas: o acerto da posição agora fica na própria tela de impressão. Marque \"Contorno de teste\", imprima, use as setas (← → ↑ ↓, 0,5 mm por clique) até o quadro cair certinho e clique em \"Guardar posição\"."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Nome da empresa na etiqueta (ex.: \"Aritana Semi Joias\"): se o texto for maior que o espaço, a letra diminui até caber, em vez de cortar com reticências. O nome se troca em Configurações › Avisos e regras › Nome da empresa na etiqueta."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Webhook do Asaas corrigido (o endereço estava errado e o Asaas tinha parado de avisar os pagamentos): voltou a baixar sozinho os boletos e Pix pagos."
         }
       ]
     },
