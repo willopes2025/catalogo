@@ -34,6 +34,13 @@ export class WebhooksController {
     return this.asaas.cobrar(id, tipo, u.id, undefined, { vencimento });
   }
 
+  /** Confere todos os boletos/Pix em aberto com o Asaas e baixa os que já foram pagos. */
+  @Post('financeiro/asaas/conciliar')
+  @Permissao('financeiro', 'editar')
+  conciliar() {
+    return this.asaas.conciliar();
+  }
+
   /** Situação do boleto/Pix no Asaas agora. */
   @Get('financeiro/titulos/:id/cobranca')
   @Permissao('financeiro', 'ver')

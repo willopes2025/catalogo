@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-08T11:30:00-03:00",
+  "atualizadoEm": "2026-12-08T12:00:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -25,6 +25,10 @@
         {
           "area": "Maletas",
           "texto": "Revisão do código das maletas: o atraso da consultora passa a contar pelo dia de Brasília (antes, depois das 21h já contava um dia a mais); a pré-baixa não aceita mais peças do que há na maleta; e trocar a forma de pagamento de uma parcela não faz o estorno do acerto achar que entrou dinheiro."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Conferência automática com o Asaas: a cada 3 horas o sistema pergunta ao Asaas a situação de cada boleto/Pix em aberto e baixa sozinho o que já foi pago (pega os casos em que o aviso do Asaas não chegou, como boletos emitidos antes de a conta vir do Jueri). Em Financeiro › Contas a receber tem o botão \"Conferir pagamentos no Asaas agora\", e o \"Ver situação agora\" da ficha também já baixa se estiver pago."
         }
       ]
     },

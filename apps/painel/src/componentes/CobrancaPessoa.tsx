@@ -70,6 +70,7 @@ export function BoletosPessoa({ pessoaId, titulos }: { pessoaId: string; titulos
   const lista = (titulos ?? []).filter((t) => t.cobrancaUrl);
   const [agora, setAgora] = useState<Record<string, { texto: string; situacao: string } | 'carregando' | { erro: string }>>({});
   const [conversa, setConversa] = useState<string | null>(null);
+  const qcBol = useQueryClient();
   if (!lista.length) return null;
   const situacaoLocal = (t: any) => {
     if (t.status === 'pago') return { texto: `Pago ${data(t.pagoEm)}`, cls: 'ok' };
@@ -82,8 +83,10 @@ export function BoletosPessoa({ pessoaId, titulos }: { pessoaId: string; titulos
   const conferir = async (id: string) => {
     setAgora((a) => ({ ...a, [id]: 'carregando' }));
     try {
-      const r = await api<{ texto: string; situacao: string }>(`/financeiro/titulos/${id}/cobranca`);
-      setAgora((a) => ({ ...a, [id]: r }));
+      const r = await api<{ texto: string; situacao: string; baixado?: boolean }>(`/financeiro/titulos/${id}/cobranca`);
+      setAgora((a) => ({ ...a, [id]: r.baixado ? { ...r, texto: `${r.texto} · baixado agora no sistema` } : r }));
+      // Pago no Asaas e ainda aberto aqui: o sistema já baixou; atualiza a ficha e o financeiro.
+      if (r.baixado) qcBol.invalidateQueries();
     } catch (e) {
       setAgora((a) => ({ ...a, [id]: { erro: (e as Error).message } }));
     }

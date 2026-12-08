@@ -3869,6 +3869,30 @@ test('título: baixa com desconto, acréscimo, tarifa, juros e observação (com
   assert.deepEqual([b2.valor, b2.saldo.valor], [6000, 4000]);
 });
 
+test('conferência com o Asaas: boleto pago lá sem o aviso chegar é baixado pela conferência e pelo "ver situação agora"', async () => {
+  const dia = (n) => new Date(Date.now() - 3 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+  const emp = (await ok('GET', '/empresas'))[0];
+  const [t1] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: ctx.rep.id, descricao: 'Venda conciliar A', valor: 53422, vencimento: dia(17) });
+  const [t2] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: ctx.rep.id, descricao: 'Venda conciliar B', valor: 53423, vencimento: dia(48) });
+  const c1 = await ok('POST', `/financeiro/titulos/${t1.id}/cobranca`, { tipo: 'BOLETO' });
+  const c2 = await ok('POST', `/financeiro/titulos/${t2.id}/cobranca`, { tipo: 'BOLETO' });
+  // Ela pagou o primeiro no Asaas, mas o aviso nunca chegou.
+  await fetch(`${SIM}/asaas/payments/${c1.id}`, { method: 'PUT', headers: { 'content-type': 'application/json', access_token: 'chave-teste' }, body: JSON.stringify({ status: 'RECEIVED', paymentDate: dia(-6), value: 534.22 }) });
+  const r = await ok('POST', '/financeiro/asaas/conciliar');
+  assert.ok(r.conferidos >= 2);
+  assert.ok(r.itens.some((i) => i.tituloId === t1.id), 'o pago foi baixado');
+  assert.ok(!r.itens.some((i) => i.tituloId === t2.id), 'o que não foi pago continua em aberto');
+  const pagos = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos&busca=conciliar')).itens;
+  const p1 = pagos.find((x) => x.id === t1.id);
+  assert.deepEqual([p1.status, p1.pagoEm, p1.valorPago, p1.formaPagamento], ['pago', dia(-6), 53422, 'boleto']);
+  assert.equal((await ok('POST', '/financeiro/asaas/conciliar')).itens.length, 0, 'não baixa duas vezes');
+  // "Ver situação agora" também baixa, se já estiver pago lá.
+  await fetch(`${SIM}/asaas/payments/${c2.id}`, { method: 'PUT', headers: { 'content-type': 'application/json', access_token: 'chave-teste' }, body: JSON.stringify({ status: 'CONFIRMED', paymentDate: dia(0), value: 534.23 }) });
+  const sit = await ok('GET', `/financeiro/titulos/${t2.id}/cobranca`);
+  assert.equal(sit.baixado, true);
+  assert.ok((await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos&busca=conciliar')).itens.some((x) => x.id === t2.id));
+});
+
 test('Assistente: consulta inadimplentes, prepara envio em lote, confirma por voz, resume o negócio e respeita permissões', async () => {
   await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
   const estado = await ok('GET', '/assistente/estado');

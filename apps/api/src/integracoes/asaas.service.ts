@@ -27,6 +27,10 @@ export class AsaasService implements OnApplicationBootstrap {
 
   onApplicationBootstrap() {
     setTimeout(() => void this.desligarNotificacoesDosClientes().catch((e) => this.log.warn(`Notificações do Asaas: ${(e as Error).message}`)), 20_000).unref();
+    if (process.env.COBRANCA_AUTOMATICA !== '0') {
+      setTimeout(() => void this.conciliar().catch((e) => this.log.warn(`Conferência com o Asaas: ${(e as Error).message}`)), 60_000).unref();
+      setInterval(() => void this.conciliar().catch((e) => this.log.warn(`Conferência com o Asaas: ${(e as Error).message}`)), 3 * 3600_000).unref();
+    }
   }
 
   /**
@@ -274,6 +278,55 @@ export class AsaasService implements OnApplicationBootstrap {
   }
 
   /** Situação atual do boleto/Pix do título, perguntada ao Asaas na hora. */
+  /** Dá baixa no título pago no Asaas (pelo aviso ou pela conferência). Devolve se baixou. */
+  private async baixarPago(t: typeof titulos.$inferSelect, p: Record<string, unknown>, como: 'webhook' | 'conciliacao') {
+    const [contaAsaas] = await this.db.select({ id: contas.id }).from(contas).where(and(eq(contas.empresaId, t.empresaId), ilike(contas.nome, '%asaas%'))).limit(1);
+    const data = String(p.paymentDate ?? p.clientPaymentDate ?? p.confirmedDate ?? hoje()).slice(0, 10);
+    const valor = Math.round(Number(p.value ?? t.valor / 100) * 100);
+    const forma = p.billingType === 'PIX' || t.cobrancaTipo === 'PIX' ? 'pix' : p.billingType === 'CREDIT_CARD' ? 'credito' : 'boleto';
+    const r = await this.db
+      .update(titulos)
+      .set({ status: 'pago', pagoEm: data, valorPago: valor, contaId: contaAsaas?.id ?? null, formaPagamento: forma })
+      .where(and(eq(titulos.id, t.id), inArray(titulos.status, ['aberto', 'protestado'])))
+      .returning({ id: titulos.id });
+    if (!r.length) return false;
+    await this.auditoria.registrar({ usuarioId: null, acao: 'baixa_automatica', entidade: 'titulo', entidadeId: t.id, dados: { asaas: p.id, valor, como } });
+    return true;
+  }
+
+  /**
+   * Conferência com o Asaas: pergunta a situação de cada boleto/Pix em aberto no sistema e baixa o que já foi pago.
+   * Pega o que o aviso (webhook) perdeu: cobrança paga antes de o título existir aqui (ex.: veio do Jueri depois),
+   * aviso que não chegou ou webhook apontando para outro sistema. Roda sozinha a cada 3 horas e por botão.
+   */
+  async conciliar(limite = 500) {
+    if (!this.configurado) return { conferidos: 0, baixados: 0, erros: 0, itens: [] as { tituloId: string; descricao: string; valor: number; pagoEm: string }[] };
+    const abertos = await this.db
+      .select()
+      .from(titulos)
+      .where(and(eq(titulos.tipo, 'receber'), inArray(titulos.status, ['aberto', 'protestado']), sql`${titulos.cobrancaExternaId} is not null`))
+      .orderBy(titulos.vencimento)
+      .limit(limite);
+    let baixados = 0;
+    let erros = 0;
+    const itens: { tituloId: string; descricao: string; valor: number; pagoEm: string }[] = [];
+    for (const t of abertos) {
+      try {
+        const pg = await this.chamar<Record<string, unknown>>('GET', `/payments/${t.cobrancaExternaId}`);
+        if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(String(pg.status)) && !pg.deleted) {
+          if (await this.baixarPago(t, pg, 'conciliacao')) {
+            baixados++;
+            itens.push({ tituloId: t.id, descricao: t.descricao, valor: Math.round(Number(pg.value ?? t.valor / 100) * 100), pagoEm: String(pg.paymentDate ?? pg.clientPaymentDate ?? '').slice(0, 10) });
+          }
+        }
+      } catch {
+        erros++;
+      }
+    }
+    if (baixados) this.log.log(`Conferência com o Asaas: ${baixados} título(s) baixado(s).`);
+    return { conferidos: abertos.length, baixados, erros, itens };
+  }
+
   async situacaoCobranca(tituloId: string) {
     const [t] = await this.db.select().from(titulos).where(eq(titulos.id, tituloId));
     if (!t) throw new BadRequestException('Título não encontrado.');
@@ -291,7 +344,9 @@ export class AsaasService implements OnApplicationBootstrap {
       AWAITING_RISK_ANALYSIS: 'Em análise',
     };
     const status = pg.deleted ? 'DELETED' : (pg.status ?? 'PENDING');
-    return { situacao: status, texto: pg.deleted ? 'Cancelado no Asaas' : MAPA[status] ?? status, vencimento: pg.dueDate ?? t.cobrancaVencimento, pagoEm: pg.paymentDate ?? null, url: pg.invoiceUrl ?? t.cobrancaUrl };
+    // Pago no Asaas e ainda aberto aqui (o aviso não chegou): já baixa.
+    const baixado = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(status) && (t.status === 'aberto' || t.status === 'protestado') ? await this.baixarPago(t, pg as Record<string, unknown>, 'conciliacao') : false;
+    return { baixado, situacao: status, texto: pg.deleted ? 'Cancelado no Asaas' : MAPA[status] ?? status, vencimento: pg.dueDate ?? t.cobrancaVencimento, pagoEm: pg.paymentDate ?? null, url: pg.invoiceUrl ?? t.cobrancaUrl };
   }
 
   /**
@@ -428,33 +483,7 @@ export class AsaasService implements OnApplicationBootstrap {
           .where(or(eq(titulos.cobrancaExternaId, String(p.id ?? '')), eq(titulos.id, isUuid(p.externalReference) ? String(p.externalReference) : '00000000-0000-0000-0000-000000000000')));
         if (!t) resultado = 'título não encontrado';
         else if (t.status !== 'aberto' && t.status !== 'protestado') resultado = `título já ${t.status}`;
-        else {
-          const [contaAsaas] = await this.db
-            .select({ id: contas.id })
-            .from(contas)
-            .where(and(eq(contas.empresaId, t.empresaId), ilike(contas.nome, '%asaas%')))
-            .limit(1);
-          const data = String(p.paymentDate ?? p.clientPaymentDate ?? p.confirmedDate ?? hoje()).slice(0, 10);
-          const valor = Math.round(Number(p.value ?? t.valor / 100) * 100);
-          await this.db
-            .update(titulos)
-            .set({
-              status: 'pago',
-              pagoEm: data,
-              valorPago: valor,
-              contaId: contaAsaas?.id ?? null,
-              formaPagamento: t.cobrancaTipo === 'PIX' ? 'pix' : 'boleto',
-            })
-            .where(and(eq(titulos.id, t.id), inArray(titulos.status, ['aberto', 'protestado'])));
-          await this.auditoria.registrar({
-            usuarioId: null,
-            acao: 'baixa_automatica',
-            entidade: 'titulo',
-            entidadeId: t.id,
-            dados: { asaas: p.id, valor },
-          });
-          resultado = 'baixado';
-        }
+        else resultado = (await this.baixarPago(t, p, 'webhook')) ? 'baixado' : 'título já baixado';
         }
       }
     } catch (e) {

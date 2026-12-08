@@ -131,6 +131,10 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
   const [baixa, setBaixa] = useState<any | null>(null);
   const [comprovante, setComprovante] = useState<string | null>(null);
+  const conciliar = useMutation({
+    mutationFn: () => api<{ conferidos: number; baixados: number; erros: number; itens: { tituloId: string; descricao: string; valor: number; pagoEm: string }[] }>('/financeiro/asaas/conciliar', { corpo: {} }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
+  });
   const acao = useMutation({
     mutationFn: ({ id, tipo, motivo }: { id: string; tipo: 'cancelar' | 'estornar'; motivo: string }) => api(`/financeiro/titulos/${id}/${tipo}`, { corpo: { motivo } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
@@ -223,7 +227,10 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
       {aba !== 'pagos' && pode('financeiro', 'editar') && (
         <div className="busca">
           <select value={contaId} onChange={(e) => setContaId(e.target.value)}><option value="">Conta para as baixas…</option>{contas.data?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>
-          <span className="muted" style={{ alignSelf: 'center' }}>Boleto e Pix são gerados no Asaas; quando a pessoa paga, o título baixa sozinho.</span>
+          <span className="muted" style={{ alignSelf: 'center' }}>Boleto e Pix são gerados no Asaas; quando a pessoa paga, o título baixa sozinho (e o sistema confere com o Asaas a cada 3 horas).</span>
+          {tipo === 'receber' && <button className="botao claro pequeno" disabled={conciliar.isPending} onClick={() => conciliar.mutate()}>{conciliar.isPending ? 'Conferindo com o Asaas…' : 'Conferir pagamentos no Asaas agora'}</button>}
+          {conciliar.data && <span className={conciliar.data.baixados ? 'aviso ok' : 'muted'} style={{ margin: 0 }}>{conciliar.data.baixados ? `✓ ${conciliar.data.baixados} pago(s) no Asaas baixado(s): ${conciliar.data.itens.map((i) => `${i.descricao} (${reais(i.valor)})`).join(', ')}` : `Conferidos ${conciliar.data.conferidos} boleto(s)/Pix em aberto: nenhum pago no Asaas.`}{conciliar.data.erros ? ` ${conciliar.data.erros} não responderam.` : ''}</span>}
+          {conciliar.error && <Erro erro={conciliar.error} />}
         </div>
       )}
       {acao.error && <Erro erro={acao.error} />}
