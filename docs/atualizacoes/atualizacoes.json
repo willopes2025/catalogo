@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-08T12:30:00-03:00",
+  "atualizadoEm": "2026-12-08T20:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -41,6 +41,14 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Webhook do Asaas corrigido (o endereço estava errado e o Asaas tinha parado de avisar os pagamentos): voltou a baixar sozinho os boletos e Pix pagos."
+        },
+        {
+          "area": "Cobrança",
+          "texto": "Financeiro › Contas a receber: marque as contas vencidas e use \"Enviar para cobrança (Wide)\". Vão direto para a Wide Cobranças (pela API), com CPF, telefones e endereço; as que não puderem ir (sem pessoa ligada, sem CPF, já enviadas ou pagas) aparecem com o motivo."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Pré-cadastro preenchido pelo link que estava na conversa de outra pessoa (ex.: o marido passou o link) não cria mais um segundo card: vale o card do WhatsApp que a candidata digitou."
         }
       ]
     },

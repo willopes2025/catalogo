@@ -414,6 +414,14 @@ export class CobrancaController {
     return this.wide.enviar(u.id, d.pessoaIds);
   }
 
+  @Post('wide/enviar-titulos')
+  @Permissao('cobranca', 'excluir')
+  async wideEnviarTitulos(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    const d = validar(z.object({ tituloIds: z.array(uuid).min(1, 'Marque ao menos uma conta').max(1000) }), body);
+    return this.wide.enviarTitulos(u.id, d.tituloIds);
+  }
+
   @Get('wide/enviados')
   @Permissao('cobranca', 'excluir')
   async wideEnviados(@Usuario() u: UsuarioLogado) {

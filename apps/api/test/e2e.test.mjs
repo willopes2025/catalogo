@@ -3840,7 +3840,14 @@ test('Wide Cobranças: inadimplente passado do prazo entra na lista, a gestão e
   const lista = await ok('GET', '/cobranca/wide/enviados');
   assert.equal(lista.find((e) => e.numero === `ARI-${velho.id}`).status, 'baixado');
   assert.equal((await ok('POST', '/cobranca/wide/baixas')).avisados, 0, 'não avisa duas vezes');
-  void novo;
+  // Financeiro › contas vencidas: marcadas e enviadas à mão (sem esperar o prazo); a sem pessoa fica de fora com o motivo.
+  const [semPessoa] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', descricao: 'Pedido sem pessoa Wide', valor: 2000, vencimento: dia(-30) });
+  const m = await ok('POST', '/cobranca/wide/enviar-titulos', { tituloIds: [novo.id, semPessoa.id, velho.id] });
+  assert.deepEqual([m.pessoas, m.titulos, m.total], [1, 1, 5000]);
+  assert.deepEqual(m.fora.map((x) => x.motivo).sort(), ['está pago', 'sem pessoa ligada (use "Ligar pessoa")']);
+  const ult = (await (await fetch(`${SIM}/__wide`)).json()).carteiras.at(-1);
+  assert.deepEqual(ult.devedores[0].titulos.map((t) => t.numero), [`ARI-${novo.id}`]);
+  assert.equal((await ok('POST', '/cobranca/wide/enviar-titulos', { tituloIds: [novo.id] })).fora[0].motivo, 'já enviado à Wide');
 });
 
 test('título: baixa com desconto, acréscimo, tarifa, juros e observação (como no Jueri); trocar a forma de pagamento depois de pago', async () => {

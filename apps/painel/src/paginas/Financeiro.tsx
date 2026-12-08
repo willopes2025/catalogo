@@ -131,6 +131,10 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   const [emitindo, setEmitindo] = useState<{ t: any; tipo: 'PIX' | 'BOLETO' } | null>(null);
   const [baixa, setBaixa] = useState<any | null>(null);
   const [comprovante, setComprovante] = useState<string | null>(null);
+  const enviarWide = useMutation({
+    mutationFn: () => api<{ pessoas: number; titulos: number; total: number; fora: { descricao: string; motivo: string }[]; semEndereco: string[] }>('/cobranca/wide/enviar-titulos', { corpo: { tituloIds: marcados } }),
+    onSuccess: () => { setMarcados([]); qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['cobranca'] }); },
+  });
   const conciliar = useMutation({
     mutationFn: () => api<{ conferidos: number; baixados: number; erros: number; itens: { tituloId: string; descricao: string; valor: number; pagoEm: string }[] }>('/financeiro/asaas/conciliar', { corpo: {} }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); },
@@ -220,8 +224,21 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
           <button className="botao pequeno" disabled={!destino || classificar.isPending} onClick={() => classificar.mutate()}>Classificar</button>
           <button className="botao claro pequeno" onClick={() => setMarcados([])}>Desmarcar</button>
           {pode('financeiro', 'excluir') && aba !== 'pagos' && <button className="botao claro pequeno perigo" disabled={excluir.isPending} onClick={() => pedirExclusao({ ids: marcados }, `Excluir os ${marcados.length} lançamento(s) marcado(s)? Só saem os que estão em aberto.`)}>Excluir marcados</button>}
+          {tipo === 'receber' && aba !== 'pagos' && pode('cobranca', 'excluir') && (
+            <button className="botao claro pequeno" disabled={enviarWide.isPending} onClick={() => window.confirm(`Enviar ${marcados.length} conta(s) marcada(s) para a Wide Cobranças? A Wide passa a cobrar (e pode protestar); elas saem da trilha de cobrança daqui.`) && enviarWide.mutate()}>
+              {enviarWide.isPending ? 'Enviando…' : 'Enviar para cobrança (Wide)'}
+            </button>
+          )}
           {classificar.error && <Erro erro={classificar.error} />}
           {excluir.error && <Erro erro={excluir.error} />}
+          {enviarWide.error && <Erro erro={enviarWide.error} />}
+        </div>
+      )}
+      {enviarWide.data && (
+        <div className={`aviso ${enviarWide.data.pessoas ? 'ok' : ''}`} style={{ marginBottom: 12 }}>
+          {enviarWide.data.pessoas ? <>✓ Enviado à Wide Cobranças: {enviarWide.data.pessoas} pessoa(s), {enviarWide.data.titulos} conta(s), {reais(enviarWide.data.total)}. Acompanhe em Cobrança › Wide Cobranças.</> : <>Nenhuma conta enviada.</>}
+          {enviarWide.data.semEndereco.length > 0 && <div>Sem endereço completo (a Wide cobra, mas não consegue protestar): {enviarWide.data.semEndereco.join(', ')}.</div>}
+          {enviarWide.data.fora.length > 0 && <div>Ficaram de fora: {enviarWide.data.fora.slice(0, 12).map((x) => `${x.descricao} — ${x.motivo}`).join('; ')}{enviarWide.data.fora.length > 12 ? ` e mais ${enviarWide.data.fora.length - 12}` : ''}.</div>}
         </div>
       )}
       {aba !== 'pagos' && pode('financeiro', 'editar') && (

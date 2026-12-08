@@ -17,6 +17,8 @@ export interface ConfigWide {
 const PADRAO: ConfigWide = { diasAtraso: 60, origens: [] };
 
 /** Número do título na Wide Cobranças (não muda, para o envio repetido não duplicar). */
+type Grupo = { pessoaId: string; nome: string; documento: string | null; cidade: string | null; telefone: string | null; titulos: { id: string; descricao: string; valor: number; vencimento: string; diasAtraso: number }[]; total: number; maiorAtraso: number; problemas: string[] };
+
 export const numeroWide = (tituloId: string) => `ARI-${tituloId}`;
 
 /**
@@ -155,6 +157,47 @@ export class WideCobrancasService implements OnModuleInit, OnModuleDestroy {
     if (!escolhidas.length) throw new BadRequestException('Nenhuma das pessoas escolhidas está na lista de envio.');
     const semDoc = escolhidas.filter((i) => i.problemas.includes('sem CPF/CNPJ válido'));
     if (semDoc.length) throw new BadRequestException({ mensagem: `Sem CPF/CNPJ válido não dá para enviar: ${semDoc.map((i) => i.nome).join(', ')}. Corrija o cadastro antes.` });
+    return this.enviarGrupos(usuarioId, escolhidas);
+  }
+
+  /**
+   * Envia títulos escolhidos à mão (ex.: Financeiro › contas vencidas, marcados), sem olhar o prazo configurado.
+   * Título sem pessoa, já enviado, pago ou de quem não tem CPF/CNPJ válido fica de fora, e a resposta diz o porquê.
+   */
+  async enviarTitulos(usuarioId: string, tituloIds: string[]) {
+    const linhas = await this.db
+      .select({ t: titulos, p: pessoas })
+      .from(titulos)
+      .leftJoin(pessoas, eq(pessoas.id, titulos.pessoaId))
+      .where(inArray(titulos.id, tituloIds));
+    const ja = new Set((await this.db.select({ id: cobrancaWide.tituloId }).from(cobrancaWide).where(inArray(cobrancaWide.tituloId, tituloIds))).map((x) => x.id));
+    const fora: { descricao: string; motivo: string }[] = [];
+    const h = hoje();
+    const porPessoa = new Map<string, Grupo>();
+    for (const { t, p } of linhas) {
+      if (t.tipo !== 'receber') { fora.push({ descricao: t.descricao, motivo: 'é conta a pagar' }); continue; }
+      if (t.status !== 'aberto') { fora.push({ descricao: t.descricao, motivo: `está ${t.status}` }); continue; }
+      if (!p) { fora.push({ descricao: t.descricao, motivo: 'sem pessoa ligada (use "Ligar pessoa")' }); continue; }
+      if (ja.has(t.id)) { fora.push({ descricao: t.descricao, motivo: 'já enviado à Wide' }); continue; }
+      const probs = this.problemas(p);
+      if (probs.includes('sem CPF/CNPJ válido')) { fora.push({ descricao: `${t.descricao} (${p.nome})`, motivo: 'sem CPF/CNPJ válido no cadastro' }); continue; }
+      let g = porPessoa.get(p.id);
+      if (!g) {
+        g = { pessoaId: p.id, nome: p.nome, documento: p.documento, cidade: p.cidade, telefone: p.telefone1, titulos: [], total: 0, maiorAtraso: 0, problemas: probs };
+        porPessoa.set(p.id, g);
+      }
+      const dias = Math.max(0, Math.round((Date.parse(`${h}T12:00:00Z`) - Date.parse(`${t.vencimento}T12:00:00Z`)) / 86400_000));
+      g.titulos.push({ id: t.id, descricao: t.descricao, valor: t.valor, vencimento: t.vencimento, diasAtraso: dias });
+      g.total += t.valor;
+      g.maiorAtraso = Math.max(g.maiorAtraso, dias);
+    }
+    const grupos = [...porPessoa.values()];
+    if (!grupos.length) return { pessoas: 0, titulos: 0, total: 0, fora, semEndereco: [] as string[] };
+    const r = await this.enviarGrupos(usuarioId, grupos);
+    return { ...r, fora, semEndereco: grupos.filter((g) => g.problemas.some((x) => x.startsWith('endereço'))).map((g) => g.nome) };
+  }
+
+  private async enviarGrupos(usuarioId: string, escolhidas: Grupo[]) {
     const ps = await this.db.select().from(pessoas).where(inArray(pessoas.id, escolhidas.map((i) => i.pessoaId)));
     const porId = new Map(ps.map((p) => [p.id, p]));
     const devedores = escolhidas.map((i) => {
