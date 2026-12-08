@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-08T11:15:00-03:00",
+  "atualizadoEm": "2026-12-08T11:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -21,6 +21,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Conversa interna: ao apertar Enter a tela não sobe mais; só a caixa de mensagens rola para a última."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Revisão do código das maletas: o atraso da consultora passa a contar pelo dia de Brasília (antes, depois das 21h já contava um dia a mais); a pré-baixa não aceita mais peças do que há na maleta; e trocar a forma de pagamento de uma parcela não faz o estorno do acerto achar que entrou dinheiro."
         }
       ]
     },

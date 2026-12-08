@@ -70,18 +70,18 @@ export class MaletasService {
       .select({
         abertas: sql<number>`count(distinct ${maletas.id})::int`,
         emMaletas: sql<number>`coalesce(sum(${maletaItens.preco} * (${maletaItens.enviada} - ${maletaItens.vendida} - ${maletaItens.devolvida} - ${maletaItens.perdida})),0)::int`,
-        atrasoMaleta: sql<number>`coalesce(max(greatest(current_date - ${maletas.dataLimite}, 0)),0)::int`,
+        atrasoMaleta: sql<number>`coalesce(max(greatest(${hoje()}::date - ${maletas.dataLimite}, 0)),0)::int`,
       })
       .from(maletas)
       .leftJoin(maletaItens, eq(maletaItens.maletaId, maletas.id))
       .where(and(eq(maletas.representanteId, representanteId), eq(maletas.status, 'aberta')));
     const [t] = await db
       .select({
-        atraso: sql<number>`coalesce(max(current_date - ${titulos.vencimento}),0)::int`,
+        atraso: sql<number>`coalesce(max(${hoje()}::date - ${titulos.vencimento}),0)::int`,
         vencido: sql<number>`coalesce(sum(${titulos.valor}),0)::int`,
       })
       .from(titulos)
-      .where(and(eq(titulos.pessoaId, representanteId), eq(titulos.status, 'aberto'), eq(titulos.tipo, 'receber'), lt(titulos.vencimento, sql`current_date`)));
+      .where(and(eq(titulos.pessoaId, representanteId), eq(titulos.status, 'aberto'), eq(titulos.tipo, 'receber'), lt(titulos.vencimento, hoje())));
     const [c] = await db.select({ saldo: sql<number>`coalesce(sum(${creditos.valor}),0)::int` }).from(creditos).where(eq(creditos.pessoaId, representanteId));
     return {
       representante: { id: rep.id, nome: rep.nome, status: rep.status, modeloTrabalho: rep.modeloTrabalho },
@@ -386,7 +386,12 @@ export class MaletasService {
   async prebaixa(id: string, itens: { produtoId: string; vendida: number; devolvida: number }[], usuarioId: string | null) {
     return this.db.transaction(async (tx) => {
       await this.maletaAberta(tx, id);
+      const doBanco = await tx.select().from(maletaItens).where(eq(maletaItens.maletaId, id));
       for (const i of itens) {
+        const it = doBanco.find((b) => b.produtoId === i.produtoId);
+        if (!it) throw new BadRequestException('Há peças na pré-baixa que não são desta maleta.');
+        const naMaleta = it.enviada - it.vendida - it.devolvida - it.perdida;
+        if (i.vendida + i.devolvida > naMaleta) throw new BadRequestException(`Pré-baixa com mais peças do que há na maleta (${naMaleta}).`);
         await tx.update(maletaItens).set({ prebaixaVendida: i.vendida, prebaixaDevolvida: i.devolvida }).where(and(eq(maletaItens.maletaId, id), eq(maletaItens.produtoId, i.produtoId)));
       }
       await tx.update(maletas).set({ prebaixaEm: new Date() }).where(eq(maletas.id, id));
@@ -836,7 +841,7 @@ export class MaletasService {
         if (t.status === 'cancelado' || t.status === 'renegociado') continue;
         if (t.status === 'pago') {
           // "Pago agora" do próprio acerto: nasceu pago e ninguém deu baixa depois (sem registro de baixa na auditoria).
-          const [baixa] = await tx.select({ id: auditoriaTb.id }).from(auditoriaTb).where(and(eq(auditoriaTb.entidade, 'titulo'), eq(auditoriaTb.entidadeId, t.id))).limit(1);
+          const [baixa] = await tx.select({ id: auditoriaTb.id }).from(auditoriaTb).where(and(eq(auditoriaTb.entidade, 'titulo'), eq(auditoriaTb.entidadeId, t.id), eq(auditoriaTb.acao, 'baixar'))).limit(1);
           const pagoNoAto = !baixa && !t.cobrancaExternaId && t.pagoEm === a.data;
           if (!pagoNoAto) viraCredito += t.valorPago ?? t.valor;
         } else if (t.cobrancaExternaId) apagarNoAsaas.push(t.cobrancaExternaId);
