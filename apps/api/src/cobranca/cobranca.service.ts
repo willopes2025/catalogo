@@ -497,11 +497,12 @@ export class CobrancaService implements OnModuleInit, OnModuleDestroy {
   async foraDaTrilha(pessoaId: string): Promise<string | null> {
     const h = hoje();
     const [r] = (
-      await this.db.execute<{ processo: boolean; pausada: boolean; protesto: boolean; acordo: boolean; promessa: string | null }>(sql`
+      await this.db.execute<{ processo: boolean; pausada: boolean; protesto: boolean; wide: boolean; acordo: boolean; promessa: string | null }>(sql`
         select
           exists (select 1 from processos_judiciais p where p.pessoa_id = ${pessoaId} and p.situacao = 'ativo') as processo,
           coalesce((select c.pausada from cobranca_carteira c where c.pessoa_id = ${pessoaId}), false) as pausada,
           exists (select 1 from cobranca_protestos x join titulos t on t.id = x.titulo_id where t.pessoa_id = ${pessoaId} and x.status in ('enviado', 'em_cartorio', 'protestado')) as protesto,
+          exists (select 1 from cobranca_wide w join titulos t on t.id = w.titulo_id where w.pessoa_id = ${pessoaId} and w.status = 'enviado' and t.status = 'aberto') as wide,
           exists (select 1 from cobranca_acordos a where a.pessoa_id = ${pessoaId} and a.status = 'ativo'
                   and not exists (select 1 from titulos t where t.acordo_id = a.id and t.status = 'aberto' and t.vencimento < ${h})) as acordo,
           (select max(c.promessa_data)::text from cobranca_contatos c where c.pessoa_id = ${pessoaId} and c.promessa_status = 'aberta' and c.promessa_data >= ${h}) as promessa`)
@@ -509,6 +510,7 @@ export class CobrancaService implements OnModuleInit, OnModuleDestroy {
     if (r.processo) return 'tem processo judicial ativo';
     if (r.pausada) return 'cobrança pausada';
     if (r.protesto) return 'tem título em protesto';
+    if (r.wide) return 'enviada à Wide Cobranças';
     if (r.acordo) return 'acordo em dia';
     if (r.promessa) return `promessa de pagamento até ${dataBR(r.promessa)}`;
     return null;

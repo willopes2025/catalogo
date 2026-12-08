@@ -97,6 +97,7 @@ const metaSim = {
 };
 
 const hubChamados = [];
+const wide = { carteiras: [], baixas: [] };
 function responder(res, status, corpo) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(corpo));
@@ -113,6 +114,22 @@ http
       corpo = { bruto: txt.slice(0, 200) }; // multipart (upload de mídia)
     }
     const url = new URL(req.url, 'http://x');
+    // ── Wide Cobranças: API pública (x-api-key) ──
+    if (url.pathname === '/__wide') return responder(res, 200, wide);
+    if (url.pathname.startsWith('/wide/v1/api/')) {
+      if (req.headers['x-api-key'] !== 'wc_teste') return responder(res, 401, { message: 'Chave inválida ou revogada.' });
+      const rota = url.pathname.replace('/wide/v1/api/', '');
+      if (rota === 'empresas') return responder(res, 200, [{ id: '00000000-0000-0000-0000-0000000000aa', nome: 'Aritana Semijoias', cnpj: '58577837000188' }]);
+      if (rota === 'carteira') {
+        wide.carteiras.push(corpo);
+        const titulos = corpo.devedores.reduce((t, d) => t + d.titulos.length, 0);
+        return responder(res, 200, { devedoresNovos: corpo.devedores.length, devedoresAtualizados: 0, titulosNovos: titulos, titulosAtualizados: 0, titulosIgnorados: 0 });
+      }
+      if (rota === 'titulos/baixa') {
+        wide.baixas.push(corpo);
+        return responder(res, 200, { ok: true, status: corpo.cancelar ? 'cancelado' : 'pago' });
+      }
+    }
     // ── Hub da Wide: suporte pela ponte (x-hub-chave) ──
     if (url.pathname.startsWith('/hub/v1/ponte/suporte/')) {
       if (req.headers['x-hub-chave'] !== 'chave-hub-teste') return responder(res, 401, { message: 'Chave do Hub inválida.' });

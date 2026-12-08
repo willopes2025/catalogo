@@ -519,6 +519,13 @@
       "when": 1796594177648,
       "tag": "0073_chamado_hub",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796689259571,
+      "tag": "0074_cobranca_wide",
+      "breakpoints": true
     }
   ]
 }

@@ -2380,6 +2380,30 @@ export const cobrancaProtestos = pgTable(
   (t) => ({ porTitulo: index('cobranca_protestos_titulo_idx').on(t.tituloId) }),
 );
 
+/** Título enviado à Wide Cobranças (inadimplente passado do prazo): a Wide cobra e protesta por lá. */
+export const cobrancaWide = pgTable(
+  'cobranca_wide',
+  {
+    id: id(),
+    tituloId: uuid('titulo_id')
+      .notNull()
+      .references(() => titulos.id),
+    pessoaId: uuid('pessoa_id')
+      .notNull()
+      .references(() => pessoas.id),
+    /** Número do título na Wide Cobranças (ARI- + id do título). */
+    numero: text('numero').notNull(),
+    valor: integer('valor').notNull(),
+    /** enviado | baixado (pago ou cancelado aqui, avisado à Wide) */
+    status: text('status').notNull().default('enviado'),
+    enviadoEm: timestamp('enviado_em', { withTimezone: true }).notNull().defaultNow(),
+    baixadoEm: timestamp('baixado_em', { withTimezone: true }),
+    erroBaixa: text('erro_baixa'),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+  },
+  (t) => ({ porTitulo: uniqueIndex('cobranca_wide_titulo_idx').on(t.tituloId) }),
+);
+
 /**
  * Especialistas do agente de IA no WhatsApp. A recepção lê a conversa e passa para o especialista do assunto;
  * todos falam com o mesmo nome. Sem especialistas, o agente único continua atendendo como antes.

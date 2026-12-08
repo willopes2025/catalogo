@@ -24,6 +24,7 @@ import { AsaasModuloController } from './asaas/asaas-modulo.controller';
 import { CobrancaConfigService } from './cobranca/cobranca-config.service';
 import { CobrancaService } from './cobranca/cobranca.service';
 import { CraService } from './cobranca/cra.service';
+import { WideCobrancasService } from './cobranca/wide-cobrancas.service';
 import { EmpresasController } from './empresas/empresas.controller';
 import { VendasController } from './vendas/vendas.controller';
 import { VendasService } from './vendas/vendas.service';
@@ -245,6 +246,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     DreService,
     CobrancaService,
     CraService,
+    WideCobrancasService,
     FerramentasAssistente,
     AssistenteService,
     ConsultasController,

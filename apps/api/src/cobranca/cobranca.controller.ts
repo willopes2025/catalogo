@@ -14,6 +14,7 @@ import { cobradores, cobrancaComprovantes, grupos, usuarios } from '../db/schema
 import { CobrancaConfigService } from './cobranca-config.service';
 import { CobrancaService } from './cobranca.service';
 import { CraService, NOMES_OCORRENCIA } from './cra.service';
+import { WideCobrancasService } from './wide-cobrancas.service';
 import { linhasCsv, linhasXlsx } from '../assistente/anexos';
 
 const uuid = z.string().uuid();
@@ -28,6 +29,7 @@ export class CobrancaController {
     private readonly cobranca: CobrancaService,
     private readonly config: CobrancaConfigService,
     private readonly cra: CraService,
+    private readonly wide: WideCobrancasService,
     private readonly auditoria: AuditoriaService,
     private readonly arquivosSvc: ArquivosService,
   ) {}
@@ -371,6 +373,59 @@ export class CobrancaController {
     await this.db.update(usuarios).set(alvo.grupo === GRUPO_TERCEIRIZADA ? { ativo: false, cobradorId: null } : { cobradorId: null }).where(eq(usuarios.id, usuarioId));
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'remover_acesso', entidade: 'usuario', entidadeId: usuarioId, dados: { cobradorId: id } });
     return { ok: true };
+  }
+
+  // ───── Wide Cobranças (inadimplentes passados do prazo vão para a Wide cobrar e protestar) ─────
+
+  @Get('wide')
+  @Permissao('cobranca', 'excluir')
+  async wideConfig(@Usuario() u: UsuarioLogado) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    return { ...(await this.wide.config()), configurado: this.wide.configurado };
+  }
+
+  @Put('wide')
+  @Permissao('cobranca', 'excluir')
+  async wideSalvar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    const d = validar(z.object({ diasAtraso: z.number().int().min(1, 'Pelo menos 1 dia').max(3650), origens: z.array(z.string().trim().min(1).max(40)).max(20).default([]) }), body);
+    return this.wide.salvarConfig(d, u.id);
+  }
+
+  @Post('wide/testar')
+  @Permissao('cobranca', 'excluir')
+  async wideTestar(@Usuario() u: UsuarioLogado) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    return this.wide.testar();
+  }
+
+  @Get('wide/sugestoes')
+  @Permissao('cobranca', 'excluir')
+  async wideSugestoes(@Usuario() u: UsuarioLogado) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    return this.wide.sugestoes();
+  }
+
+  @Post('wide/enviar')
+  @Permissao('cobranca', 'excluir')
+  async wideEnviar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    const d = validar(z.object({ pessoaIds: z.array(uuid).min(1, 'Escolha ao menos uma pessoa').max(300) }), body);
+    return this.wide.enviar(u.id, d.pessoaIds);
+  }
+
+  @Get('wide/enviados')
+  @Permissao('cobranca', 'excluir')
+  async wideEnviados(@Usuario() u: UsuarioLogado) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    return this.wide.enviados();
+  }
+
+  @Post('wide/baixas')
+  @Permissao('cobranca', 'excluir')
+  async wideBaixas(@Usuario() u: UsuarioLogado) {
+    this.cobranca.exigirGestor(await this.cobranca.escopo(u));
+    return this.wide.avisarBaixas();
   }
 
   // ───── Protesto ─────

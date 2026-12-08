@@ -76,6 +76,16 @@ export const INTEGRACOES: Integracao[] = [
     ],
   },
   {
+    chave: 'wide_cobrancas',
+    nome: 'Wide Cobranças',
+    descricao: 'Envia as inadimplentes que passaram do prazo para a Wide Cobranças, que cobra e protesta por lá. Quando a pessoa paga aqui, o sistema avisa a Wide sozinho.',
+    ondeConseguir: 'Chave de API da Aritana no Wide Cobranças (Configurações › Chaves de API), criada pela Wide. O prazo de atraso fica em Cobrança › Wide Cobranças.',
+    campos: [
+      { nome: 'WIDE_COBRANCAS_CHAVE', rotulo: 'Chave de API', secreto: true, ajuda: 'Começa com wc_' },
+      { nome: 'WIDE_COBRANCAS_URL', rotulo: 'Endereço da API', ajuda: 'Em branco: https://cobrancas.wideic.com/v1' },
+    ],
+  },
+  {
     chave: 'fiscal',
     nome: 'Focus NFe (notas fiscais)',
     descricao: 'NFC-e da loja e dos eventos, NF-e de remessa da maleta e notas do acerto.',

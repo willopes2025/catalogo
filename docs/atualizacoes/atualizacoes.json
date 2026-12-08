@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-07T20:55:00-03:00",
+  "atualizadoEm": "2026-12-07T22:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -53,6 +53,10 @@
         {
           "area": "Maletas",
           "texto": "Estorno parcial de peça refaz a conta do acerto: o vendido, a comissão e o valor a pagar saem sem a peça, e a parcela ainda em aberto diminui (antes a cobrança ficava igual e a diferença virava crédito). Só vira crédito o que já foi pago. O estorno também passa a mexer no acerto em que a peça foi vendida, e o termo do pedido sai com a comissão certa."
+        },
+        {
+          "area": "Cobrança",
+          "texto": "Envio de inadimplentes para a Wide Cobranças: em Cobrança › Wide Cobranças você define a partir de quantos dias de atraso (e de quais títulos) a pessoa entra na lista. A gestão confere, marca e envia; vai com CPF, telefones e endereço (para o protesto). Quem foi enviado sai da trilha de cobrança daqui, e quando paga aqui o sistema avisa a Wide sozinho. A chave de acesso fica em Configurações › Integrações › Wide Cobranças."
         }
       ]
     },

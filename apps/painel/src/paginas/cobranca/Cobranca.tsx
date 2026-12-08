@@ -9,6 +9,7 @@ import { usarEquipe } from '../Mesa';
 import { ListaEnvios } from '../crm/Envios';
 import { CancelarBoletosDoDia } from './CancelarBoletos';
 import { TextoComVariaveis } from '../../componentes/TextoComVariaveis';
+import { WideCobrancas } from './WideCobrancas';
 
 export type Eu = { cobradorId: string | null; restrito: boolean; gestor: boolean; cobrador: string | null; protestoLigado: boolean };
 export const useEu = () => useQuery({ queryKey: ['cobranca', 'eu'], queryFn: () => api<Eu>('/cobranca/eu'), staleTime: 60_000 });
@@ -22,7 +23,7 @@ export const STATUS_ACORDO: Record<string, [string, string]> = { ativo: ['Em dia
 const pbParaTexto = (pb: number) => String(pb / 100).replace('.', ',');
 const textoParaPb = (t: string) => Math.round(Number((t || '0').replace(',', '.')) * 100);
 
-type AbaCob = 'painel' | 'carteira' | 'acordos' | 'comprovantes' | 'envios' | 'protestos' | 'cobradores' | 'configurar';
+type AbaCob = 'painel' | 'carteira' | 'acordos' | 'comprovantes' | 'envios' | 'protestos' | 'wide' | 'cobradores' | 'configurar';
 
 export function Cobranca() {
   const eu = useEu();
@@ -34,12 +35,12 @@ export function Cobranca() {
   const e = eu.data!;
   const abas: [AbaCob, string][] = [['painel', 'Painel'], ['carteira', 'Carteira'], ['acordos', 'Acordos'], ['comprovantes', 'Comprovantes']];
   if (!e.restrito) abas.push(['envios', 'Envios'], ['protestos', 'Protesto']);
-  if (e.gestor) abas.push(['cobradores', 'Cobradores e acessos'], ['configurar', 'Configurar']);
+  if (e.gestor) abas.push(['wide', 'Wide Cobranças'], ['cobradores', 'Cobradores e acessos'], ['configurar', 'Configurar']);
   return (
     <>
       <Topo eb="Cobrança" titulo={e.restrito ? `Carteira de ${e.cobrador}` : 'Cobrança'} sub={e.restrito ? 'Só os devedores que a Aritana passou para vocês' : 'Títulos vencidos, carteiras dos cobradores, acordos, trilha de cobrança e protesto'} />
       <Abas ativa={abas.some((x) => x[0] === aba) ? aba : 'painel'} mudar={mudar} abas={abas} />
-      {aba === 'carteira' ? <Carteira eu={e} /> : aba === 'acordos' ? <Acordos /> : aba === 'comprovantes' ? <Comprovantes /> : aba === 'envios' && !e.restrito ? <>{e.gestor && <CancelarBoletosDoDia />}<ListaEnvios /></> : aba === 'protestos' && !e.restrito ? <Protestos eu={e} /> : aba === 'cobradores' && e.gestor ? <Cobradores /> : aba === 'configurar' && e.gestor ? <Configurar /> : <Painel irPara={(f) => setParams({ aba: 'carteira', faixa: f })} />}
+      {aba === 'carteira' ? <Carteira eu={e} /> : aba === 'acordos' ? <Acordos /> : aba === 'comprovantes' ? <Comprovantes /> : aba === 'envios' && !e.restrito ? <>{e.gestor && <CancelarBoletosDoDia />}<ListaEnvios /></> : aba === 'protestos' && !e.restrito ? <Protestos eu={e} /> : aba === 'wide' && e.gestor ? <WideCobrancas /> : aba === 'cobradores' && e.gestor ? <Cobradores /> : aba === 'configurar' && e.gestor ? <Configurar /> : <Painel irPara={(f) => setParams({ aba: 'carteira', faixa: f })} />}
     </>
   );
 }

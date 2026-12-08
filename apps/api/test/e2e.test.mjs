@@ -3796,6 +3796,53 @@ test('protesto pela CRA: confere, envia a remessa, protocolo, protestado, pagame
   assert.equal((await ok('GET', '/cobranca/protestos?status=recusado')).itens.length, 1);
 });
 
+test('Wide Cobranças: inadimplente passado do prazo entra na lista, a gestão envia (com endereço), sai da trilha e o pagamento aqui é avisado à Wide', async () => {
+  const cpf = (base) => { const d = String(base).padStart(9, '0').slice(0, 9).split('').map(Number); for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += d[i] * (n + 1 - i); const r = (s * 10) % 11; d.push(r === 10 ? 0 : r); } return d.join(''); };
+  const dia = (n) => new Date(Date.now() - 3 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+  const emp = (await ok('GET', '/empresas'))[0];
+  const endereco = { cep: '29101010', logradouro: 'Avenida Champagnat', numero: '200', bairro: 'Centro', cidade: 'Vila Velha', uf: 'ES' };
+  const p = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Carla Para Wide', documento: cpf(554433221), telefone1: '27991115555', email: 'carla.wide@exemplo.com', ...endereco });
+  const [velho] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: p.id, descricao: 'Parcela muito antiga Carla', valor: 30000, vencimento: dia(-100) });
+  const [novo] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: p.id, descricao: 'Parcela recente Carla', valor: 5000, vencimento: dia(-10) });
+  assert.equal((await chamar('PUT', '/cobranca/wide', { diasAtraso: 0 })).status, 400, 'prazo mínimo de 1 dia');
+  await ok('PUT', '/cobranca/wide', { diasAtraso: 90, origens: [] });
+  const cfg = await ok('GET', '/cobranca/wide');
+  assert.deepEqual([cfg.diasAtraso, cfg.configurado], [90, true]);
+  assert.equal((await ok('POST', '/cobranca/wide/testar')).empresa, 'Aritana Semijoias');
+  // Só o título com mais de 90 dias entra.
+  let sug = await ok('GET', '/cobranca/wide/sugestoes');
+  const item = sug.itens.find((i) => i.pessoaId === p.id);
+  assert.ok(item, 'a Carla está na lista');
+  assert.deepEqual(item.titulos.map((t) => t.id), [velho.id]);
+  assert.deepEqual(item.problemas, []);
+  // Sem CPF não vai.
+  const semCpf = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Sem Cpf Wide', telefone1: '27991116666', ...endereco });
+  await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: semCpf.id, descricao: 'Sem CPF', valor: 1000, vencimento: dia(-120) });
+  sug = await ok('GET', '/cobranca/wide/sugestoes');
+  assert.ok(sug.itens.find((i) => i.pessoaId === semCpf.id).problemas.includes('sem CPF/CNPJ válido'));
+  assert.equal((await chamar('POST', '/cobranca/wide/enviar', { pessoaIds: [semCpf.id] })).status, 400);
+  // Envia a Carla.
+  const env = await ok('POST', '/cobranca/wide/enviar', { pessoaIds: [p.id] });
+  assert.deepEqual([env.pessoas, env.titulos, env.total], [1, 1, 30000]);
+  const sim = await (await fetch(`${SIM}/__wide`)).json();
+  const dev = sim.carteiras.at(-1).devedores[0];
+  assert.equal(dev.documento, cpf(554433221));
+  assert.deepEqual([dev.endereco.cep, dev.endereco.cidade, dev.endereco.uf], ['29101010', 'Vila Velha', 'ES'], 'vai com o endereço (para o protesto)');
+  assert.deepEqual(dev.titulos.map((t) => [t.numero, t.valorCentavos, t.vencimento]), [[`ARI-${velho.id}`, 30000, dia(-100)]]);
+  assert.ok(!(await ok('GET', '/cobranca/wide/sugestoes')).itens.some((i) => i.pessoaId === p.id), 'enviada sai da lista');
+  const ficha = await ok('GET', `/cobranca/devedores/${p.id}`);
+  assert.ok(JSON.stringify(ficha).includes('Enviada à Wide Cobranças'), 'fica anotado na ficha');
+  // Pagou aqui: a Wide é avisada.
+  await ok('POST', `/financeiro/titulos/${velho.id}/baixar`, { pagoEm: dia(0) });
+  const b = await ok('POST', '/cobranca/wide/baixas');
+  assert.equal(b.avisados, 1);
+  assert.deepEqual((await (await fetch(`${SIM}/__wide`)).json()).baixas.at(-1), { numero: `ARI-${velho.id}`, pagoEm: dia(0) });
+  const lista = await ok('GET', '/cobranca/wide/enviados');
+  assert.equal(lista.find((e) => e.numero === `ARI-${velho.id}`).status, 'baixado');
+  assert.equal((await ok('POST', '/cobranca/wide/baixas')).avisados, 0, 'não avisa duas vezes');
+  void novo;
+});
+
 test('Assistente: consulta inadimplentes, prepara envio em lote, confirma por voz, resume o negócio e respeita permissões', async () => {
   await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
   const estado = await ok('GET', '/assistente/estado');
