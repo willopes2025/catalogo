@@ -4702,6 +4702,30 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
     await espera(1500);
     m5 = await msgs(tel5);
     assert.deepEqual(m5.filter((x) => x.direcao === 'saida').slice(-3).map((x) => x.texto), ['Primeira parte.', 'Segunda parte.', 'Terceira parte.']);
+    // Link do pré-cadastro passado pela conversa de outra pessoa (ex.: o marido mandou para ela): a candidata
+    // preenche com o próprio WhatsApp. Vale o card dela (pelo telefone), sem nascer um card novo no contato de quem passou o link.
+    {
+      const telEla = '5527988776607';
+      const telEle = '5527988776608';
+      await chegarDe(telEla)('Oi, quero ser consultora de vocês');
+      await chegarDe(telEle)('Oi, quero ser consultora de vocês');
+      await espera(1500);
+      const de = async (t) => (await ok('GET', `/crm/leads?busca=${t.slice(-9)}`)).filter((l) => l.status === 'aberto');
+      const [cardEla] = await de(telEla);
+      const [cardEle] = await de(telEle);
+      assert.ok(cardEla && cardEle);
+      // Ele já preencheu o dele antes.
+      await ok('POST', `/publico/formularios/${form.slug}`, { respostas: { n: 'Marido Teste', t: telEle.slice(2), tr: 'Pedreiro' }, origem: { l: cardEle.id } });
+      // Ela preenche pelo link que estava na conversa dele.
+      await ok('POST', `/publico/formularios/${form.slug}`, { respostas: { n: 'Esposa Teste Silva', t: telEla.slice(2), tr: 'Vendedora' }, origem: { l: cardEle.id } });
+      const ela = await de(telEla);
+      const ele = await de(telEle);
+      assert.equal(ela.length, 1, 'ela continua com um card só');
+      assert.equal(ele.length, 1, 'não nasce um card dela no contato dele');
+      const detEla = await ok('GET', `/crm/leads/${ela[0].id}`);
+      assert.ok(detEla.candidaturaId, 'o card dela ficou ligado à candidatura dela');
+      assert.notEqual(detEla.candidaturaId, (await ok('GET', `/crm/leads/${ele[0].id}`)).candidaturaId);
+    }
     await ok('DELETE', `/formularios/${form.id}`).catch(() => undefined);
   }
 

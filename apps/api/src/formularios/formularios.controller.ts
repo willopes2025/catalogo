@@ -13,7 +13,7 @@ import { candidaturaNotas, candidaturas, crmCampos, crmContatos, crmLeads, formu
 import { MODELOS_FORMULARIO } from './modelos';
 import { CrmService } from '../crm/crm.service';
 
-const envios = new Limitador(20, 60 * 60_000, 'Muitas respostas enviadas deste aparelho.');
+const envios = new Limitador(Number(process.env.FORMULARIO_LIMITE_HORA) || 20, 60 * 60_000, 'Muitas respostas enviadas deste aparelho.');
 const rascunhos = new Limitador(400, 60 * 60_000, 'Muitas atualizações deste aparelho.');
 
 const campoSchema = z

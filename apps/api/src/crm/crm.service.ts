@@ -229,12 +229,19 @@ export class CrmService implements OnApplicationBootstrap {
       if (!alvo) return null;
       const [ja] = await this.db.select().from(crmLeads).where(eq(crmLeads.candidaturaId, c.id));
       if (ja) return ja;
-      const contato = o.contatoId ? { id: o.contatoId } : await this.garantirContato({ telefone: c.telefone, nome: c.nome, email: c.email });
-      const [doWhats] = await this.db.select().from(crmLeads).where(and(eq(crmLeads.contatoId, contato.id), eq(crmLeads.funilId, alvo.funilId), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`)).limit(1);
-      if (doWhats) {
-        const [l] = await this.db.update(crmLeads).set({ candidaturaId: c.id }).where(eq(crmLeads.id, doWhats.id)).returning();
-        return l;
+      // A candidata é quem está no telefone que ela digitou. O link pode ter ido pela conversa de outra pessoa
+      // (ex.: a amiga ou o marido passou o link): se ela já tem card pelo próprio WhatsApp, é esse card que vale.
+      const doTelefone = c.telefone ? await this.contatoPorTelefone(normalizarTelefone(c.telefone) ?? c.telefone) : null;
+      const candidatos = [...new Set([doTelefone?.id, o.contatoId].filter((x): x is string => !!x))];
+      for (const contatoId of candidatos) {
+        const [doWhats] = await this.db.select().from(crmLeads).where(and(eq(crmLeads.contatoId, contatoId), eq(crmLeads.funilId, alvo.funilId), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`)).limit(1);
+        if (doWhats) {
+          const [l] = await this.db.update(crmLeads).set({ candidaturaId: c.id }).where(eq(crmLeads.id, doWhats.id)).returning();
+          return l;
+        }
       }
+      // Card novo: no contato do telefone dela (e não no de quem mandou o link).
+      const contato = doTelefone ?? (o.contatoId && !c.telefone ? { id: o.contatoId } : await this.garantirContato({ telefone: c.telefone, nome: c.nome, email: c.email }));
       // Card que nasceu da conversa no funil fixo do número (ex.: Clientes da loja): vai para o recrutamento,
       // em vez de a pessoa ficar com dois cards.
       const [daConversa] = await this.db
