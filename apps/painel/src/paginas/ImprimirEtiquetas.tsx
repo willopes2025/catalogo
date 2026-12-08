@@ -212,7 +212,6 @@ export function ImprimirEtiquetas() {
       <div className="acoes-impressao">
         <label className="check" style={{ background: '#fff', padding: '6px 10px', borderRadius: 6 }}><input type="checkbox" checked={contorno} onChange={(e) => setContorno(e.target.checked)} /> Contorno de teste</label>
         <button className="botao" disabled={!modelo || gerando} onClick={() => void abrirPdf()}>{gerando ? 'Gerando…' : 'Gerar PDF para imprimir'}</button>
-        <button className="botao claro" disabled={!modelo} onClick={() => window.print()} title="Imprime direto pelo navegador">Imprimir pelo navegador</button>
         <button className="botao claro" onClick={() => window.close()}>Fechar</button>
       </div>
       <div className="nota-tela" style={{ padding: '68px 16px 10px', maxWidth: 720, margin: '0 auto', fontSize: 14, color: '#555' }}>
