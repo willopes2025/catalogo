@@ -186,6 +186,21 @@ function PedidosRepresentantes() {
     mutationFn: (d: { id: string; produtoId?: string; todos?: boolean; separado: boolean }) => api(`/portal/admin/pedidos/${d.id}/separado`, { corpo: { produtoId: d.produtoId, todos: d.todos, separado: d.separado } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
   });
+  const reabrir = useMutation({
+    mutationFn: (id: string) => api(`/portal/admin/pedidos/${id}/reabrir`, { corpo: {} }),
+    onSuccess: () => { setStatus('novo'); qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); },
+  });
+  /** Mensagem pronta para o WhatsApp da representante, com o número e as peças do pedido. */
+  const whats = (p: any) => {
+    const nome = String(p.representante ?? '').split(' ')[0];
+    const pecas = p.itens.map((i: any) => `• ${i.quantidade}× ${i.descricao} (ref. ${i.referencia})`).join('\n');
+    const msg = p.status === 'atendido'
+      ? `Olá, ${nome}! Seu pedido nº ${p.numero} foi atendido.${p.resposta ? ` ${p.resposta}` : ''}\n\nPeças:\n${pecas}`
+      : p.status === 'recusado'
+        ? `Olá, ${nome}! Sobre o seu pedido nº ${p.numero}: ${p.resposta ?? 'não conseguimos atender desta vez.'}`
+        : `Olá, ${nome}! Recebemos o seu pedido nº ${p.numero} (${p.itens.length} peça(s)) e já estamos separando.`;
+    return `https://wa.me/55${String(p.telefone).replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')}?text=${encodeURIComponent(msg)}`;
+  };
   const atenderVenda = useMutation({
     mutationFn: (d: { id: string; resposta: string | null }) => api<{ como: string }>(`/consultoras/pedidos-venda/${d.id}/atender`, { corpo: { resposta: d.resposta } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
@@ -197,7 +212,7 @@ function PedidosRepresentantes() {
         <span className="muted" style={{ alignSelf: 'center' }}>A representante pede pelo portal; a resposta aparece para ela no celular.</span>
         <LinkAvulso />
       </div>
-      {(responder.error || atenderVenda.error) && <Erro erro={responder.error ?? atenderVenda.error} />}
+      {(responder.error || atenderVenda.error || reabrir.error) && <Erro erro={responder.error ?? atenderVenda.error ?? reabrir.error} />}
       {atenderVenda.data && <div className="aviso ok">Atendido: {atenderVenda.data.como}.</div>}
       {q.isLoading ? <Carregando /> : !q.data?.length ? <div className="cartao vazio">Nenhum pedido.</div> : q.data.map((p) => (
         <div key={p.id} className="cartao coluna" style={{ gap: 8 }}>
@@ -205,7 +220,7 @@ function PedidosRepresentantes() {
           {p.tipo === 'venda' && <div className="aviso" style={{ margin: 0 }}>{p.entrega === 'frete' ? <>Enviar para a cliente (frete por conta dela): <b>{p.enderecoEntrega}</b></> : 'A consultora retira na Aritana.'} Ao atender, as peças entram na maleta aberta dela já como vendidas (cobradas no acerto).</div>}
           {(() => {
             const sep = p.itens.filter((i: any) => i.separado).length;
-            const podeSeparar = p.status === 'novo' && pode('maletas', 'editar');
+            const podeSeparar = p.status !== 'recusado' && pode('maletas', 'editar');
             return (
               <>
                 <div style={{ overflowX: 'auto' }}>
@@ -240,9 +255,17 @@ function PedidosRepresentantes() {
           {p.status === 'novo' && pode('maletas', 'editar') && (
             <div className="flex" style={{ flexWrap: 'wrap' }}>
               {p.tipo === 'venda' ? <button className="botao" disabled={atenderVenda.isPending} onClick={() => { const r = window.prompt('Mensagem para a consultora (opcional):', p.entrega === 'frete' ? 'Enviamos para a sua cliente.' : 'Separado para você retirar.'); if (r !== null) atenderVenda.mutate({ id: p.id, resposta: r || null }); }}>Atender (lançar na maleta)</button> : (() => { const sep = p.itens.filter((i: any) => i.separado).length; return <Link className="botao" to={`/maletas/nova?representante=${p.pessoaId}&pedido=${p.id}${sep ? '&separadas=1' : ''}`}>{sep ? `Montar maleta com as ${sep} separada(s)` : 'Montar maleta com estas peças'}</Link>; })()}
-              <button className="botao claro" onClick={() => { const r = window.prompt('Mensagem para a representante (opcional):', 'Separamos para a sua próxima maleta.'); if (r !== null) responder.mutate({ id: p.id, status: 'atendido', resposta: r || null }); }}>Marcar atendido</button>
+              <button className="botao claro" title="Só muda a situação do pedido e avisa a representante. Não monta a maleta." onClick={() => { const r = window.prompt('Marcar como atendido NÃO monta a maleta (para isso use "Montar maleta").\n\nMensagem para a representante (opcional):', 'Separamos para a sua próxima maleta.'); if (r !== null) responder.mutate({ id: p.id, status: 'atendido', resposta: r || null }); }}>Marcar atendido (sem montar maleta)</button>
               <button className="botao claro" onClick={() => { const r = window.prompt('Motivo (aparece para a representante):'); if (r) responder.mutate({ id: p.id, status: 'recusado', resposta: r }); }}>Recusar</button>
-              {p.telefone && <a className="botao claro" href={`https://wa.me/55${p.telefone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+              {p.telefone && <a className="botao claro" href={whats(p)} target="_blank" rel="noreferrer">WhatsApp</a>}
+            </div>
+          )}
+          {p.status !== 'novo' && pode('maletas', 'editar') && (
+            <div className="flex" style={{ flexWrap: 'wrap' }}>
+              <span className={`etiqueta ${p.status === 'atendido' ? 'ok' : 'erro'}`} style={{ alignSelf: 'center' }}>{p.status === 'atendido' ? 'Atendido' : 'Recusado'}{p.atendidoEm ? ` em ${dataHora(p.atendidoEm)}` : ''}</span>
+              {p.status === 'atendido' && p.tipo !== 'venda' && (() => { const sep = p.itens.filter((i: any) => i.separado).length; return <Link className="botao" to={`/maletas/nova?representante=${p.pessoaId}&pedido=${p.id}${sep ? '&separadas=1' : ''}`}>{sep ? `Montar maleta com as ${sep} separada(s)` : 'Montar maleta com estas peças'}</Link>; })()}
+              <button className="botao claro" disabled={reabrir.isPending} onClick={() => reabrir.mutate(p.id)}>Reabrir pedido</button>
+              {p.telefone && <a className="botao claro" href={whats(p)} target="_blank" rel="noreferrer">Mandar no WhatsApp</a>}
             </div>
           )}
         </div>

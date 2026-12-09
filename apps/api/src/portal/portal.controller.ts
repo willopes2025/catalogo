@@ -680,6 +680,16 @@ export class PortalController {
     await this.auditoria.registrar({ usuarioId: u.id, acao: d.status, entidade: 'pedido_pecas', entidadeId: id });
     return p;
   }
+
+  /** Volta o pedido para "Aguardando" (marcado como atendido ou recusado por engano). As peças separadas continuam marcadas. */
+  @Post('admin/pedidos/:id/reabrir')
+  @Permissao('maletas', 'editar')
+  async reabrirPedido(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const [p] = await this.db.update(pedidosPecas).set({ status: 'novo', resposta: null, atendidoPor: null, atendidoEm: null }).where(and(eq(pedidosPecas.id, id), inArray(pedidosPecas.status, ['atendido', 'recusado']))).returning();
+    if (!p) throw new BadRequestException('Este pedido já está aguardando.');
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'reabrir', entidade: 'pedido_pecas', entidadeId: id });
+    return p;
+  }
 }
 
 export { acertos };

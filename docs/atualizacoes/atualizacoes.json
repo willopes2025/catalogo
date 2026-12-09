@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-09T13:30:00-03:00",
+  "atualizadoEm": "2026-12-09T13:50:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -29,6 +29,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Conversa interna: \"Online agora\" fica fixo no alto da lista (clique no nome para conversar), a bolinha verde aparece também nas conversas e no topo da conversa aberta, e \"Apagar conversa\" tira a conversa só da sua lista (volta se chegar mensagem nova)."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Solicitações das representantes: pedido marcado como atendido ou recusado agora tem \"Montar maleta com estas peças\", \"Reabrir pedido\" (volta para Aguardando) e \"Mandar no WhatsApp\" com o número e as peças. As peças podem ser marcadas como separadas também nos atendidos, e o botão passou a se chamar \"Marcar atendido (sem montar maleta)\" para não confundir."
         }
       ]
     },

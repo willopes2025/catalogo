@@ -1144,6 +1144,11 @@ test('portal da representante: entra por CPF e código, vê só o que é dela', 
   await ok('POST', `/portal/admin/pedidos/${ped.id}/separado`, { todos: true, separado: false });
   assert.equal((await ok('GET', `/portal/admin/pedidos/${ped.id}/pecas?separadas=1`)).pecas.length, 0);
   await ok('POST', `/portal/admin/pedidos/${ped.id}`, { status: 'atendido', resposta: 'Vai na próxima maleta' });
+  // Marcado como atendido por engano: reabre e volta para "Aguardando"; reabrir de novo não pode.
+  await ok('POST', `/portal/admin/pedidos/${ped.id}/reabrir`, {});
+  assert.ok((await ok('GET', '/portal/admin/pedidos?status=novo')).some((x) => x.id === ped.id));
+  assert.equal((await chamar('POST', `/portal/admin/pedidos/${ped.id}/reabrir`, {})).status, 400);
+  await ok('POST', `/portal/admin/pedidos/${ped.id}`, { status: 'atendido', resposta: 'Vai na próxima maleta' });
   // Link avulso (sem login): nome + CPF têm que bater com o cadastro; o pedido cai nas solicitações.
   {
     const salvoAv = token;
