@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import { api, ErroApi } from '../api';
 import { reais } from '../formato';
 import '../portal/portal.css';
+import { AvisoRascunho, usarRascunho } from '../componentes/rascunho';
 
 interface Peca { id: string; referencia: string; descricao: string; categoria: string | null; preco: number; foto: string | null }
 
@@ -14,11 +15,14 @@ export function PedidoAvulso() {
   const [busca, setBusca] = useState('');
   const [buscaAtiva, setBuscaAtiva] = useState('');
   const [cat, setCat] = useState('');
-  const [carrinho, setCarrinho] = useState<Record<string, { item: Peca; q: number }>>({});
+  // O pedido em montagem fica guardado no aparelho: se a pessoa sair da página, ao voltar está tudo lá.
+  const [carrinho, setCarrinho, rasc] = usarRascunho<Record<string, { item: Peca; q: number }>>('pedido-avulso.carrinho', {});
   const [revisar, setRevisar] = useState(false);
-  const [nome, setNome] = useState('');
-  const [cpf, setCpf] = useState('');
-  const [obs, setObs] = useState('');
+  const [dados, setDados] = usarRascunho('pedido-avulso.dados', { nome: '', cpf: '', obs: '' }, (v) => !v.nome && !v.cpf && !v.obs);
+  const { nome, cpf, obs } = dados;
+  const setNome = (nome: string) => setDados((d) => ({ ...d, nome }));
+  const setCpf = (cpf: string) => setDados((d) => ({ ...d, cpf }));
+  const setObs = (obs: string) => setDados((d) => ({ ...d, obs }));
   useEffect(() => {
     const t = setTimeout(() => setBuscaAtiva(busca.trim()), 350);
     return () => clearTimeout(t);
@@ -31,6 +35,8 @@ export function PedidoAvulso() {
   });
   const enviar = useMutation({
     mutationFn: () => api<{ numero: number; pecas: number }>('/portal/pedido-avulso', { corpo: { nome, cpf, observacao: obs || null, itens: Object.values(carrinho).map((c) => ({ produtoId: c.item.id, quantidade: c.q })) } }),
+    // Enviado: limpa as peças e a observação (nome e CPF ficam para o próximo pedido).
+    onSuccess: () => { setCarrinho({}); setObs(''); },
   });
   const itens = q.data?.pages.flatMap((p) => p.itens) ?? [];
   const categorias = q.data?.pages[0]?.categorias ?? [];
@@ -62,6 +68,7 @@ export function PedidoAvulso() {
           <h1 style={{ margin: '8px 0 4px' }}>Pedido de peças para a maleta</h1>
           <p className="p-suave">Escolha as peças, revise e informe seu nome e CPF. A equipe confirma pelo WhatsApp.</p>
         </div>
+        <AvisoRascunho em={rasc.restaurado} descartar={rasc.descartar} texto="Seu pedido continua aqui, do jeito que você deixou" />
         {!revisar ? (
           <>
             <input className="p-busca" placeholder="Buscar por nome ou referência" value={busca} onChange={(e) => setBusca(e.target.value)} />

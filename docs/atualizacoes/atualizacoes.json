@@ -41,6 +41,10 @@
         {
           "area": "Maletas",
           "texto": "Pedido de peças pelo link avulso e pelo portal: agora aceita até 400 modelos diferentes e até 50 unidades da mesma peça (antes parava em 100 modelos e mostrava só \"Confira os campos destacados\"). Quando passa do limite, a mensagem diz o motivo."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Pedido de peças pelo link avulso e pelo portal da representante: o pedido em montagem fica guardado no celular. Se ela sair da página ou fechar o navegador, ao voltar as peças, o nome, o CPF e a observação continuam lá (\"Seu pedido continua aqui\"). Depois de enviar, limpa sozinho."
         }
       ]
     },

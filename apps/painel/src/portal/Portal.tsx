@@ -6,6 +6,7 @@ import { data, reais } from '../formato';
 import { apiPortal, salvarSessaoPortal, sessaoPortal } from './api';
 import { desligarNotificacoes, ligarNotificacoes, noApp } from './app';
 import './portal.css';
+import { AvisoRascunho, usarRascunho } from '../componentes/rascunho';
 import { AgendarAcerto, ChipsCategorias, Clientes, Conteudos, DetalheVenda, Extrato, Garantia, Mais, MeuCatalogo, NovaVenda, OndeEstaMaleta, Perfil, usarVitrinePortal, Vendas } from './Consultora';
 
 const msgErro = (e: unknown) => (e instanceof Error ? e.message : 'Algo deu errado. Tente de novo.');
@@ -338,8 +339,10 @@ function Pedir() {
   const qc = useQueryClient();
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
-  const [carrinho, setCarrinho] = useState<Record<string, { item: any; q: number }>>({});
-  const [obs, setObs] = useState('');
+  // O pedido em montagem fica guardado no celular (por representante): saiu da tela, ao voltar está tudo lá.
+  const quem = (sessaoPortal()?.nome ?? '').toLowerCase().replace(/\s+/g, '-');
+  const [carrinho, setCarrinho, rasc] = usarRascunho<Record<string, { item: any; q: number }>>(`portal.${quem}.pedido`, {});
+  const [obs, setObs] = usarRascunho(`portal.${quem}.pedido-obs`, '');
   const [verCarrinho, setVerCarrinho] = useState(false);
   const q = usarVitrinePortal(busca, cat);
   const itens = q.data?.pages.flatMap((p) => p.itens) ?? [];
@@ -361,6 +364,7 @@ function Pedir() {
     <>
       <Topo titulo="Pedir peças" sub="Escolha o que quer na próxima maleta. A Aritana confirma pelo WhatsApp." />
       {enviar.isSuccess && <div className="p-aviso ok">Pedido enviado! Acompanhe a resposta aqui embaixo.</div>}
+      {!enviar.isSuccess && <AvisoRascunho em={rasc.restaurado} descartar={rasc.descartar} texto="Seu pedido continua aqui, do jeito que você deixou" />}
       {!verCarrinho ? (
         <>
           <input className="p-busca" placeholder="Buscar por nome ou referência" value={busca} onChange={(e) => setBusca(e.target.value)} />
