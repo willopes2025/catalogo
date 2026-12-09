@@ -351,7 +351,7 @@ function Pedir() {
   const qtd = Object.values(carrinho).reduce((a, c) => a + c.q, 0);
   const mudar = (item: any, d: number) => {
     const atual = carrinho[item.id]?.q ?? 0;
-    const n = Math.max(0, Math.min(20, atual + d));
+    const n = Math.max(0, Math.min(50, atual + d));
     const novo = { ...carrinho };
     if (n === 0) delete novo[item.id];
     else novo[item.id] = { item, q: n };
