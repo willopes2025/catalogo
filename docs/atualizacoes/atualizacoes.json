@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-09T16:20:00-03:00",
+  "atualizadoEm": "2026-12-09T17:20:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -45,6 +45,10 @@
         {
           "area": "Maletas",
           "texto": "Pedido de peças pelo link avulso e pelo portal da representante: o pedido em montagem fica guardado no celular. Se ela sair da página ou fechar o navegador, ao voltar as peças, o nome, o CPF e a observação continuam lá (\"Seu pedido continua aqui\"). Depois de enviar, limpa sozinho."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Envio pelos Correios: o quadro do destinatário mostra CPF, telefone e e-mail da revendedora para conferir antes de postar; a etiqueta sai com telefone e CPF, e a declaração de conteúdo com o CPF formatado, telefone e e-mail. O pedido impresso (termo de entrega) ganhou o e-mail na linha do endereço."
         }
       ]
     },

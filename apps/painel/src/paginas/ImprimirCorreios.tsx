@@ -5,12 +5,20 @@ import { api } from '../api';
 import { data, reais, telefone } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
 
+/** CPF/CNPJ com pontos (000.000.000-00). */
+export const fmtDoc = (d: string | null | undefined) => {
+  const n = (d ?? '').replace(/\D/g, '');
+  if (n.length === 11) return n.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  if (n.length === 14) return n.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  return d ?? '';
+};
+
 export interface DadosCorreios {
   numero: number;
   codigoRastreio: string | null;
   remetente: { nome: string; fantasia: string; documento: string | null; telefone: string | null; endereco: string; cep: string; cidade: string | null; uf: string | null };
   faltandoRemetente: string[];
-  destinatario: { nome: string; documento: string | null; telefone: string | null; cep: string; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null };
+  destinatario: { nome: string; documento: string | null; telefone: string | null; telefone2?: string | null; email?: string | null; cep: string; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null };
   faltando: string[];
   pessoaId: string;
   pecas: number;
@@ -133,7 +141,7 @@ export function ImprimirCorreios() {
               <div className="nome">{d.nome}</div>
               <div className="end"><Endereco d={d} /></div>
               <div className="cep">CEP {fmtCep(d.cep)}</div>
-              {d.telefone && <div style={{ fontSize: '9pt' }}>Tel. {telefone(d.telefone)}</div>}
+              {(d.telefone || d.documento) && <div style={{ fontSize: '9pt' }}>{[d.telefone ? `Tel. ${telefone(d.telefone)}` : '', d.documento ? `CPF ${fmtDoc(d.documento)}` : ''].filter(Boolean).join(' · ')}</div>}
               {d.cep.length === 8 && <div style={{ marginTop: '1.5mm', width: '55mm' }}><CodigoBarras valor={d.cep} altura={30} /></div>}
             </div>
             <div className="bloco rem">
@@ -161,7 +169,8 @@ export function ImprimirCorreios() {
               <div className="linha"><b>Nome:</b> {d.nome}</div>
               <div className="linha"><b>Endereço:</b> {[d.logradouro, d.numero, d.complemento, d.bairro].filter(Boolean).join(', ')}</div>
               <div className="linha"><b>Cidade/UF:</b> {[d.cidade, d.uf].filter(Boolean).join(' / ')} &nbsp; <b>CEP:</b> {fmtCep(d.cep)}</div>
-              <div className="linha"><b>CPF/CNPJ:</b> {d.documento ?? ''}</div>
+              <div className="linha"><b>CPF/CNPJ:</b> {fmtDoc(d.documento)}</div>
+              <div className="linha"><b>Telefone:</b> {d.telefone ? telefone(d.telefone) : ''}{d.email ? <> &nbsp; <b>E-mail:</b> {d.email}</> : null}</div>
             </div>
           </div>
           <div className="sec">

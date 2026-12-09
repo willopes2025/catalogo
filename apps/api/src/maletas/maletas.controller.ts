@@ -364,6 +364,7 @@ export class MaletasController {
         cidade: p.cidade,
         lider: m.lider,
         telefone: p.telefone1,
+        email: p.email,
         documento: p.documento,
         endereco: [[p.logradouro, p.numero].filter(Boolean).join(', '), p.complemento, p.bairro, [p.cidade, p.uf].filter(Boolean).join('/')].filter(Boolean).join(' - '),
         cep: p.cep,
@@ -484,7 +485,7 @@ export class MaletasController {
       .limit(1);
     const p = r.p;
     const cep = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').slice(0, 8);
-    const destinatario = { nome: p.nome, documento: p.documento, telefone: p.telefone1, cep: cep(p.cep), logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro: p.bairro, cidade: p.cidade, uf: p.uf };
+    const destinatario = { nome: p.nome, documento: p.documento, telefone: p.telefone1, telefone2: p.telefone2, email: p.email, cep: cep(p.cep), logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro: p.bairro, cidade: p.cidade, uf: p.uf };
     const faltando = [!destinatario.cep || destinatario.cep.length !== 8 ? 'CEP' : null, !p.logradouro ? 'rua' : null, !p.numero ? 'número' : null, !p.bairro ? 'bairro' : null, !p.cidade ? 'cidade' : null, !p.uf ? 'UF' : null].filter(Boolean) as string[];
     const endEmpresa = r.e.endereco ?? '';
     const remetente = { nome: r.e.razaoSocial || r.e.nome, fantasia: r.e.nome, documento: r.e.cnpj, telefone: r.e.telefone, endereco: endEmpresa.replace(/\s*[-–,]?\s*CEP:?\s*\d{5}-?\d{3}/i, '').trim(), cep: cep(endEmpresa.match(/\d{5}-?\d{3}/)?.[0]), cidade: r.e.cidade, uf: r.e.uf };

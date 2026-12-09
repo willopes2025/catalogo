@@ -242,7 +242,7 @@ function TermoDetalhado({ id }: { id: string }) {
               <td className="b c" colSpan={2}>Data Acerto: {pd.baixadoEm ? dh(pd.baixadoEm) : data(pd.dataLimite)}</td>
               <td className="b c">{c.documento ? `CPF: ${cpfCnpj(c.documento)}` : ''}</td>
             </tr>
-            <tr><td colSpan={4} className="b">Endereço: {c.endereco}{c.cep ? ` - CEP: ${cepFmt(c.cep)}` : ''}</td></tr>
+            <tr><td colSpan={4} className="b">Endereço: {c.endereco}{c.cep ? ` - CEP: ${cepFmt(c.cep)}` : ''}{c.email ? ` - E-mail: ${c.email}` : ''}</td></tr>
             <tr>
               <td className="b c" style={{ width: '15%' }}>Pedido Nº {pd.numero}</td>
               <td className="b c">Data Criação: {dh(pd.criadoEm)}</td>

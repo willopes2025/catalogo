@@ -10,7 +10,7 @@ import { type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 import { ComprovantePagamento } from '../componentes/Comprovante';
 import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
-import type { DadosCorreios } from './ImprimirCorreios';
+import { fmtDoc, type DadosCorreios } from './ImprimirCorreios';
 
 const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referencia}`, descricao: (i: any) => i.descricao };
 
@@ -730,6 +730,9 @@ function EnvioCorreios({ id, fechar }: { id: string; fechar: () => void }) {
           <div>{[d.logradouro, d.numero].filter(Boolean).join(', ')}{d.complemento ? ` · ${d.complemento}` : ''}</div>
           <div>{[d.bairro, d.cidade, d.uf].filter(Boolean).join(' · ')}</div>
           <div>CEP {d.cep || '—'}</div>
+          <div style={{ marginTop: 6 }}>CPF: {d.documento ? fmtDoc(d.documento) : '—'}</div>
+          <div>Telefone: {d.telefone ? telefone(d.telefone) : '—'}{d.telefone2 ? ` · ${telefone(d.telefone2)}` : ''}</div>
+          <div>E-mail: {d.email || '—'}</div>
           {c.faltando.length > 0 && <div className="alerta-texto" style={{ color: '#a5452f', marginTop: 6 }}>Falta no cadastro: <b>{c.faltando.join(', ')}</b>. <Link to={`/rede/${c.pessoaId}`}>Completar o cadastro</Link></div>}
         </div>
         <div>
