@@ -413,3 +413,109 @@ export function ImprimirVenda() {
     </Folha>
   );
 }
+
+const TIPO_OS: Record<string, string> = { garantia: 'Garantia', conserto: 'Conserto', interna: 'Ordem interna', orcamento: 'Orçamento' };
+const DECISAO_OS: Record<string, string> = { troca: 'Troca por peça nova', credito: 'Crédito para a revendedora', conserto: 'Conserto', devolucao_fornecedor: 'Devolvida ao fornecedor', recusada: 'Recusada' };
+
+/**
+ * Ordem de serviço impressa: via da cliente (padrão), via do prestador (?via=prestador, sem valores, com o que fazer
+ * em cada peça) e recibo (?via=recibo, do conserto pago).
+ */
+export function ImprimirOS() {
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const via = sp.get('via') ?? 'cliente';
+  const q = useQuery({ queryKey: ['os-detalhe', id], queryFn: () => api<any>(`/garantia/ordens/${id}`) });
+  if (q.isLoading) return <Carregando />;
+  if (q.error) return <Erro erro={q.error} />;
+  const o = q.data;
+  const itens: any[] = o.itens ?? [];
+  const comFoto = itens.some((i) => i.foto);
+  const quem = o.cliente ?? o.representante;
+  const tituloVia = via === 'prestador' ? 'Via do prestador' : via === 'recibo' ? 'Recibo' : 'Via da cliente';
+  return (
+    <Folha rodape={via !== 'prestador'}>
+      <div className="flex entre" style={{ alignItems: 'flex-start' }}>
+        <div><img src="/logo-marrom.png" alt="Aritana" style={{ width: 130 }} /></div>
+        <div style={{ textAlign: 'right' }}>
+          <h2 style={{ margin: 0 }}>{via === 'recibo' ? 'Recibo' : TIPO_OS[o.tipo] ?? 'Ordem de serviço'} nº {o.numero}</h2>
+          <div>{tituloVia} · {dataHora(o.criadoEm)}</div>
+          {o.previsao && via !== 'recibo' && <div>Previsão de entrega: <b>{data(o.previsao)}</b></div>}
+        </div>
+      </div>
+      <table style={{ marginTop: 12 }}>
+        <tbody>
+          {quem && <tr><td style={{ width: 160 }}>{o.cliente ? 'Cliente' : 'Revendedora'}</td><td><b>{quem}</b>{(o.clienteTelefone ?? o.representanteTelefone) && ` · ${telefone(o.clienteTelefone ?? o.representanteTelefone)}`}</td></tr>}
+          {o.maleta && <tr><td>Maleta / pedido</td><td>nº {o.maleta}</td></tr>}
+          {o.dataCompra && via !== 'prestador' && <tr><td>Compra · garantia até</td><td>{data(o.dataCompra)} · {data(o.garantiaAte)}</td></tr>}
+          {o.prestador && <tr><td>Prestador</td><td>{o.prestador}{o.prestadorTelefone && ` · ${telefone(o.prestadorTelefone)}`}</td></tr>}
+          <tr><td>Defeito relatado</td><td>{o.defeito}</td></tr>
+        </tbody>
+      </table>
+      <table style={{ marginTop: 12 }}>
+        <thead><tr>{comFoto && <th></th>}<th>Peça</th><th className="num">Qtd.</th><th>Serviços</th>{via !== 'prestador' && o.valor > 0 && <th className="num">Valor</th>}</tr></thead>
+        <tbody>
+          {itens.map((i) => (
+            <tr key={i.id || i.produtoId}>
+              {comFoto && <td style={{ width: 60 }}>{i.foto ? <FotoLeve src={i.foto} /> : null}</td>}
+              <td>{i.descricao}<div style={{ color: '#777', fontSize: '0.9em' }}>Ref. {i.referencia ?? '—'}{i.codigoBarras ? ` · ${i.codigoBarras}` : ''}</div>{i.defeito && <div style={{ fontSize: '0.9em' }}>{i.defeito}</div>}</td>
+              <td className="num">{i.quantidade}</td>
+              <td>{i.servicosNomes?.join(', ') || (itens.length === 1 && o.servico) || '—'}</td>
+              {via !== 'prestador' && o.valor > 0 && <td className="num">{reais(i.valor)}</td>}
+            </tr>
+          ))}
+          {!itens.length && <tr><td colSpan={5}>Peça sem etiqueta.</td></tr>}
+        </tbody>
+      </table>
+      {via !== 'prestador' && o.valor > 0 && (
+        <table style={{ marginTop: 8, maxWidth: 320, marginLeft: 'auto' }}><tbody>
+          <tr><th>Total</th><th className="num">{reais(o.valor)}</th></tr>
+          {o.valorPago > 0 && <tr><td>Pago</td><td className="num">{reais(o.valorPago)}</td></tr>}
+        </tbody></table>
+      )}
+      {o.decisao && via !== 'prestador' && <p><b>Resultado:</b> {DECISAO_OS[o.decisao] ?? o.decisao}{o.motivoDecisao && ` · ${o.motivoDecisao}`}{o.troca && ` · peça entregue: ${o.troca}`}</p>}
+      {o.observacao && <p>{o.observacao}</p>}
+      {via === 'cliente' && o.tipo === 'orcamento' && <p style={{ marginTop: 16 }}>Orçamento válido por 7 dias. O serviço começa depois da aprovação.</p>}
+      {via !== 'recibo' && (
+        <div className="flex" style={{ gap: 40, marginTop: 48 }}>
+          <div style={{ flex: 1, borderTop: '1px solid #333', paddingTop: 4, textAlign: 'center' }}>{via === 'prestador' ? 'Prestador (recebi as peças)' : quem ?? 'Cliente'}</div>
+          <div style={{ flex: 1, borderTop: '1px solid #333', paddingTop: 4, textAlign: 'center' }}>Aritana Semijoias</div>
+        </div>
+      )}
+    </Folha>
+  );
+}
+
+/** Crédito gerado por peças devolvidas: as peças, o valor de cada uma e o total. */
+export function ImprimirCredito() {
+  const { id } = useParams();
+  const q = useQuery({ queryKey: ['credito', id], queryFn: () => api<any>(`/pessoas/credito/${id}`) });
+  if (q.isLoading) return <Carregando />;
+  if (q.error) return <Erro erro={q.error} />;
+  const c = q.data;
+  const itens: any[] = c.itens ?? [];
+  return (
+    <Folha rodape>
+      <div className="flex entre" style={{ alignItems: 'flex-start' }}>
+        <img src="/logo-marrom.png" alt="Aritana" style={{ width: 130 }} />
+        <div style={{ textAlign: 'right' }}><h2 style={{ margin: 0 }}>Crédito de peças</h2><div>{dataHora(c.criadoEm)}</div></div>
+      </div>
+      <p><b>{c.pessoa}</b>{c.documento && ` · ${c.documento}`}</p>
+      <p>{c.descricao}</p>
+      {itens.length > 0 && (
+        <table>
+          <thead><tr><th>Peça</th><th>Ref.</th><th className="num">Qtd.</th><th className="num">Etiqueta</th><th className="num">Total</th></tr></thead>
+          <tbody>
+            {itens.map((i, k) => <tr key={k}><td>{i.descricao}<div style={{ color: '#777', fontSize: '0.9em' }}>{i.codigoBarras ?? ''}</div></td><td>{i.referencia ?? '—'}</td><td className="num">{i.quantidade}</td><td className="num">{reais(i.preco)}</td><td className="num">{reais(i.preco * i.quantidade)}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+      <table style={{ marginTop: 8, maxWidth: 340, marginLeft: 'auto' }}><tbody>
+        {itens.length > 0 && <tr><td>Peças pela etiqueta</td><td className="num">{reais(itens.reduce((a, i) => a + i.preco * i.quantidade, 0))}</td></tr>}
+        <tr><th>Crédito gerado</th><th className="num">{reais(c.valor)}</th></tr>
+        <tr><td>Saldo de crédito hoje</td><td className="num">{reais(c.saldo)}</td></tr>
+      </tbody></table>
+      <p style={{ marginTop: 16, fontSize: 12 }}>O crédito é descontado no próximo acerto ou na próxima compra.</p>
+    </Folha>
+  );
+}

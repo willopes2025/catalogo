@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ArquivosService, TIPOS_MIDIA } from '../arquivos/arquivos.service';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -112,9 +112,10 @@ export class MesaController {
       select c.id, c.direta, c.ultima_em as "ultimaEm",
         case when c.direta then coalesce((select x.nome from mesa_participantes o join usuarios x on x.id = o.usuario_id where o.conversa_id = c.id and o.usuario_id <> ${u.id} limit 1), 'Conversa') else coalesce(c.nome, 'Grupo') end as nome,
         (select coalesce(json_agg(json_build_object('id', x.id, 'nome', x.nome) order by x.nome), '[]'::json) from mesa_participantes o join usuarios x on x.id = o.usuario_id where o.conversa_id = c.id) as participantes,
-        (select left(coalesce(nullif(m.texto, ''), '📎 ' || m.anexo_nome), 100) from mesa_mensagens m where m.conversa_id = c.id order by m.criado_em desc limit 1) as ultima,
-        (select count(*)::int from mesa_mensagens m where m.conversa_id = c.id and m.criado_em > p.lido_ate and m.usuario_id is distinct from ${u.id}) as "naoLidas"
+        (select left(coalesce(nullif(m.texto, ''), '📎 ' || m.anexo_nome), 100) from mesa_mensagens m where m.conversa_id = c.id and (p.oculta_ate is null or m.criado_em > p.oculta_ate) order by m.criado_em desc limit 1) as ultima,
+        (select count(*)::int from mesa_mensagens m where m.conversa_id = c.id and m.criado_em > p.lido_ate and (p.oculta_ate is null or m.criado_em > p.oculta_ate) and m.usuario_id is distinct from ${u.id}) as "naoLidas"
       from mesa_conversas c join mesa_participantes p on p.conversa_id = c.id and p.usuario_id = ${u.id}
+      where p.oculta_ate is null or c.ultima_em > p.oculta_ate or p.lido_ate > p.oculta_ate
       order by c.ultima_em desc limit 200`)).rows;
   }
 
@@ -152,6 +153,8 @@ export class MesaController {
   async mensagens(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Query('antes') antes?: string) {
     await this.participa(id, u.id);
     const f = [eq(mesaMensagens.conversaId, id)];
+    const [eu] = await this.db.select({ ocultaAte: mesaParticipantes.ocultaAte }).from(mesaParticipantes).where(and(eq(mesaParticipantes.conversaId, id), eq(mesaParticipantes.usuarioId, u.id)));
+    if (eu?.ocultaAte) f.push(sql`${mesaMensagens.criadoEm} > ${eu.ocultaAte}`);
     if (antes && !Number.isNaN(Date.parse(antes))) f.push(sql`${mesaMensagens.criadoEm} < ${new Date(antes)}`);
     const lista = await this.db
       .select({ id: mesaMensagens.id, usuarioId: mesaMensagens.usuarioId, de: usuarios.nome, texto: mesaMensagens.texto, anexoNome: mesaMensagens.anexoNome, anexoMime: mesaMensagens.anexoMime, anexoTamanho: mesaMensagens.anexoTamanho, criadoEm: mesaMensagens.criadoEm })
@@ -162,6 +165,16 @@ export class MesaController {
       .limit(80);
     if (!antes) await this.db.update(mesaParticipantes).set({ lidoAte: new Date() }).where(and(eq(mesaParticipantes.conversaId, id), eq(mesaParticipantes.usuarioId, u.id)));
     return { mensagens: lista.reverse(), temMais: lista.length === 80 };
+  }
+
+  /** Apaga a conversa só para quem pediu (como no WhatsApp): some da lista; volta se chegar mensagem nova. */
+  @Delete('conversas/:id')
+  @Permissao('inicio', 'ver')
+  async apagar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    await this.participa(id, u.id);
+    const agora = new Date();
+    await this.db.update(mesaParticipantes).set({ ocultaAte: agora, lidoAte: agora }).where(and(eq(mesaParticipantes.conversaId, id), eq(mesaParticipantes.usuarioId, u.id)));
+    return { ok: true };
   }
 
   /** Mensagem com texto, anexo (foto, PDF, planilha, áudio, até 10 MB) ou os dois. */

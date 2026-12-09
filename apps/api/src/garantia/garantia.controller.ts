@@ -1,17 +1,18 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, type UsuarioLogado } from '../comum/auth';
 import { centavos, dataISO, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { lotesBanho, ordensServico, pessoas, produtos, servicos } from '../db/schema';
+import { lotesBanho, maletas, ordensServico, ordensServicoItens, pessoas, produtos, servicos } from '../db/schema';
 import { GarantiaService } from './garantia.service';
 import { hoje } from '../maletas/maletas.service';
 
 const osSchema = z.object({
-  tipo: z.enum(['garantia', 'conserto', 'interna']),
+  tipo: z.enum(['garantia', 'conserto', 'interna', 'orcamento']),
+  itens: z.array(z.object({ codigo: z.string().trim().min(1).max(40), quantidade: z.number().int().min(1).max(999).default(1), servicoIds: z.array(z.string().uuid()).max(20).default([]), defeito: z.string().max(300).nullable().optional() })).max(200).optional(),
   localId: z.string().uuid().nullable().optional(),
   clienteId: z.string().uuid().nullable().optional(),
   representanteId: z.string().uuid().nullable().optional(),
@@ -63,12 +64,15 @@ export class GarantiaController {
         fotos: ordensServico.fotos,
         origem: ordensServico.origem,
         criadoEm: ordensServico.criadoEm,
+        pecas: sql<number>`(select coalesce(sum(i.quantidade), 0)::int from ordens_servico_itens i where i.os_id = ${ordensServico.id})`,
+        maleta: maletas.numero,
       })
       .from(ordensServico)
       .leftJoin(cliente, eq(cliente.id, ordensServico.clienteId))
       .leftJoin(rep, eq(rep.id, ordensServico.representanteId))
       .leftJoin(prestador, eq(prestador.id, ordensServico.prestadorId))
       .leftJoin(produtos, eq(produtos.id, ordensServico.produtoId))
+      .leftJoin(maletas, eq(maletas.id, ordensServico.maletaId))
       .where(f.length ? and(...f) : undefined)
       .orderBy(desc(ordensServico.criadoEm))
       .limit(300);
@@ -93,7 +97,18 @@ export class GarantiaController {
       .where(eq(ordensServico.id, id));
     if (!r) throw new NotFoundException('Ordem não encontrada.');
     const { os, ...extra } = r;
-    return { ...os, ...extra, dentroDoPrazo: os.garantiaAte ? os.garantiaAte >= hoje() : null };
+    const brutos = await this.svc.itensDaOS(this.db, os);
+    const prods = brutos.length ? await this.db.select({ id: produtos.id, descricao: produtos.descricao, referencia: produtos.referencia, codigoBarras: produtos.codigoBarras, preco: produtos.preco, fotos: produtos.fotos }).from(produtos).where(inArray(produtos.id, brutos.map((b) => b.produtoId))) : [];
+    const servIds = [...new Set(brutos.flatMap((b) => b.servicos))];
+    const serv = servIds.length ? await this.db.select().from(servicos).where(inArray(servicos.id, servIds)) : [];
+    const itens = brutos.map((b) => {
+      const p = prods.find((x) => x.id === b.produtoId);
+      return { ...b, descricao: p?.descricao ?? '—', referencia: p?.referencia ?? null, codigoBarras: p?.codigoBarras ?? null, foto: p?.fotos?.[0] ?? null, preco: b.preco || p?.preco || 0, servicosNomes: b.servicos.map((id) => serv.find((x) => x.id === id)?.descricao ?? '—') };
+    });
+    const [mal] = os.maletaId ? await this.db.select({ numero: maletas.numero }).from(maletas).where(eq(maletas.id, os.maletaId)) : [];
+    const [rep2] = os.representanteId ? await this.db.select({ telefone: pessoas.telefone1, cpf: pessoas.documento }).from(pessoas).where(eq(pessoas.id, os.representanteId)) : [];
+    const [pres] = os.prestadorId ? await this.db.select({ telefone: pessoas.telefone1 }).from(pessoas).where(eq(pessoas.id, os.prestadorId)) : [];
+    return { ...os, ...extra, itens, maleta: mal?.numero ?? null, representanteTelefone: rep2?.telefone ?? null, prestadorTelefone: pres?.telefone ?? null, dentroDoPrazo: os.garantiaAte ? os.garantiaAte >= hoje() : null };
   }
 
   @Post('ordens')
@@ -112,7 +127,7 @@ export class GarantiaController {
   @Post('ordens/:id/decisao')
   @Permissao('garantia', 'editar')
   decidir(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ decisao: z.enum(['troca', 'credito', 'conserto', 'devolucao_fornecedor', 'recusada']), motivo: z.string().max(500).nullable().optional(), codigoTroca: z.string().max(40).nullable().optional(), localId: z.string().uuid().nullable().optional(), receberPeca: z.boolean().default(true), valorCredito: centavos.nullable().optional(), diferenca: centavos.nullable().optional() }), body);
+    const d = validar(z.object({ decisao: z.enum(['troca', 'credito', 'conserto', 'devolucao_fornecedor', 'recusada']), motivo: z.string().max(500).nullable().optional(), codigoTroca: z.string().max(40).nullable().optional(), codigosTroca: z.array(z.string().trim().max(40)).max(50).nullable().optional(), localId: z.string().uuid().nullable().optional(), receberPeca: z.boolean().default(true), valorCredito: centavos.nullable().optional(), diferenca: centavos.nullable().optional() }), body);
     return this.svc.decidir(id, d, u.id);
   }
 
@@ -126,6 +141,20 @@ export class GarantiaController {
     if (!p) return { credito, troca: null };
     const nova = await this.svc.valorPagoPelaRepresentante(id, undefined, p.preco);
     return { credito, troca: { descricao: p.descricao, preco: p.preco, valorPago: nova.valor, diferenca: Math.max(0, nova.valor - credito.valor) } };
+  }
+
+  @Post('ordens/:id/aprovar-orcamento')
+  @Permissao('garantia', 'editar')
+  aprovar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.aprovarOrcamento(id, u.id);
+  }
+
+  /** Peça com defeito dentro da maleta: sai sem cobrança no acerto e abre a garantia. */
+  @Post('maleta/:maletaId')
+  @Permissao('garantia', 'criar')
+  garantiaMaleta(@Usuario() u: UsuarioLogado, @Param('maletaId', ParseUUIDPipe) maletaId: string, @Body() body: unknown) {
+    const d = validar(z.object({ itens: z.array(z.object({ codigo: z.string().trim().min(1).max(40), quantidade: z.number().int().min(1).max(999).default(1) })).min(1, 'Bipe a peça com defeito').max(100), defeito: z.string().trim().min(3, 'Descreva o defeito').max(1000), codigosTroca: z.array(z.string().trim().max(40)).max(50).nullable().optional(), observacao: z.string().max(1000).nullable().optional() }), body);
+    return this.svc.garantiaDaMaleta(maletaId, d, u.id);
   }
 
   @Post('ordens/:id/concluir')

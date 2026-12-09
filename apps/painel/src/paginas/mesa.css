@@ -62,3 +62,8 @@
 .ind-meu { margin-bottom: 14px; border-color: #d9b779; background: linear-gradient(180deg, #fdf8ee, var(--papel)); }
 .ind-link { font-size: 12.5px; background: var(--creme-2); border-radius: 6px; padding: 5px 8px; align-self: center; overflow-wrap: anywhere; }
 .ind-resumo { font: inherit; font-size: 13.5px; background: none; border: 0; padding: 0; color: var(--marrom); cursor: pointer; text-decoration: underline dotted; }
+
+.mesa-online { position: sticky; top: 0; z-index: 2; background: var(--cartao, #fffdf8); padding: 2px 0 8px; margin-bottom: 6px; border-bottom: 1px solid var(--linha); }
+.mesa-online-nomes { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow-y: auto; }
+.mesa-online-pessoa { display: inline-flex; align-items: center; font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--linha); border-radius: 999px; background: none; cursor: pointer; color: inherit; }
+.mesa-online-pessoa:hover { background: rgba(176, 129, 63, 0.08); }

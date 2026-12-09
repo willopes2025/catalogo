@@ -270,6 +270,7 @@ export class MaletasService {
         perdida: maletaItens.perdida,
         prebaixaVendida: maletaItens.prebaixaVendida,
         prebaixaDevolvida: maletaItens.prebaixaDevolvida,
+        garantia: maletaItens.garantia,
       })
       .from(maletaItens)
       .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))

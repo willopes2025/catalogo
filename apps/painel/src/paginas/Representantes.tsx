@@ -10,6 +10,7 @@ import { useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { DocumentosPessoa } from '../componentes/DocumentosPessoa';
+import { ExtratoCredito } from '../componentes/CreditoPessoa';
 import { LinksPessoa } from '../componentes/LinksPessoa';
 import { AsaasPessoa } from '../componentes/AsaasPessoa';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
@@ -334,39 +335,6 @@ function AcessoPortal({ id }: { id: string }) {
 const FAIXA: Record<string, [string, string]> = { A: ['ok', 'Faixa A · excelente'], B: ['ok', 'Faixa B · boa'], C: ['alerta', 'Faixa C · atenção'], D: ['erro', 'Faixa D · risco'], nova: ['neutra', 'Sem histórico'] };
 
 /** Score interno (só a matriz vê): 0 a 1000 pelos últimos 12 meses. */
-/** Extrato do crédito e lançamento manual pela matriz (aparece no app dela e abate sozinho no próximo acerto). */
-function ExtratoCredito({ id, editavel }: { id: string; editavel: boolean }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['creditos', id], queryFn: () => api<{ saldo: number; itens: any[] }>(`/pessoas/${id}/creditos`) });
-  const [f, setF] = useState({ tipo: 'credito', valor: '', motivo: '' });
-  const lancar = useMutation({
-    mutationFn: () => api(`/pessoas/${id}/creditos`, { corpo: { valor: (f.tipo === 'estorno' ? -1 : 1) * paraCentavos(f.valor || '0'), motivo: f.motivo } }),
-    onSuccess: () => { setF({ tipo: 'credito', valor: '', motivo: '' }); qc.invalidateQueries({ queryKey: ['creditos', id] }); qc.invalidateQueries({ queryKey: ['pessoa', id] }); },
-  });
-  return (
-    <div className="coluna" style={{ marginTop: 16 }}>
-      {editavel && (
-        <div className="cartao form">
-          <div className="secao">Lançar crédito</div>
-          <Campo rotulo="Tipo"><select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}><option value="credito">Dar crédito</option><option value="estorno">Estornar crédito</option></select></Campo>
-          <Campo rotulo="Valor (R$)"><input inputMode="decimal" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></Campo>
-          <Campo rotulo="Motivo" className="l2" ajuda="Aparece para ela no app"><input value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} placeholder="Ex.: bonificação da campanha, diferença do acerto" /></Campo>
-          <div className="campo"><label>&nbsp;</label><button className="botao" disabled={!paraCentavos(f.valor || '0') || f.motivo.trim().length < 3 || lancar.isPending} onClick={() => lancar.mutate()}>{f.tipo === 'estorno' ? 'Estornar' : 'Lançar crédito'}</button></div>
-          {lancar.error && <Erro erro={lancar.error} />}
-        </div>
-      )}
-      <div className="secao">Extrato do crédito</div>
-      {q.isLoading ? <Carregando /> : q.data?.itens.length ? (
-        <table className="tabela">
-          <thead><tr><th>Data</th><th>Descrição</th><th className="num">Valor</th></tr></thead>
-          <tbody>{q.data.itens.map((c) => <tr key={c.id}><td>{data(c.criadoEm)}</td><td>{c.descricao}</td><td className="num" style={{ color: c.valor < 0 ? 'var(--erro, #b3261e)' : undefined }}>{reais(c.valor)}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}><b>Saldo</b></td><td className="num"><b>{reais(q.data.saldo)}</b></td></tr></tfoot>
-        </table>
-      ) : <p className="muted">Nenhum crédito lançado ainda.</p>}
-    </div>
-  );
-}
-
 function ScoreRepresentante({ id }: { id: string }) {
   const q = useQuery({ queryKey: ['score', id], queryFn: () => api<any>(`/rede/${id}/score`) });
   if (!q.data) return <div><div className="muted">Score interno</div><div className="muted">{q.error ? 'Indisponível' : '…'}</div></div>;

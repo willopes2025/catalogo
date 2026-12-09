@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ErroApi, pode } from '../api';
 import { documento, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, StatusPessoa, Topo } from '../componentes/ui';
+import { ExtratoCredito } from '../componentes/CreditoPessoa';
 import { soVazios, useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
@@ -127,6 +128,7 @@ export function FichaCadastro() {
       </div>
       {!novo && id && q.data && <LinksPessoa pessoaId={id} links={q.data.links ?? []} editavel={editavel} />}
       {!novo && id && q.data?.titulos?.some((t: any) => t.cobrancaUrl) && <div className="cartao"><BoletosPessoa pessoaId={id} titulos={q.data.titulos} /></div>}
+      {!novo && id && tipo === 'cliente' && <div className="cartao"><div className="secao">Crédito da cliente</div><ExtratoCredito id={id} editavel={editavel} /></div>}
     </>
   );
 }

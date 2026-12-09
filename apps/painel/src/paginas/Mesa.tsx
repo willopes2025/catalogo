@@ -266,18 +266,36 @@ function Chat({ conversaId, abrir }: { conversaId: string | null; abrir: (id: st
   const iniciar = useMutation({ mutationFn: (usuarioId: string) => api<{ id: string }>('/mesa/conversas', { corpo: { usuarioIds: [usuarioId] } }), onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['mesa', 'conversas'] }); abrir(r.id); } });
   const atual = conversas.data?.find((c) => c.id === conversaId);
   const comConversa = new Set((conversas.data ?? []).filter((c) => c.direta).flatMap((c) => c.participantes.map((p) => p.id)));
+  const online = new Set((equipe.data ?? []).filter((p) => p.online).map((p) => p.id));
+  const outroDa = (c?: Conversa) => c?.direta ? c.participantes.find((p) => p.id !== eu) : undefined;
+  const onlineAgora = (equipe.data ?? []).filter((p) => p.online && p.id !== eu);
+  const [nomeAberto, setNomeAberto] = useState<string | null>(null);
+  const falarCom = (p: Pessoa) => {
+    const c = conversas.data?.find((x) => x.direta && x.participantes.some((y) => y.id === p.id));
+    setNomeAberto(p.nome);
+    if (c) abrir(c.id); else iniciar.mutate(p.id);
+  };
+  const outro = outroDa(atual);
   return (
     <div className="cartao mesa-chat">
       <div className="mesa-lista">
+        <div className="mesa-online" title="Quem usou o sistema nos últimos 5 minutos">
+          <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Online agora · {onlineAgora.length}</div>
+          {onlineAgora.length ? (
+            <div className="mesa-online-nomes">
+              {onlineAgora.map((p) => <button key={p.id} type="button" className="mesa-online-pessoa" onClick={() => falarCom(p)}><span className="mesa-ponto on" />{p.nome.split(' ')[0]}</button>)}
+            </div>
+          ) : <div className="muted" style={{ fontSize: 12 }}>Ninguém além de você.</div>}
+        </div>
         <div className="flex entre" style={{ marginBottom: 6 }}><b>Conversas</b><button className="botao claro pequeno" onClick={() => setGrupo(true)}>Novo grupo</button></div>
         {conversas.data?.map((c) => (
           <button key={c.id} type="button" className={`mesa-conversa ${c.id === conversaId ? 'ativa' : ''}`} onClick={() => abrir(c.id)}>
-            <span className="nome">{c.direta ? '' : '👥 '}{c.nome}{c.naoLidas > 0 && <span className="bolha-menu">{c.naoLidas}</span>}</span>
+            <span className="nome">{c.direta ? <span className={`mesa-ponto ${online.has(outroDa(c)?.id ?? '') ? 'on' : ''}`} /> : '👥 '}{c.nome}{c.naoLidas > 0 && <span className="bolha-menu">{c.naoLidas}</span>}</span>
             <span className="muted">{c.ultima ?? 'Sem mensagens'}</span>
           </button>
         ))}
         <div className="muted" style={{ fontSize: 12, margin: '10px 0 4px' }}>Equipe</div>
-        {equipe.data?.filter((p) => p.id !== eu && !comConversa.has(p.id)).map((p) => (
+        {equipe.data?.filter((p) => p.id !== eu && !comConversa.has(p.id)).sort((a, b) => Number(b.online) - Number(a.online)).map((p) => (
           <button key={p.id} type="button" className="mesa-conversa" disabled={iniciar.isPending} onClick={() => iniciar.mutate(p.id)}>
             <span className="nome"><span className={`mesa-ponto ${p.online ? 'on' : ''}`} />{p.nome}</span>
             <span className="muted">{p.setor}</span>
@@ -285,13 +303,15 @@ function Chat({ conversaId, abrir }: { conversaId: string | null; abrir: (id: st
         ))}
         {iniciar.error && <Erro erro={iniciar.error} />}
       </div>
-      {conversaId ? <Mensagens key={conversaId} conversaId={conversaId} titulo={atual?.nome ?? 'Conversa'} participantes={atual && !atual.direta ? atual.participantes.map((p) => p.nome).join(', ') : ''} voltar={() => abrir(null)} /> : <div className="mesa-vazio muted">Escolha uma conversa ou uma pessoa da equipe para começar.</div>}
+      {conversaId ? <Mensagens key={conversaId} conversaId={conversaId} titulo={atual?.nome ?? nomeAberto ?? 'Conversa'} participantes={atual && !atual.direta ? atual.participantes.map((p) => p.nome).join(', ') : ''} online={outro ? online.has(outro.id) : null} voltar={() => abrir(null)} apagada={() => { qc.invalidateQueries({ queryKey: ['mesa', 'conversas'] }); abrir(null); }} /> : <div className="mesa-vazio muted">Escolha uma conversa ou uma pessoa da equipe para começar.</div>}
       {grupo && <NovoGrupo fechar={() => setGrupo(false)} abrir={abrir} />}
     </div>
   );
 }
 
-function Mensagens({ conversaId, titulo, participantes, voltar }: { conversaId: string; titulo: string; participantes: string; voltar: () => void }) {
+function Mensagens({ conversaId, titulo, participantes, online, voltar, apagada }: { conversaId: string; titulo: string; participantes: string; online: boolean | null; voltar: () => void; apagada: () => void }) {
+  const [confirmar, setConfirmar] = useState(false);
+  const apagar = useMutation({ mutationFn: () => api(`/mesa/conversas/${conversaId}`, { metodo: 'DELETE' }), onSuccess: apagada });
   const qc = useQueryClient();
   const eu = lerSessao()?.usuario.id;
   const [texto, setTexto] = useState('');
@@ -320,7 +340,20 @@ function Mensagens({ conversaId, titulo, participantes, voltar }: { conversaId: 
   useEffect(() => { if (n) { qc.invalidateQueries({ queryKey: ['mesa', 'resumo'] }); qc.invalidateQueries({ queryKey: ['mesa', 'conversas'] }); } }, [n, qc]);
   return (
     <div className="mesa-conversa-aberta">
-      <div className="mesa-cabecalho"><button type="button" className="botao claro pequeno mesa-voltar" onClick={voltar}>‹</button><span><b>{titulo}</b>{participantes && <span className="muted"> · {participantes}</span>}</span></div>
+      <div className="mesa-cabecalho">
+        <button type="button" className="botao claro pequeno mesa-voltar" onClick={voltar}>‹</button>
+        <span style={{ flex: 1, minWidth: 0 }}><b>{titulo}</b>{online !== null && <span className="muted"> · <span className={`mesa-ponto ${online ? 'on' : ''}`} style={{ display: 'inline-block' }} />{online ? 'online' : 'offline'}</span>}{participantes && <span className="muted"> · {participantes}</span>}</span>
+        {confirmar ? (
+          <span className="flex" style={{ gap: 6 }}>
+            <span className="muted" style={{ fontSize: 12 }}>Apagar só para você?</span>
+            <button type="button" className="botao pequeno" disabled={apagar.isPending} onClick={() => apagar.mutate()}>Apagar</button>
+            <button type="button" className="botao claro pequeno" onClick={() => setConfirmar(false)}>Não</button>
+          </span>
+        ) : (
+          <button type="button" className="botao claro pequeno" title="Apagar esta conversa da sua lista" onClick={() => setConfirmar(true)}>🗑 Apagar conversa</button>
+        )}
+      </div>
+      {apagar.error && <Erro erro={apagar.error} />}
       <div className="mesa-mensagens">
         {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.mensagens.length === 0 ? <p className="muted">Nenhuma mensagem ainda.</p> : q.data!.mensagens.map((m) => (
           <div key={m.id} className={`mesa-msg ${m.usuarioId === eu ? 'minha' : ''}`}>

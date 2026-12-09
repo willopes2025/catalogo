@@ -1,7 +1,37 @@
 {
-  "atualizadoEm": "2026-12-08T20:10:00-03:00",
+  "atualizadoEm": "2026-12-09T13:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-09",
+      "titulo": "Garantia e crédito como no Jueri",
+      "itens": [
+        {
+          "area": "Maletas",
+          "texto": "Peça com defeito dentro da maleta (como a coluna \"Garantias\" do pedido no Jueri): na maleta, \"Peça com defeito (garantia)\" tira a peça sem cobrança no acerto, manda para \"Avarias e garantia\" e abre a ordem de garantia no nome da revendedora. Dá para já colocar a peça nova no lugar (troca na hora). A maleta ganha a coluna \"Garantias\"."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Ordem de serviço com várias peças: em Garantia › Nova ordem você bipa quantas peças quiser, cada uma com os seus serviços (quebra, rebanho, solda...). O valor soma sozinho."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Novo tipo Orçamento: monta a proposta com as peças e os serviços; quando a cliente aprova, um clique transforma em conserto."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "PDF da ordem de serviço: via da cliente, via do prestador (sem valores, com o que fazer em cada peça) e recibo do conserto pago, com fotos das peças. A lista de ordens exporta para Excel."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Crédito por peças devolvidas: na aba Crédito da revendedora (e agora também na ficha da cliente), \"Por peças devolvidas\" — bipe as peças, escolha o estoque para onde voltam e o crédito sai com o PDF das peças. Para a revendedora, o valor sugerido já desconta a comissão."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Conversa interna: \"Online agora\" fica fixo no alto da lista (clique no nome para conversar), a bolinha verde aparece também nas conversas e no topo da conversa aberta, e \"Apagar conversa\" tira a conversa só da sua lista (volta se chegar mensagem nova)."
+        }
+      ]
+    },
     {
       "data": "2026-12-08",
       "titulo": "Financeiro como no Jueri e telas que guardam onde parou",

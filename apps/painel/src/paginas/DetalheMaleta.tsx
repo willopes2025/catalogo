@@ -17,7 +17,7 @@ const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referen
 export function DetalheMaleta() {
   const { id } = useParams();
   const qc = useQueryClient();
-  const [modo, setModo] = useState<'ver' | 'incluir' | 'retirar' | 'consignataria' | 'data' | 'estornar' | 'imprimir' | 'correios'>('ver');
+  const [modo, setModo] = useState<'ver' | 'incluir' | 'retirar' | 'consignataria' | 'data' | 'estornar' | 'imprimir' | 'correios' | 'garantia'>('ver');
   // Incluir/retirar peças: o que já foi bipado fica guardado; saiu da tela, ao voltar continua de onde parou.
   const [troc, setTroc, rTroca] = usarRascunho<{ modo: 'incluir' | 'retirar'; itens: ItemLido[] } | null>(`maleta.${id}.troca`, null, (v) => !v || !v.itens.length);
   const itens = troc && troc.modo === modo ? troc.itens : [];
@@ -56,6 +56,7 @@ export function DetalheMaleta() {
   const whats = m.telefone ? `https://wa.me/55${m.telefone.replace(/\D/g, '')}?text=${encodeURIComponent(`Oi, ${m.representante.split(' ')[0]}! Aqui está a sua maleta nº ${m.numero} da Aritana. Confira as peças e confirme o recebimento: ${link}`)}` : null;
   const aberta = m.status === 'aberta';
   const temPrebaixa = !!m.prebaixaEm;
+  const temGarantia = m.itens.some((i: any) => i.garantia > 0);
 
   return (
     <>
@@ -71,6 +72,7 @@ export function DetalheMaleta() {
             {aberta && <button className="botao claro" onClick={() => setModo(modo === 'correios' ? 'ver' : 'correios')}>Envio pelos Correios</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'incluir' ? 'ver' : 'incluir'); setItens([]); }}>Incluir peças</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => { setModo(modo === 'retirar' ? 'ver' : 'retirar'); setItens([]); }}>Retirar peças</button>}
+            {aberta && pode('garantia', 'criar') && <button className="botao claro" onClick={() => setModo(modo === 'garantia' ? 'ver' : 'garantia')}>Peça com defeito (garantia)</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => setModo(modo === 'consignataria' ? 'ver' : 'consignataria')}>Trocar consignatária</button>}
             {aberta && pode('maletas', 'editar') && <button className="botao claro" onClick={() => setModo(modo === 'data' ? 'ver' : 'data')}>Mudar data do acerto</button>}
             {m.status !== 'cancelada' && m.acertos.length > 0 && pode('maletas', 'excluir') && <button className="botao claro" onClick={() => setModo(modo === 'estornar' ? 'ver' : 'estornar')}>Estornar acerto</button>}
@@ -131,6 +133,7 @@ export function DetalheMaleta() {
       {modo === 'estornar' && <EstornarAcerto maletaId={id!} acerto={m.acertos.at(-1)} itens={m.itens} fechar={() => setModo('ver')} />}
       {modo === 'data' && <MudarDataAcerto maletaId={id!} atual={m.dataLimite} retirada={m.dataRetirada} fechar={() => setModo('ver')} />}
       {modo === 'correios' && <EnvioCorreios id={id!} fechar={() => setModo('ver')} />}
+      {modo === 'garantia' && <GarantiaNaMaleta maletaId={id!} origemId={m.origemId} pecasDaMaleta={pecasDaMaleta} fechar={() => setModo('ver')} />}
 
       {(modo === 'incluir' || modo === 'retirar') && (
         <div className="cartao coluna" style={{ marginBottom: 14 }}>
@@ -143,15 +146,15 @@ export function DetalheMaleta() {
       )}
 
       <table className="tabela">
-        <thead><tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Enviada</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th><th className="num">Na maleta</th>{temPrebaixa && <th className="num">Pré-baixa: vendeu</th>}</tr>
-          {m.itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', 'codigo', 'descricao', null, null, null, null, null, null, ...(temPrebaixa ? [null] : [])]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}
+        <thead><tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Enviada</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th>{temGarantia && <th className="num">Garantias</th>}<th className="num">Na maleta</th>{temPrebaixa && <th className="num">Pré-baixa: vendeu</th>}</tr>
+          {m.itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', 'codigo', 'descricao', null, null, null, null, null, ...(temGarantia ? [null] : []), null, ...(temPrebaixa ? [null] : [])]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}
         </thead>
         <tbody>
           {tabela.filtrados.map((i: any) => (
             <tr key={i.id}>
               <td><FotoPeca src={i.foto} alt={i.descricao} /></td>
               <td className="muted">{i.codigoBarras}</td><td>{i.referencia}</td><td>{i.descricao}</td><td className="num">{reais(i.preco)}</td>
-              <td className="num">{i.enviada}</td><td className="num">{i.vendida || '—'}</td><td className="num">{i.devolvida || '—'}</td><td className="num">{i.perdida || '—'}</td><td className="num"><b>{i.naMaleta}</b></td>
+              <td className="num">{i.enviada}</td><td className="num">{i.vendida || '—'}</td><td className="num">{i.devolvida || '—'}</td><td className="num">{i.perdida || '—'}</td>{temGarantia && <td className="num">{i.garantia || '—'}</td>}<td className="num"><b>{i.naMaleta}</b></td>
               {temPrebaixa && <td className="num">{i.prebaixaVendida ?? '—'}</td>}
             </tr>
           ))}
@@ -752,6 +755,60 @@ function EnvioCorreios({ id, fechar }: { id: string; fechar: () => void }) {
       </div>
       {salvar.error && <Erro erro={salvar.error} />}
       {salvar.data && <div style={{ marginTop: 8, color: '#3d6b3d' }}>Rastreio salvo e maleta marcada como em trânsito.{salvar.data.aviso ? ` WhatsApp: ${salvar.data.aviso.whatsapp ?? '—'} · E-mail: ${salvar.data.aviso.email ?? '—'}.` : ''}</div>}
+    </div>
+  );
+}
+
+/**
+ * Peça com defeito dentro da maleta (como a coluna "Garantias" do pedido no Jueri): a peça sai da maleta sem ser
+ * cobrada no acerto, vai para "Avarias e garantia" e abre uma ordem de garantia. Pode já colocar a peça nova no lugar.
+ */
+function GarantiaNaMaleta({ maletaId, origemId, pecasDaMaleta, fechar }: { maletaId: string; origemId?: string | null; pecasDaMaleta: PecaSugerida[]; fechar: () => void }) {
+  const qc = useQueryClient();
+  const navegar = useNavigate();
+  const [pecas, setPecas] = useState<ItemLido[]>([]);
+  const [novas, setNovas] = useState<ItemLido[]>([]);
+  const [trocar, setTrocar] = useState(false);
+  const [defeito, setDefeito] = useState('');
+  const salvar = useMutation({
+    mutationFn: () => api<{ id: string; numero: number; troca: boolean }>(`/garantia/maleta/${maletaId}`, {
+      corpo: {
+        itens: pecas.map((i) => ({ codigo: i.codigoBarras, quantidade: i.quantidade })),
+        defeito,
+        codigosTroca: trocar ? novas.flatMap((i) => Array.from({ length: i.quantidade }, () => i.codigoBarras)) : null,
+      },
+    }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['maleta', maletaId] }); qc.invalidateQueries({ queryKey: ['os'] }); setResultado(r); },
+  });
+  const [resultado, setResultado] = useState<{ id: string; numero: number; troca: boolean } | null>(null);
+  const qtd = pecas.reduce((a, i) => a + i.quantidade, 0);
+  if (resultado) {
+    return (
+      <div className="cartao coluna" style={{ marginBottom: 14 }}>
+        <h3 style={{ margin: 0 }}>Garantia registrada · OS nº {resultado.numero}</h3>
+        <p style={{ margin: 0 }}>{resultado.troca ? 'A peça com defeito saiu da maleta e a peça nova já entrou no lugar.' : 'A peça com defeito saiu da maleta e não será cobrada no acerto. Decida a garantia (troca, crédito ou conserto) na ordem de serviço.'}</p>
+        <div className="flex"><button className="botao" onClick={() => navegar(`/garantia?os=${resultado.id}`)}>Abrir a ordem</button><button className="botao claro" onClick={fechar}>Fechar</button></div>
+      </div>
+    );
+  }
+  return (
+    <div className="cartao coluna" style={{ marginBottom: 14 }}>
+      <h3 style={{ margin: 0 }}>Peça com defeito (garantia)</h3>
+      <p className="muted" style={{ margin: 0 }}>A peça sai da maleta, não é cobrada no acerto e vai para "Avarias e garantia". Abre uma ordem de garantia no nome da revendedora.</p>
+      <Leitor itens={pecas} mudar={setPecas} opcoes={pecasDaMaleta} />
+      <label className="campo"><span>Defeito</span><input value={defeito} onChange={(e) => setDefeito(e.target.value)} placeholder="Ex.: pedra caiu, banho escureceu, fecho quebrado" /></label>
+      <label className="check"><input type="checkbox" checked={trocar} onChange={(e) => setTrocar(e.target.checked)} /> Já colocar uma peça nova no lugar (troca na hora)</label>
+      {trocar && (
+        <div className="coluna">
+          <div className="muted">Peças novas que entram na maleta (saem do estoque de origem):</div>
+          <Leitor itens={novas} mudar={setNovas} exigirSaldo localId={origemId ?? undefined} />
+        </div>
+      )}
+      {salvar.error && <Erro erro={salvar.error} />}
+      <div className="flex">
+        <button className="botao" disabled={!qtd || defeito.trim().length < 3 || (trocar && !novas.length) || salvar.isPending} onClick={() => salvar.mutate()}>{trocar ? 'Registrar garantia e trocar' : `Tirar ${qtd || ''} peça(s) para a garantia`}</button>
+        <button className="botao claro" onClick={fechar}>Desistir</button>
+      </div>
     </div>
   );
 }

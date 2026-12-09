@@ -7,7 +7,9 @@ import { Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { centavos, dataISO, opcional, validar } from '../comum/validacao';
 import { cnpjValido, cpfValido, soDigitos } from '../comum/documentos';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { creditos, documentos, maletas, niveis, pessoas, referencias, titulos } from '../db/schema';
+import { creditos, documentos, locaisEstoque, maletas, niveis, pessoas, produtos, referencias, titulos } from '../db/schema';
+import { EstoqueService } from '../estoque/estoque.service';
+import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
 import { gerarSlug } from '@aritana/regras';
 import { buscaNome, ordemBuscaNome } from '../comum/busca-nome';
 import { DocumentosService } from '../documentos/documentos.service';
@@ -73,7 +75,7 @@ const pessoaSchema = z
 
 @Controller('pessoas')
 export class PessoasController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly auditoria: AuditoriaService, private readonly documentosSvc: DocumentosService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly auditoria: AuditoriaService, private readonly documentosSvc: DocumentosService, private readonly estoque: EstoqueService, private readonly config: ConfiguracoesService) {}
 
   /** Consultora ativa sem contrato: o contrato já fica gerado no cadastro, pronto para mandar assinar. */
   private async contratoDoCadastro(tx: Tx, p: { id: string; tipo: string; status: string }, usuarioId: string) {
@@ -246,6 +248,60 @@ export class PessoasController {
       const [c] = await tx.insert(creditos).values({ pessoaId: id, valor: d.valor, descricao: d.valor > 0 ? `Crédito lançado pela matriz: ${d.motivo}` : `Estorno de crédito: ${d.motivo}`, origemTipo: 'manual', usuarioId: u.id }).returning();
       await this.auditoria.registrar({ usuarioId: u.id, acao: 'credito_manual', entidade: 'pessoa', entidadeId: id, dados: { valor: d.valor, motivo: d.motivo } }, tx);
       return { ...c, saldo: saldo + d.valor };
+    });
+  }
+
+  /** Um lançamento de crédito, com as peças (para o PDF do crédito de peças). */
+  @Get('credito/:creditoId')
+  async credito(@Usuario() u: UsuarioLogado, @Param('creditoId', ParseUUIDPipe) creditoId: string) {
+    const [c] = await this.db.select({ c: creditos, pessoa: pessoas.nome, documento: pessoas.documento, tipo: pessoas.tipo }).from(creditos).innerJoin(pessoas, eq(pessoas.id, creditos.pessoaId)).where(eq(creditos.id, creditoId));
+    if (!c) throw new NotFoundException('Crédito não encontrado.');
+    this.exigir(u, c.tipo, 'ver');
+    const [{ saldo }] = await this.db.select({ saldo: sql<number>`coalesce(sum(${creditos.valor}),0)::int` }).from(creditos).where(eq(creditos.pessoaId, c.c.pessoaId));
+    return { ...c.c, pessoa: c.pessoa, documento: c.documento, saldo };
+  }
+
+  /** Base da sugestão do crédito de peças: a comissão da revendedora (o crédito é o que ela pagou: etiqueta − comissão). */
+  @Get(':id/creditos/sugestao')
+  async sugestaoCredito(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const [p] = await this.db.select({ tipo: pessoas.tipo }).from(pessoas).where(eq(pessoas.id, id));
+    if (!p) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, p.tipo, 'ver');
+    if (p.tipo !== 'representante') return { comissaoPb: 0 };
+    return { comissaoPb: (await this.config.regrasDaRepresentante(id)).comissaoAvistaPb };
+  }
+
+  /**
+   * Crédito por peças devolvidas (o "crédito de produto" do Jueri): as peças voltam para o estoque escolhido
+   * e a pessoa ganha crédito no valor combinado. O lançamento guarda as peças, para o PDF detalhado.
+   */
+  @Post(':id/creditos/pecas')
+  async creditoPecas(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const [p] = await this.db.select({ tipo: pessoas.tipo, nome: pessoas.nome }).from(pessoas).where(eq(pessoas.id, id));
+    if (!p) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, p.tipo, 'editar');
+    const d = validar(z.object({
+      itens: z.array(z.object({ codigo: z.string().trim().min(1).max(40), quantidade: z.number().int().min(1).max(999).default(1) })).min(1, 'Bipe as peças devolvidas').max(300),
+      localId: z.string().uuid('Escolha para qual estoque as peças voltam'),
+      valor: z.number().int().positive('Informe o valor do crédito'),
+      motivo: z.string().trim().min(3, 'Escreva o motivo').max(300),
+    }), body);
+    return this.db.transaction(async (tx) => {
+      const [local] = await tx.select({ id: locaisEstoque.id }).from(locaisEstoque).where(eq(locaisEstoque.id, d.localId));
+      if (!local) throw new BadRequestException('Estoque não encontrado.');
+      const lista: { produtoId: string; descricao: string; referencia: string | null; codigoBarras: string | null; quantidade: number; preco: number }[] = [];
+      for (const i of d.itens) {
+        const [pr] = await tx.select().from(produtos).where(or(eq(produtos.codigoBarras, i.codigo), eq(produtos.referencia, i.codigo))).limit(1);
+        if (!pr) throw new NotFoundException(`Código ${i.codigo} não cadastrado.`);
+        const ja = lista.find((x) => x.produtoId === pr.id);
+        if (ja) ja.quantidade += i.quantidade;
+        else lista.push({ produtoId: pr.id, descricao: pr.descricao, referencia: pr.referencia, codigoBarras: pr.codigoBarras, quantidade: i.quantidade, preco: pr.preco });
+      }
+      const [c] = await tx.insert(creditos).values({ pessoaId: id, valor: d.valor, descricao: `Crédito de peças devolvidas (${lista.reduce((a, x) => a + x.quantidade, 0)} peça(s)): ${d.motivo}`, origemTipo: 'pecas', itens: lista, usuarioId: u.id }).returning();
+      for (const x of lista) await this.estoque.mover(tx, { produtoId: x.produtoId, destinoId: d.localId, quantidade: x.quantidade, tipo: 'entrada', motivo: `Devolução de peças com crédito para ${p.nome}`, referenciaTipo: 'credito', referenciaId: c.id, usuarioId: u.id });
+      await this.auditoria.registrar({ usuarioId: u.id, acao: 'credito_pecas', entidade: 'pessoa', entidadeId: id, dados: { valor: d.valor, itens: d.itens, localId: d.localId } }, tx);
+      const [{ saldo }] = await tx.select({ saldo: sql<number>`coalesce(sum(${creditos.valor}),0)::int` }).from(creditos).where(eq(creditos.pessoaId, id));
+      return { ...c, saldo };
     });
   }
 

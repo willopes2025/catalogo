@@ -533,6 +533,13 @@
       "when": 1796738417944,
       "tag": "0075_titulo_baixa_detalhe",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796830000000,
+      "tag": "0076_os_itens_garantia_maleta",
+      "breakpoints": true
     }
   ]
 }

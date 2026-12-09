@@ -37,7 +37,7 @@ import { Niveis } from './paginas/Niveis';
 import { Assinar } from './paginas/Assinar';
 import { DocumentosCadastro } from './paginas/DocumentosCadastro';
 import { Catalogo } from './paginas/Catalogo';
-import { ImprimirDocumento, ImprimirMaleta, ImprimirVenda } from './paginas/Imprimir';
+import { ImprimirCredito, ImprimirDocumento, ImprimirMaleta, ImprimirOS, ImprimirVenda } from './paginas/Imprimir';
 import { ImprimirCorreios } from './paginas/ImprimirCorreios';
 import { Lojas } from './paginas/Lojas';
 import { DetalheVenda, NovaVenda, Vendas } from './paginas/Vendas';
@@ -109,6 +109,8 @@ function Painel() {
           <Route path="/imprimir/maleta/:id/correios" element={<Protegido><ImprimirCorreios /></Protegido>} />
           <Route path="/imprimir/documento/:id" element={<Protegido><ImprimirDocumento /></Protegido>} />
           <Route path="/imprimir/venda/:id" element={<Protegido><ImprimirVenda /></Protegido>} />
+          <Route path="/imprimir/os/:id" element={<Protegido><ImprimirOS /></Protegido>} />
+          <Route path="/imprimir/credito/:id" element={<Protegido><ImprimirCredito /></Protegido>} />
           <Route path="/imprimir/etiquetas" element={<Protegido><ImprimirEtiquetas /></Protegido>} />
           <Route path="/ponto/comprovante/:id" element={<Protegido><Comprovante /></Protegido>} />
           <Route

@@ -409,6 +409,8 @@ export const maletaItens = pgTable(
     /** O que a representante informou na pré-baixa (antes da conferência). */
     prebaixaVendida: integer('prebaixa_vendida'),
     prebaixaDevolvida: integer('prebaixa_devolvida'),
+    /** Peças que saíram da maleta para a garantia (defeito): não são cobradas no acerto. */
+    garantia: integer('garantia').notNull().default(0),
   },
   (t) => ({ uq: uniqueIndex('maleta_itens_uq').on(t.maletaId, t.produtoId) }),
 );
@@ -537,6 +539,8 @@ export const creditos = pgTable('creditos', {
   descricao: text('descricao').notNull(),
   origemTipo: text('origem_tipo'),
   origemId: uuid('origem_id'),
+  /** Crédito gerado por peças devolvidas: quais peças, a quantidade e o valor de cada uma. */
+  itens: jsonb('itens').$type<{ produtoId: string; descricao: string; referencia: string | null; codigoBarras: string | null; quantidade: number; preco: number }[]>(),
   usuarioId: uuid('usuario_id').references(() => usuarios.id),
   criadoEm: criadoEm(),
 });
@@ -782,6 +786,24 @@ export const ordensServico = pgTable(
     localOrigemId: uuid('local_origem_id').references(() => locaisEstoque.id),
   },
   (t) => ({ porStatus: index('os_status_idx').on(t.status) }),
+);
+
+/** Peças de uma ordem de serviço, cada uma com os serviços que vai receber (quebra, rebanho, solda...). */
+export const ordensServicoItens = pgTable(
+  'ordens_servico_itens',
+  {
+    id: id(),
+    osId: uuid('os_id').notNull().references(() => ordensServico.id, { onDelete: 'cascade' }),
+    produtoId: uuid('produto_id').notNull().references(() => produtos.id),
+    quantidade: integer('quantidade').notNull().default(1),
+    /** Preço de etiqueta da peça quando a ordem foi aberta. */
+    preco: integer('preco').notNull().default(0),
+    servicos: jsonb('servicos').$type<string[]>().notNull().default([]),
+    /** Soma dos serviços × quantidade. */
+    valor: integer('valor').notNull().default(0),
+    defeito: text('defeito'),
+  },
+  (t) => ({ porOs: index('os_itens_os_idx').on(t.osId) }),
 );
 
 // ───────────────────────── Comissões ─────────────────────────
@@ -2605,6 +2627,8 @@ export const mesaParticipantes = pgTable(
     usuarioId: uuid('usuario_id').notNull().references(() => usuarios.id, { onDelete: 'cascade' }),
     /** Até quando a pessoa leu. */
     lidoAte: timestamp('lido_ate', { withTimezone: true }).notNull().defaultNow(),
+    /** "Apagar conversa" só para esta pessoa: some da lista e as mensagens até aqui deixam de aparecer para ela. */
+    ocultaAte: timestamp('oculta_ate', { withTimezone: true }),
   },
   (t) => ({ pk: primaryKey({ columns: [t.conversaId, t.usuarioId] }), porUsuario: index('mesa_participantes_usuario_idx').on(t.usuarioId) }),
 );

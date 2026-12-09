@@ -6450,3 +6450,102 @@ test('formulário ligado ao CRM: a resposta já chega nos campos do card e do co
   assert.equal(d2.etiquetas.filter((e) => e === 'Indicação').length, 1, 'etiqueta não duplica');
   await ok('DELETE', `/formularios/${f.id}`);
 });
+
+function cpfTeste(semente) {
+  const n = String(100000000 + (semente % 800000000)).slice(0, 9).split('').map(Number);
+  const dv = (base) => { const s = base.reduce((a, d, i) => a + d * (base.length + 1 - i), 0); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  const d1 = dv(n); const d2 = dv([...n, d1]);
+  return [...n, d1, d2].join('');
+}
+
+test('garantia na maleta: peça com defeito sai sem cobrança, vai para avarias, abre a OS; troca na hora e cancelamento devolvem certo', async () => {
+  const rep = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Rep Garantia Maleta', documento: cpfTeste(Date.now()), telefone1: '27999991234', cep: '29100000', logradouro: 'Rua A', numero: '1', bairro: 'Centro', cidade: 'Vitória', uf: 'ES', modeloTrabalho: 'consignado', limiteCredito: 500000, estadoCivil: 'solteira', profissao: 'manicure' });
+  const [a, b, c] = ctx.prods;
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, motivo: 'Teste garantia', itens: [a, b, c].map((p) => ({ codigoBarras: p.codigoBarras, quantidade: 5 })) });
+  const m = await ok('POST', '/maletas', { representanteId: rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }, { codigoBarras: b.codigoBarras, quantidade: 1 }] });
+  const det0 = await ok('GET', `/maletas/${m.id}`);
+  const avarias = async (cod) => (await ok('GET', `/estoque/rastreio/${cod}`)).porLocal.find((l) => l.local === 'Avarias e garantia')?.quantidade ?? 0;
+  const av0 = await avarias(a.codigoBarras);
+  assert.equal((await chamar('POST', `/garantia/maleta/${m.id}`, { itens: [{ codigo: a.codigoBarras, quantidade: 3 }], defeito: 'Pedra caiu' })).status, 400, 'não tira mais do que há na maleta');
+  const g = await ok('POST', `/garantia/maleta/${m.id}`, { itens: [{ codigo: a.codigoBarras, quantidade: 1 }], defeito: 'Pedra caiu' });
+  assert.equal(g.troca, false);
+  const det1 = await ok('GET', `/maletas/${m.id}`);
+  const itA = det1.itens.find((i) => i.codigoBarras === a.codigoBarras);
+  assert.deepEqual([itA.garantia, itA.naMaleta], [1, 1]);
+  assert.equal(det1.totais.valor, det0.totais.valor - itA.preco, 'a peça da garantia não conta mais no valor da maleta (não é cobrada no acerto)');
+  assert.equal(await avarias(a.codigoBarras), av0 + 1, 'peça foi para avarias');
+  const os = await ok('GET', `/garantia/ordens/${g.id}`);
+  assert.deepEqual([os.tipo, os.origem, os.representanteId, os.maleta, os.itens.length, os.itens[0].quantidade], ['garantia', 'maleta', rep.id, m.numero, 1, 1]);
+  // Crédito: o que ela pagaria pela peça; a peça já está em avarias, não entra de novo.
+  const v = await ok('GET', `/garantia/ordens/${g.id}/valores`);
+  assert.ok(v.credito.valor > 0 && v.credito.valor < itA.preco);
+  await ok('POST', `/garantia/ordens/${g.id}/decisao`, { decisao: 'credito', valorCredito: v.credito.valor, receberPeca: true });
+  assert.equal(await avarias(a.codigoBarras), av0 + 1, 'não duplicou a entrada em avarias');
+  assert.equal((await ok('GET', `/pessoas/${rep.id}/creditos`)).saldo, v.credito.valor);
+  // Troca na hora: a peça nova entra na maleta e a OS já fica concluída.
+  const t = await ok('POST', `/garantia/maleta/${m.id}`, { itens: [{ codigo: b.codigoBarras, quantidade: 1 }], defeito: 'Fecho quebrado', codigosTroca: [c.codigoBarras] });
+  assert.equal(t.troca, true);
+  const det2 = await ok('GET', `/maletas/${m.id}`);
+  assert.equal(det2.itens.find((i) => i.codigoBarras === c.codigoBarras).naMaleta, 1, 'peça nova entrou na maleta');
+  assert.equal(det2.itens.find((i) => i.codigoBarras === b.codigoBarras).naMaleta, 0);
+  assert.equal((await ok('GET', `/garantia/ordens/${t.id}`)).status, 'concluida');
+  // Cancelar a garantia: a peça volta para a maleta.
+  const x = await ok('POST', `/garantia/maleta/${m.id}`, { itens: [{ codigo: a.codigoBarras, quantidade: 1 }], defeito: 'Engano' });
+  assert.equal((await ok('GET', `/maletas/${m.id}`)).itens.find((i) => i.codigoBarras === a.codigoBarras).naMaleta, 0);
+  await ok('POST', `/garantia/ordens/${x.id}/cancelar`, { motivo: 'Bipada por engano' });
+  const det3 = await ok('GET', `/maletas/${m.id}`);
+  assert.deepEqual([det3.itens.find((i) => i.codigoBarras === a.codigoBarras).naMaleta, det3.itens.find((i) => i.codigoBarras === a.codigoBarras).garantia], [1, 1]);
+  await ok('POST', `/maletas/${m.id}/cancelar`, { motivo: 'teste de garantia' }).catch(() => undefined);
+});
+
+test('OS com várias peças e serviços por peça; orçamento aprovado vira conserto; OS interna move todas as peças', async () => {
+  const [a, b] = ctx.pv;
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, motivo: 'Teste OS', itens: [a, b].map((p) => ({ codigoBarras: p.codigoBarras, quantidade: 5 })) });
+  const s1 = await ok('POST', '/garantia/servicos', { descricao: 'Rebanho E2E', valor: 2000 });
+  const s2 = await ok('POST', '/garantia/servicos', { descricao: 'Solda E2E', valor: 1500 });
+  const orc = await ok('POST', '/garantia/ordens', { tipo: 'orcamento', defeito: 'Peças escurecidas', itens: [{ codigo: a.codigoBarras, quantidade: 2, servicoIds: [s1.id] }, { codigo: b.codigoBarras, quantidade: 1, servicoIds: [s1.id, s2.id] }] });
+  assert.equal(orc.valor, 2 * 2000 + 3500, 'valor = soma dos serviços × quantidade');
+  const d = await ok('GET', `/garantia/ordens/${orc.id}`);
+  assert.equal(d.itens.length, 2);
+  assert.deepEqual(d.itens.find((i) => i.codigoBarras === b.codigoBarras).servicosNomes.sort(), ['Rebanho E2E', 'Solda E2E']);
+  assert.equal((await chamar('POST', `/garantia/ordens/${orc.id}/concluir`, { valorPago: 0 })).status, 400, 'orçamento não se conclui sem aprovar');
+  const ap = await ok('POST', `/garantia/ordens/${orc.id}/aprovar-orcamento`, {});
+  assert.equal(ap.tipo, 'conserto');
+  await ok('POST', `/garantia/ordens/${orc.id}/concluir`, { valorPago: 7500, formaPagamento: 'pix' });
+  assert.equal((await ok('GET', '/garantia/ordens')).find((o) => o.id === orc.id).pecas, 3);
+  const qtd = async (cod) => (await ok('GET', `/estoque/rastreio/${cod}`)).porLocal.find((l) => l.tipo === 'loja')?.quantidade ?? 0;
+  const [qa, qb] = [await qtd(a.codigoBarras), await qtd(b.codigoBarras)];
+  const int = await ok('POST', '/garantia/ordens', { tipo: 'interna', localId: ctx.loja.id, defeito: 'Mostruário', itens: [{ codigo: a.codigoBarras, quantidade: 1 }, { codigo: b.codigoBarras, quantidade: 1 }] });
+  assert.deepEqual([await qtd(a.codigoBarras), await qtd(b.codigoBarras)], [qa - 1, qb - 1]);
+  await ok('POST', `/garantia/ordens/${int.id}/concluir`, { valorPago: 0 });
+  assert.deepEqual([await qtd(a.codigoBarras), await qtd(b.codigoBarras)], [qa, qb], 'as duas voltaram');
+});
+
+test('crédito por peças devolvidas: peças voltam ao estoque, crédito com as peças e saldo', async () => {
+  const [a] = ctx.pv;
+  const cli = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Cliente Crédito Peças', telefone1: '27999995555' });
+  const sug = await ok('GET', `/pessoas/${cli.id}/creditos/sugestao`);
+  assert.equal(sug.comissaoPb, 0);
+  const antes = (await ok('GET', `/estoque/rastreio/${a.codigoBarras}`)).porLocal.find((l) => l.tipo === 'loja')?.quantidade ?? 0;
+  assert.equal((await chamar('POST', `/pessoas/${cli.id}/creditos/pecas`, { itens: [], localId: ctx.loja.id, valor: 100, motivo: 'x' })).status, 400);
+  const c = await ok('POST', `/pessoas/${cli.id}/creditos/pecas`, { itens: [{ codigo: a.codigoBarras, quantidade: 2 }], localId: ctx.loja.id, valor: 5000, motivo: 'Devolveu duas peças' });
+  assert.equal(c.saldo, 5000);
+  assert.equal((await ok('GET', `/estoque/rastreio/${a.codigoBarras}`)).porLocal.find((l) => l.tipo === 'loja').quantidade, antes + 2);
+  const det = await ok('GET', `/pessoas/credito/${c.id}`);
+  assert.deepEqual([det.pessoa, det.itens[0].quantidade, det.saldo], ['Cliente Crédito Peças', 2, 5000]);
+  assert.equal(typeof (await ok('GET', `/pessoas/${ctx.rep.id}/creditos/sugestao`)).comissaoPb, 'number', 'revendedora: sugestão traz a comissão');
+});
+
+test('conversa interna: apagar só para mim some da lista e volta com mensagem nova, sem as antigas', async () => {
+  const eu = (await ok('GET', '/auth/eu')).id;
+  const outro = (await ok('GET', '/mesa/equipe')).find((p) => p.id !== eu);
+  const c = await ok('POST', '/mesa/conversas', { usuarioIds: [outro.id] });
+  await ok('POST', `/mesa/conversas/${c.id}/mensagens`, { texto: 'mensagem antiga' });
+  await ok('DELETE', `/mesa/conversas/${c.id}`);
+  assert.ok(!(await ok('GET', '/mesa/conversas')).some((x) => x.id === c.id), 'sumiu da lista');
+  await new Promise((r) => setTimeout(r, 20));
+  await ok('POST', `/mesa/conversas/${c.id}/mensagens`, { texto: 'mensagem nova' });
+  assert.ok((await ok('GET', '/mesa/conversas')).some((x) => x.id === c.id), 'voltou com a mensagem nova');
+  const ms = (await ok('GET', `/mesa/conversas/${c.id}/mensagens`)).mensagens.map((m) => m.texto);
+  assert.deepEqual(ms, ['mensagem nova']);
+});
