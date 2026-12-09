@@ -502,7 +502,7 @@ export class PortalController {
   @RotaPortal()
   @Post('pedidos')
   async pedir(@Representante() r: RepresentanteLogada, @Body() body: unknown) {
-    const d = validar(z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(20) })).min(1, 'Escolha ao menos uma peça').max(100), observacao: z.string().max(500).nullable().optional() }), body);
+    const d = validar(z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(50, 'No máximo 50 unidades da mesma peça') })).min(1, 'Escolha ao menos uma peça').max(400, 'No máximo 400 modelos diferentes por pedido: divida em dois pedidos'), observacao: z.string().max(500).nullable().optional() }), body);
     const abertos = await this.db.select({ n: sql<number>`count(*)::int` }).from(pedidosPecas).where(and(eq(pedidosPecas.pessoaId, r.rep), eq(pedidosPecas.status, 'novo')));
     if (abertos[0].n >= 3) throw new BadRequestException('Você já tem 3 pedidos aguardando a Aritana. Espere o retorno antes de pedir de novo.');
     const ps = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao }).from(produtos).where(and(inArray(produtos.id, d.itens.map((i) => i.produtoId)), eq(produtos.ativo, true)));
@@ -560,7 +560,7 @@ export class PortalController {
       z.object({
         nome: z.string().trim().min(3, 'Escreva seu nome completo').max(120),
         cpf: z.string().trim().min(11).max(20),
-        itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(20) })).min(1, 'Escolha ao menos uma peça').max(100),
+        itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(50, 'No máximo 50 unidades da mesma peça') })).min(1, 'Escolha ao menos uma peça').max(400, 'No máximo 400 modelos diferentes por pedido: divida em dois pedidos'),
         observacao: z.string().max(500).nullable().optional(),
       }),
       body,

@@ -36,7 +36,7 @@ export function PedidoAvulso() {
   const categorias = q.data?.pages[0]?.categorias ?? [];
   const qtd = Object.values(carrinho).reduce((a, c) => a + c.q, 0);
   const mudar = (item: Peca, d: number) => {
-    const n = Math.max(0, Math.min(20, (carrinho[item.id]?.q ?? 0) + d));
+    const n = Math.max(0, Math.min(50, (carrinho[item.id]?.q ?? 0) + d));
     const novo = { ...carrinho };
     if (n === 0) delete novo[item.id];
     else novo[item.id] = { item, q: n };

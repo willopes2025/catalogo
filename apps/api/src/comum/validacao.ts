@@ -9,7 +9,8 @@ export function validar<T extends ZodTypeAny>(schema: T, dados: unknown): z.infe
   const r = schema.safeParse(dados);
   if (!r.success) {
     throw new BadRequestException({
-      mensagem: 'Confira os campos destacados.',
+      // Erro numa lista ou num campo que não aparece na tela (ex.: "itens"): a mensagem diz qual é o problema.
+      mensagem: r.error.issues.length === 1 && /^(itens|_)?$/.test(String(r.error.issues[0].path[0] ?? '')) ? r.error.issues[0].message : 'Confira os campos destacados.',
       campos: Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || '_', i.message])),
     });
   }

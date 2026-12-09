@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-09T14:30:00-03:00",
+  "atualizadoEm": "2026-12-09T16:20:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -37,6 +37,10 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Dúvidas da IA para os donos: quando um assistente não sabe responder uma informação, avisa a cliente que vai confirmar e manda a dúvida pelo mesmo WhatsApp para os números cadastrados em Atendimento › Configurar › IA (\"Dúvidas da IA para os donos\"). O primeiro que responder resolve: a IA volta para a cliente com a resposta e pergunta se pode guardar como aprendizado (SIM ou NÃO). Sem resposta em 30 minutos, a conversa vai para a equipe."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Pedido de peças pelo link avulso e pelo portal: agora aceita até 400 modelos diferentes e até 50 unidades da mesma peça (antes parava em 100 modelos e mostrava só \"Confira os campos destacados\"). Quando passa do limite, a mensagem diz o motivo."
         }
       ]
     },
