@@ -11,6 +11,7 @@ import { descreverHorario, foraDoHorario, mensagemForaHorario } from './horario-
 import { TranscricaoService } from './transcricao.service';
 import { PEDIU_SAIR } from './telefone';
 import { AprendizadoService } from './aprendizado.service';
+import { ConsultaDonosService } from './consulta-donos.service';
 import { FERRAMENTAS_PADRAO, FerramentasAgenteService, type FerramentasAgente } from './ferramentas-agente.service';
 
 export interface ConfigAgente {
@@ -53,7 +54,9 @@ export interface ConfigAgente {
 
 const PADRAO: ConfigAgente = { ativo: false, canais: [], instrucoes: '', conhecimento: '', maxRespostas: 10, nome: '', maxTransferencias: 2, respostaAudio: 'nunca', vozProvedor: 'automatica', vozElevenlabs: 'ec54d9BmuMSN4IinPrjv', vozOpenai: 'ash', audioComTexto: false, ferramentas: FERRAMENTAS_PADRAO, memoriaClientes: true, esperaMinS: 7, esperaMaxS: 7, reserva: false, reservaMin: 5 };
 type Especialista = typeof iaAgentes.$inferSelect;
-type Resposta = { resposta?: string; passar?: boolean; motivo?: string; transferir?: string | null; acao?: Record<string, unknown> | null };
+type Resposta = { resposta?: string; passar?: boolean; motivo?: string; transferir?: string | null; acao?: Record<string, unknown> | null; perguntarDono?: string | null };
+/** Para a IA: pode perguntar aos donos e, se já perguntou, o quê. */
+type Consulta = { pode: boolean; pendente: string | null };
 const CHAVE = 'ia_agente';
 const TIPOS_IMAGEM: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
 
@@ -79,9 +82,25 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     private readonly transcricao: TranscricaoService,
     private readonly ferramentas: FerramentasAgenteService,
     private readonly aprendizado: AprendizadoService,
+    private readonly consultas: ConsultaDonosService,
   ) {}
 
   onModuleInit() {
+    // Resposta do dono à dúvida: a IA volta para a cliente com a informação (se ainda estiver atendendo).
+    this.consultas.aoResponder = async (conversaId, c) => {
+      const cfg = await this.config();
+      const [cv] = await this.db.select().from(crmConversas).where(eq(crmConversas.id, conversaId));
+      if (!cv || !this.atende(cv, cfg)) return; // a equipe assumiu: a resposta fica anotada na conversa
+      await this.responder(conversaId, `[RESPOSTA DOS DONOS À SUA DÚVIDA; isto não é mensagem do cliente]\nVocê perguntou: ${c.pergunta}\nResposta de ${c.respondidoPor ?? 'um dono'}: ${c.resposta}\n\nAgora responda ao cliente com essa informação, no mesmo formato JSON (pode dizer que confirmou). Se a resposta não resolver a dúvida, passe para a equipe.`);
+    };
+    // Ninguém respondeu no prazo: avisa a cliente e passa para a equipe.
+    this.consultas.aoExpirar = async (conversaId, c) => {
+      const cfg = await this.config();
+      const [cv] = await this.db.select().from(crmConversas).where(eq(crmConversas.id, conversaId));
+      if (!cv || !this.atende(cv, cfg)) return;
+      await this.canais.enviar({ conversaId, tipo: 'texto', texto: 'Ainda estou confirmando essa informação 😊 Já deixei com a equipe e eles te respondem por aqui.', ia: true });
+      await this.passar(conversaId, `Os donos não responderam a dúvida #P${c.numero} em tempo: ${c.pergunta}`);
+    };
     this.crm.ouvir((e) => {
       if (e.tipo === 'conversa_entrada') {
         this.agendar(e.conversaId);
@@ -217,7 +236,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** O que a IA recebe: quem é a empresa, como falar, o que sabe, e as regras de quando passar a vez. */
-  private async sistema(cfg: ConfigAgente, contato: typeof crmContatos.$inferSelect, canalNome: string, modo: 'agente' | 'sugestao', agente?: Especialista | null, outros: Especialista[] = [], falado = false, canal?: typeof crmCanais.$inferSelect | null, horarioForcado?: 'dentro' | 'fora') {
+  private async sistema(cfg: ConfigAgente, contato: typeof crmContatos.$inferSelect, canalNome: string, modo: 'agente' | 'sugestao', agente?: Especialista | null, outros: Especialista[] = [], falado = false, canal?: typeof crmCanais.$inferSelect | null, horarioForcado?: 'dentro' | 'fora', consulta?: Consulta) {
     const comHorario = canal && (canal.atendimentoAtivo || horarioForcado) ? { ...canal, atendimentoAtivo: true } : null;
     const fora = horarioForcado === 'dentro' ? null : horarioForcado === 'fora' && comHorario ? { horario: descreverHorario(comHorario), retorno: `amanhã a partir das ${comHorario.atendimentoInicio}`, volta: null } : comHorario ? foraDoHorario(comHorario) : null;
     canal = comHorario;
@@ -258,9 +277,16 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
                 ]
               : []),
             ...(ferramentas ? [ferramentas] : []),
-            `PASSAR PARA A EQUIPE (passar = true) quando: a pessoa pedir para falar com atendente ou pessoa; reclamação, ${negocia ? 'contestação de dívida, assunto de processo, advogado ou justiça, pedido de desconto ou prazo fora do que a simulação de acordo permite' : resolvePagamento ? 'contestação de dívida, assunto de processo ou justiça, pedido de desconto ou de parcelamento' : 'cobrança, pagamento'}, troca, defeito ou garantia; a pessoa estiver irritada; você não souber responder com o que sabe; ou for hora de fechar negócio.`,
+            `PASSAR PARA A EQUIPE (passar = true) quando: a pessoa pedir para falar com atendente ou pessoa; reclamação, ${negocia ? 'contestação de dívida, assunto de processo, advogado ou justiça, pedido de desconto ou prazo fora do que a simulação de acordo permite' : resolvePagamento ? 'contestação de dívida, assunto de processo ou justiça, pedido de desconto ou de parcelamento' : 'cobrança, pagamento'}, troca, defeito ou garantia; a pessoa estiver irritada; ${consulta?.pode ? '' : 'você não souber responder com o que sabe; '}ou for hora de fechar negócio.`,
+            ...(consulta?.pode
+              ? consulta.pendente
+                ? [`DÚVIDA EM ANDAMENTO: você já perguntou aos donos "${consulta.pendente}" e está esperando a resposta. Não pergunte de novo. Se a pessoa cobrar, diga com gentileza que ainda está confirmando. Pode seguir respondendo outros assuntos que você sabe.`]
+                : [
+                    'DÚVIDA (em vez de passar para a equipe): se a pessoa perguntar algo da empresa que você não sabe com o que tem (informação, regra, preço, prazo, política, se tem ou não tem algo), não invente: devolva "perguntarDono" com a dúvida escrita de forma objetiva e completa (o que precisa saber e o contexto, sem dados sensíveis da pessoa) e, em "resposta", diga que vai confirmar e já retorna. Use só para dúvida de informação; nos outros casos acima, continue passando para a equipe.',
+                  ]
+              : []),
             'Ao passar, escreva em "resposta" uma frase curta avisando que alguém da equipe vai continuar o atendimento.',
-            `RESPONDA SOMENTE com um JSON, sem nada antes ou depois: {"resposta": "texto para enviar ao cliente", "passar": true ou false, "motivo": "se passar ou transferir, o porquê em poucas palavras, para a equipe"${agente && outros.length ? ', "transferir": "chave da outra especialidade ou null"' : ''}${ferramentas ? ', "acao": {"ferramenta": "...", ...} ou null' : ''}}`,
+            `RESPONDA SOMENTE com um JSON, sem nada antes ou depois: {"resposta": "texto para enviar ao cliente", "passar": true ou false, "motivo": "se passar ou transferir, o porquê em poucas palavras, para a equipe"${agente && outros.length ? ', "transferir": "chave da outra especialidade ou null"' : ''}${ferramentas ? ', "acao": {"ferramenta": "...", ...} ou null' : ''}${consulta?.pode && !consulta.pendente ? ', "perguntarDono": "a dúvida para os donos ou null"' : ''}}`,
           ].join('\n')
         : 'Você está ajudando uma atendente da equipe: escreva só o texto da próxima mensagem que ela mandaria ao cliente, pronto para enviar, sem aspas e sem explicações.',
     ]
@@ -378,20 +404,29 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Resposta automática (chamada um instante depois de o contato escrever). */
-  async responder(conversaId: string) {
+  async responder(conversaId: string, extra?: string) {
+    if (extra) {
+      // Resposta de um dono: espera terminar a resposta em andamento (se houver) em vez de perder a informação.
+      for (let i = 0; i < 60 && this.respondendo.has(conversaId); i++) await new Promise((r) => setTimeout(r, 500));
+    }
     if (this.respondendo.has(conversaId)) return this.agendar(conversaId); // chegou mensagem enquanto respondia: responde de novo depois
     const c = await this.contexto(conversaId);
     if (!c?.canal?.ativo || c.canal.excluidoEm) return;
     const cfg = await this.config();
     if (!this.atende(c.cv, cfg)) return;
     // Modo reserva: ainda dentro do prazo para a equipe responder? Volta a olhar quando o prazo vencer.
-    const falta = await this.esperaReserva(conversaId, cfg);
+    const falta = extra ? null : await this.esperaReserva(conversaId, cfg);
     if (falta !== null && falta > 0) return this.agendar(conversaId);
     this.respondendo.add(conversaId);
     try {
       // Áudio do cliente: a IA só entende pelo texto. Transcreve agora o que faltar (mesmo com o automático desligado).
       const audio = await this.transcricao.garantirParaIa(conversaId);
       const mensagens = await this.historico(conversaId);
+      if (extra) {
+        const ultima = mensagens.at(-1);
+        if (ultima?.role === 'user') (ultima.content as Bloco[]).push({ type: 'text', text: extra });
+        else mensagens.push({ role: 'user', content: [{ type: 'text', text: extra }] });
+      }
       if (mensagens.at(-1)?.role !== 'user') return; // alguém já respondeu
       // Não deu para transcrever: diz a verdade e chama a equipe, em vez de pedir para a pessoa repetir.
       if (audio.semTexto) {
@@ -407,7 +442,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       // Responder em áudio? (sempre, ou espelhando quando o cliente mandou áudio)
       const [ultimaDoCliente] = await this.db.select({ tipo: crmMensagens.tipo }).from(crmMensagens).where(and(eq(crmMensagens.conversaId, conversaId), eq(crmMensagens.direcao, 'entrada'))).orderBy(desc(crmMensagens.criadoEm)).limit(1);
       const falado = !!this.ia.vozDisponivel && (cfg.respostaAudio === 'sempre' || (cfg.respostaAudio === 'espelhar' && ultimaDoCliente?.tipo === 'audio'));
-      if (c.cv.iaRespostas >= Math.max(1, cfg.maxRespostas)) return this.passar(conversaId, `Chegou ao limite de ${cfg.maxRespostas} respostas seguidas.`);
+      if (!extra && c.cv.iaRespostas >= Math.max(1, cfg.maxRespostas)) return this.passar(conversaId, `Chegou ao limite de ${cfg.maxRespostas} respostas seguidas.`);
       // Só os especialistas deste número (ex.: Cobrança só no Financeiro).
       // e, se o número escolheu especialistas, só esses (ex.: só "Quero revender" no Comercial Hemilly).
       const doNumero = c.canal.iaEspecialistas ?? [];
@@ -441,11 +476,14 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       }
       let transferencias = c.cv.iaTransferencias;
       let usos = 0;
+      const cfgConsulta = await this.consultas.config();
+      const pendente = cfgConsulta.ativo && cfgConsulta.donos.length ? await this.consultas.pendente(conversaId) : null;
+      const consulta: Consulta = { pode: cfgConsulta.ativo && cfgConsulta.donos.length > 0, pendente: pendente?.pergunta ?? null };
       for (let volta = 0; volta < 7; volta++) {
         const outros = lista.filter((a) => a.id !== agente?.id);
         let r: Resposta;
         try {
-          r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, c.contato, c.canal.nome, 'agente', agente, outros, falado, c.canal), mensagens, maxTokens: 1200 });
+          r = await this.ia.perguntarJson<Resposta>({ recurso: 'agente', sistema: await this.sistema(cfg, c.contato, c.canal.nome, 'agente', agente, outros, falado, c.canal, undefined, consulta), mensagens, maxTokens: 1200 });
         } catch (e) {
           // IA fora do ar ou sem crédito: a conversa fica na fila para a equipe, com o motivo anotado.
           return this.passar(conversaId, `A IA não conseguiu responder: ${(e as Error).message}`);
@@ -479,6 +517,15 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
           await this.enviarResposta(conversaId, texto, cfg, falado);
           await this.db.update(crmConversas).set({ iaRespostas: sql`${crmConversas.iaRespostas} + 1` }).where(eq(crmConversas.id, conversaId));
           if (cfg.memoriaClientes && (c.cv.iaRespostas + 1) % 4 === 0) void this.aprendizado.atualizarMemoria(conversaId).catch(() => undefined);
+        }
+        // Dúvida: pergunta aos donos pelo WhatsApp em vez de passar (se não der para mandar, passa como antes).
+        const duvida = consulta.pode && !consulta.pendente && typeof r.perguntarDono === 'string' ? r.perguntarDono.trim() : '';
+        if (duvida.length >= 5) {
+          const ultimaFala = ((mensagens.at(-1)!.content as Bloco[]).filter((b) => b.type === 'text') as { text: string }[]).map((b) => b.text).join(' ').slice(0, 500);
+          const nomeCliente = c.contato.nome && c.contato.nome !== c.contato.telefone ? c.contato.nome : c.contato.telefone;
+          const feita = await this.consultas.perguntar({ conversaId, canalId: c.cv.canalId, funcao: agente?.funcao ?? null, pergunta: duvida, perguntaCliente: extra ? null : ultimaFala, cliente: `${nomeCliente}${agente ? ` · ${agente.nome}` : ''}` }).catch(() => null);
+          if (feita) return;
+          return this.passar(conversaId, `Dúvida que a IA não conseguiu mandar aos donos: ${duvida.slice(0, 250)}`);
         }
         if (r.passar || !texto) await this.passar(conversaId, String(r.motivo ?? '').trim().slice(0, 300) || 'A IA achou melhor uma pessoa continuar.');
         return;

@@ -660,6 +660,23 @@ export class CanaisService implements OnModuleInit {
   }
 
   /** Mensagem automática para um telefone (régua de cobrança): abre a conversa se não houver, sem tirar ninguém da fila. */
+  /**
+   * Quem quiser "pegar" uma mensagem recebida antes de ela virar conversa (ex.: a resposta de um dono à dúvida da IA)
+   * registra aqui. Se devolver true, a mensagem não entra no CRM.
+   */
+  private readonly interceptadores: ((c: Canal, m: MensagemEntrada) => Promise<boolean>)[] = [];
+  interceptarEntrada(fn: (c: Canal, m: MensagemEntrada) => Promise<boolean>) {
+    this.interceptadores.push(fn);
+  }
+
+  /** Mensagem de texto direto para um telefone, por um número, sem criar contato nem conversa no CRM. */
+  async enviarDireto(canalId: string, telefone: string, texto: string) {
+    const [c] = await this.db.select().from(crmCanais).where(eq(crmCanais.id, canalId));
+    if (!c || !c.ativo || c.excluidoEm) throw new BadRequestException('Número de WhatsApp indisponível.');
+    const r = await this.conexao(c).enviar({ para: telefone, tipo: 'texto', texto });
+    return r.idExterno;
+  }
+
   async enviarParaTelefone(d: { canalId: string; telefone: string; nome?: string | null; texto: string; templateId?: string | null }) {
     const contato = await this.crm.garantirContato({ telefone: d.telefone, nome: d.nome });
     if (contato.descadastrado) throw new BadRequestException('O contato pediu para não receber mensagens.');
@@ -697,6 +714,15 @@ export class CanaisService implements OnModuleInit {
   private async entrada(c: Canal, con: Conexao, m: MensagemEntrada) {
     const [dup] = await this.db.select({ id: crmMensagens.id }).from(crmMensagens).where(eq(crmMensagens.idExterno, m.idExterno)).limit(1);
     if (dup) return;
+    if (!m.minha && m.quando.getTime() > Date.now() - 6 * 3600_000) {
+      for (const fn of this.interceptadores) {
+        try {
+          if (await fn(c, m)) return;
+        } catch (e) {
+          this.log.warn(`Interceptador de mensagem falhou: ${(e as Error).message}`);
+        }
+      }
+    }
     // Número recebendo o histórico (acabou de ler o QR para importar): mensagem antiga só entra no histórico,
     // sem voltar para a fila, sem card e sem IA.
     if (m.quando.getTime() < Date.now() - 30 * 60_000) {

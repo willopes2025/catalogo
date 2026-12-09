@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-09T13:50:00-03:00",
+  "atualizadoEm": "2026-12-09T14:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -33,6 +33,10 @@
         {
           "area": "Maletas",
           "texto": "Solicitações das representantes: pedido marcado como atendido ou recusado agora tem \"Montar maleta com estas peças\", \"Reabrir pedido\" (volta para Aguardando) e \"Mandar no WhatsApp\" com o número e as peças. As peças podem ser marcadas como separadas também nos atendidos, e o botão passou a se chamar \"Marcar atendido (sem montar maleta)\" para não confundir."
+        },
+        {
+          "area": "Atendimento (CRM)",
+          "texto": "Dúvidas da IA para os donos: quando um assistente não sabe responder uma informação, avisa a cliente que vai confirmar e manda a dúvida pelo mesmo WhatsApp para os números cadastrados em Atendimento › Configurar › IA (\"Dúvidas da IA para os donos\"). O primeiro que responder resolve: a IA volta para a cliente com a resposta e pergunta se pode guardar como aprendizado (SIM ou NÃO). Sem resposta em 30 minutos, a conversa vai para a equipe."
         }
       ]
     },

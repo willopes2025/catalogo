@@ -101,6 +101,7 @@ import { TarefasMensagemService } from './crm/tarefas-mensagem.service';
 import { TranscricaoService } from './crm/transcricao.service';
 import { FerramentasAgenteService } from './crm/ferramentas-agente.service';
 import { AprendizadoService } from './crm/aprendizado.service';
+import { ConsultaDonosService } from './crm/consulta-donos.service';
 import { AprendizadoController } from './crm/aprendizado.controller';
 import { AgenteService } from './crm/agente.service';
 import { IaService } from './ia/ia.service';
@@ -205,6 +206,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     TranscricaoService,
     FerramentasAgenteService,
     AprendizadoService,
+    ConsultaDonosService,
     IndicacoesService,
     AgenteService,
     IaService,

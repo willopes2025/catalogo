@@ -753,6 +753,7 @@ function AgenteIa() {
       </div>
       <NumerosIa especialistas={q.data?.especialistas ?? []} iaNosNumeros={f.ativo ? (q.data?.canais ?? []) : null} admin={admin} />
       <Especialistas lista={q.data?.especialistas ?? []} admin={admin} />
+      <DuvidasAosDonos admin={admin} />
       <Licoes especialistas={q.data?.especialistas ?? []} admin={admin} />
       <UsoIa />
       <div className="cartao">
@@ -1221,8 +1222,8 @@ function UsoIa() {
 }
 
 
-interface Licao { id: string; funcao: string | null; quando: string; resposta: string; status: 'ativa' | 'pendente' | 'recusada'; origem: 'correcao' | 'semanal' | 'manual'; criadoEm: string; por: string | null }
-const ORIGEM: Record<Licao['origem'], string> = { correcao: 'Correção no chat', semanal: 'Revisão semanal', manual: 'Escrita à mão' };
+interface Licao { id: string; funcao: string | null; quando: string; resposta: string; status: 'ativa' | 'pendente' | 'recusada'; origem: 'correcao' | 'semanal' | 'manual' | 'dono'; criadoEm: string; por: string | null }
+const ORIGEM: Record<Licao['origem'], string> = { correcao: 'Correção no chat', semanal: 'Revisão semanal', manual: 'Escrita à mão', dono: 'Resposta de um dono no WhatsApp' };
 
 /** O que a IA aprendeu: correções da equipe e sugestões da revisão semanal, para a gestão aprovar. */
 function Licoes({ especialistas, admin }: { especialistas: Especialista[]; admin: boolean }) {
@@ -1295,6 +1296,73 @@ function Licoes({ especialistas, admin }: { especialistas: Especialista[]; admin
             </div>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+interface ConsultaIa { id: string; numero: number; pergunta: string; perguntaCliente: string | null; status: 'aguardando' | 'respondida' | 'expirada'; resposta: string | null; respondidoPor: string | null; respondidoEm: string | null; aprendizado: string | null; conversaId: string; criadoEm: string }
+const SIT_CONSULTA: Record<ConsultaIa['status'], [string, string]> = { aguardando: ['Esperando resposta', 'alerta'], respondida: ['Respondida', 'ok'], expirada: ['Sem resposta no prazo', 'erro'] };
+
+/**
+ * Quando a IA não sabe responder, em vez de passar para a equipe ela pergunta aos donos pelo WhatsApp (do mesmo número
+ * da conversa) e volta para a cliente com a resposta. Aqui ficam os números que recebem as dúvidas e o tempo de espera.
+ */
+function DuvidasAosDonos({ admin }: { admin: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['crm', 'ia-consulta-donos'], queryFn: () => api<{ ativo: boolean; donos: { nome: string; telefone: string }[]; esperaMin: number; recentes: ConsultaIa[] }>('/crm/ia-consulta-donos'), refetchInterval: 60_000 });
+  const [f, setF] = useState<{ ativo: boolean; donos: { nome: string; telefone: string }[]; esperaMin: number } | null>(null);
+  useEffect(() => { if (q.data && !f) setF({ ativo: q.data.ativo, donos: q.data.donos.length ? q.data.donos : [{ nome: '', telefone: '' }], esperaMin: q.data.esperaMin }); }, [q.data, f]);
+  const salvar = useMutation({
+    mutationFn: () => api('/crm/ia-consulta-donos', { metodo: 'PUT', corpo: { ...f!, donos: f!.donos.filter((d) => d.nome.trim() || d.telefone.trim()) } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['crm', 'ia-consulta-donos'] }),
+  });
+  if (q.isLoading || !f) return <div className="cartao"><Carregando /></div>;
+  const mudarDono = (i: number, k: 'nome' | 'telefone', v: string) => setF({ ...f, donos: f.donos.map((d, j) => (j === i ? { ...d, [k]: v } : d)) });
+  return (
+    <div className="cartao">
+      <div className="flex entre" style={{ flexWrap: 'wrap' }}>
+        <b>Dúvidas da IA para os donos</b>
+        <label className="check"><input type="checkbox" disabled={!admin} checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ligado</label>
+      </div>
+      <p className="muted" style={{ margin: '6px 0 10px' }}>
+        Quando a IA não souber responder uma informação, ela avisa a cliente que vai confirmar e manda a dúvida para os WhatsApps abaixo, pelo mesmo número em que a cliente está falando. O primeiro que responder (respondendo a mensagem ou começando com o código, ex.: #P12) resolve: a IA volta para a cliente com a resposta e pergunta se pode guardar como aprendizado (responda SIM ou NÃO). Sem resposta no prazo, a conversa vai para a equipe. Pedido de atendente, reclamação e negociação continuam indo direto para a equipe.
+      </p>
+      <div className="coluna" style={{ gap: 6 }}>
+        {f.donos.map((d, i) => (
+          <div key={i} className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <input style={{ flex: '1 1 160px' }} disabled={!admin} placeholder="Nome (ex.: Bernardo)" value={d.nome} onChange={(e) => mudarDono(i, 'nome', e.target.value)} />
+            <input style={{ flex: '1 1 160px' }} disabled={!admin} inputMode="tel" placeholder="WhatsApp com DDD (ex.: 27 99999-8888)" value={d.telefone} onChange={(e) => mudarDono(i, 'telefone', e.target.value)} />
+            {admin && f.donos.length > 1 && <button type="button" className="botao claro pequeno" onClick={() => setF({ ...f, donos: f.donos.filter((_, j) => j !== i) })}>Tirar</button>}
+          </div>
+        ))}
+        {admin && f.donos.length < 10 && <div><button type="button" className="botao claro pequeno" onClick={() => setF({ ...f, donos: [...f.donos, { nome: '', telefone: '' }] })}>+ Outro número</button></div>}
+      </div>
+      <div className="form" style={{ marginTop: 10 }}>
+        <Campo rotulo="Esperar a resposta por (minutos)" ajuda="Depois disso, a conversa vai para a equipe"><input type="number" min={1} max={240} disabled={!admin} value={f.esperaMin} onChange={(e) => setF({ ...f, esperaMin: Math.max(1, Math.min(240, Number(e.target.value) || 30)) })} /></Campo>
+        {admin && <div className="campo"><label>&nbsp;</label><button className="botao" disabled={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</button></div>}
+      </div>
+      {salvar.error && <Erro erro={salvar.error} />}
+      {salvar.isSuccess && <div className="aviso ok" style={{ marginTop: 8 }}>Salvo.</div>}
+      <p className="muted" style={{ fontSize: 12.5, margin: '8px 0 0' }}>Atenção: em número da API oficial da Meta, a mensagem só chega para quem escreveu para aquele número nas últimas 24 horas. Nos números por QR Code, chega sempre.</p>
+      {!!q.data?.recentes.length && (
+        <>
+          <div className="secao">Últimas dúvidas</div>
+          <table className="tabela">
+            <thead><tr><th>Nº</th><th>Quando</th><th>Dúvida</th><th>Resposta</th><th>Situação</th></tr></thead>
+            <tbody>
+              {q.data.recentes.map((c) => (
+                <tr key={c.id}>
+                  <td>#P{c.numero}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{new Date(c.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>{c.pergunta}{c.perguntaCliente && <div className="muted" style={{ fontSize: 12 }}>Cliente: "{c.perguntaCliente}"</div>}</td>
+                  <td>{c.resposta ? <>{c.resposta}<div className="muted" style={{ fontSize: 12 }}>{c.respondidoPor}{c.aprendizado === 'sim' ? ' · virou aprendizado' : c.aprendizado === 'nao' ? ' · não guardar' : ''}</div></> : '—'}</td>
+                  <td><span className={`etiqueta ${SIT_CONSULTA[c.status][1]}`}>{SIT_CONSULTA[c.status][0]}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   );

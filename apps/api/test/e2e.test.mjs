@@ -6554,3 +6554,78 @@ test('conversa interna: apagar só para mim some da lista e volta com mensagem n
   const ms = (await ok('GET', `/mesa/conversas/${c.id}/mensagens`)).mensagens.map((m) => m.texto);
   assert.deepEqual(ms, ['mensagem nova']);
 });
+
+test('dúvida da IA para os donos: pergunta pelo WhatsApp do mesmo número, a resposta volta para a cliente e vira aprendizado com SIM; sem resposta, vai para a equipe', async () => {
+  await ok('PUT', '/integracoes/ia', { valores: { ANTHROPIC_API_KEY: 'chave-claude-teste' } });
+  const c = await ok('POST', '/crm/canais', { nome: 'Dúvidas Donos', tipo: 'evolution' });
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(c.config.instancia)}`);
+  const hook = (await recebidos()).filter((r) => r.caminho === '/evo/instance/create').pop().corpo.webhook.url.replace('http://localhost:3100', '');
+  let n = 0;
+  const chegar = (tel, texto, cita) => fetch(API.replace(/\/api$/, '') + hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'messages.upsert', instance: c.config.instancia, data: { key: { remoteJid: `${tel}@s.whatsapp.net`, fromMe: false, id: `DUV${++n}` }, pushName: 'Pessoa', message: cita ? { extendedTextMessage: { text: texto, contextInfo: { stanzaId: cita } } } : { conversation: texto }, messageTimestamp: Math.floor(Date.now() / 1000) } }) });
+  const espera = (ms = 900) => new Promise((r) => setTimeout(r, ms));
+  const cliente = '5527977660011';
+  const dono1 = '5527988881111';
+  const dono2 = '27 98888-2222';
+  const enviados = async (para) => (await recebidos()).filter((r) => r.caminho.includes('/message/sendText') && String(r.corpo.number).endsWith(para.replace(/\D/g, '').slice(-8)));
+  const cfg = await ok('GET', '/crm/ia-agente');
+  const ligados = cfg.especialistas.filter((e) => e.ativo);
+  for (const e of ligados) await ok('PATCH', `/crm/ia-agentes/${e.id}`, { ativo: false });
+  const base = { ativo: true, canais: [c.id], instrucoes: '', conhecimento: 'Vendemos semijoias.', maxRespostas: 30, nome: '', maxTransferencias: 2 };
+  await ok('PUT', '/crm/ia-agente', base);
+  assert.equal((await chamar('PUT', '/crm/ia-consulta-donos', { ativo: true, donos: [], esperaMin: 30 })).status, 400, 'ligado sem número não pode');
+  await ok('PUT', '/crm/ia-consulta-donos', { ativo: true, donos: [{ nome: 'Bernardo', telefone: dono1 }, { nome: 'Jeanne', telefone: dono2 }], esperaMin: 30 });
+
+  await chegar(cliente, 'Qual o prazo de entrega para Guarapari?');
+  await espera(1500);
+  const cons = (await ok('GET', '/crm/ia-consulta-donos')).recentes[0];
+  assert.deepEqual([cons.status, cons.pergunta], ['aguardando', 'Qual é o prazo de entrega para Guarapari?']);
+  const p1 = (await enviados(dono1)).pop();
+  assert.match(p1.corpo.text, new RegExp(`Dúvida do assistente\\* · #P${cons.numero}[\\s\\S]*Preciso saber: Qual é o prazo`));
+  assert.equal((await enviados(dono2)).length, 1, 'os dois donos recebem');
+  const cv = (await ok('GET', `/crm/conversas?aba=todas&canalId=${c.id}`)).find((x) => x.telefone === cliente);
+  const msgs = async () => (await ok('GET', `/crm/conversas/${cv.id}/mensagens`)).mensagens;
+  assert.match((await msgs()).filter((m) => m.direcao === 'saida').at(-1).texto, /Vou confirmar/);
+  assert.ok(!(await msgs()).some((m) => /passou esta conversa/.test(m.texto ?? '')), 'não passou para a equipe');
+  // Cliente cobra: a IA não pergunta de novo.
+  await chegar(cliente, 'E aí?');
+  await espera(1200);
+  assert.equal((await ok('GET', '/crm/ia-consulta-donos')).recentes.filter((x) => x.status === 'aguardando').length, 1, 'não abre outra dúvida');
+  // O dono responde citando a mensagem: a IA volta para a cliente; o número do dono não vira conversa.
+  await chegar(dono1, 'Para Guarapari são 2 dias úteis.', null);
+  await espera(1500);
+  const r1 = (await ok('GET', '/crm/ia-consulta-donos')).recentes.find((x) => x.id === cons.id);
+  assert.deepEqual([r1.status, r1.resposta, r1.respondidoPor, r1.aprendizado], ['respondida', 'Para Guarapari são 2 dias úteis.', 'Bernardo', 'perguntado']);
+  assert.match((await msgs()).filter((m) => m.direcao === 'saida').at(-1).texto, /Confirmei! Para Guarapari são 2 dias úteis/);
+  assert.ok(!(await ok('GET', `/crm/conversas?aba=todas&canalId=${c.id}`)).some((x) => x.telefone === dono1), 'dono não vira conversa no CRM');
+  assert.match((await enviados(dono1)).pop().corpo.text, /Posso guardar essa resposta[\s\S]*SIM/);
+  assert.match((await enviados(dono2)).pop().corpo.text, /respondida por Bernardo/);
+  // Outro dono responde depois: já respondida.
+  await chegar(dono2, `#P${cons.numero} são 3 dias`);
+  await espera(600);
+  assert.match((await enviados(dono2)).pop().corpo.text, /já foi respondida/);
+  // SIM: vira lição ativa.
+  await chegar(dono1, 'sim');
+  await espera(600);
+  const lic = (await ok('GET', '/crm/ia-licoes')).find((l) => l.origem === 'dono' && l.quando === 'Qual é o prazo de entrega para Guarapari?');
+  assert.deepEqual([lic?.status, lic?.resposta], ['ativa', 'Para Guarapari são 2 dias úteis.']);
+  assert.match((await enviados(dono1)).pop().corpo.text, /Guardado/);
+  // Sem resposta no prazo: avisa a cliente e passa para a equipe.
+  await ok('PUT', '/crm/ia-consulta-donos', { ativo: true, donos: [{ nome: 'Bernardo', telefone: dono1 }], esperaMin: 1 });
+  const cliente2 = '5527977660022';
+  await chegar(cliente2, 'Qual o prazo de entrega para Vitória?');
+  await espera(1500);
+  const c2 = (await ok('GET', '/crm/ia-consulta-donos')).recentes[0];
+  assert.equal(c2.status, 'aguardando');
+  await espera(2500);
+  const cv2 = (await ok('GET', `/crm/conversas?aba=todas&canalId=${c.id}`)).find((x) => x.telefone === cliente2);
+  const m2 = (await ok('GET', `/crm/conversas/${cv2.id}/mensagens`)).mensagens;
+  assert.equal((await ok('GET', '/crm/ia-consulta-donos')).recentes[0].status, 'expirada');
+  assert.ok(m2.some((m) => /A IA passou esta conversa para a equipe. Os donos não responderam/.test(m.texto ?? '')));
+  assert.match(m2.filter((m) => m.direcao === 'saida').at(-1).texto, /Já deixei com a equipe/);
+  // Limpeza.
+  await ok('DELETE', `/crm/ia-licoes/${lic.id}`);
+  await ok('PUT', '/crm/ia-consulta-donos', { ativo: false, donos: [], esperaMin: 30 });
+  await ok('PUT', '/crm/ia-agente', { ativo: false, canais: [], instrucoes: '', conhecimento: '', maxRespostas: 10, memoriaClientes: true });
+  for (const e of ligados) await ok('PATCH', `/crm/ia-agentes/${e.id}`, { ativo: true });
+  await ok('DELETE', `/crm/canais/${c.id}`);
+});

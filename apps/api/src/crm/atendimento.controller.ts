@@ -44,6 +44,7 @@ import { HistoricoWhatsappService } from './historico.service';
 import { TarefasMensagemService } from './tarefas-mensagem.service';
 import { TranscricaoService } from './transcricao.service';
 import { AgenteService } from './agente.service';
+import { ConsultaDonosService } from './consulta-donos.service';
 import { ErroIa, IaService } from '../ia/ia.service';
 import { VOZES_ELEVENLABS, VOZES_OPENAI } from '../ia/vozes';
 import { AutomacaoService } from './automacao.service';
@@ -103,6 +104,7 @@ export class AtendimentoController {
     private readonly crm: CrmService,
     private readonly canais: CanaisService,
     private readonly agente: AgenteService,
+    private readonly consultas: ConsultaDonosService,
     private readonly ia: IaService,
     private readonly automacao: AutomacaoService,
     private readonly arquivos: ArquivosService,
@@ -768,6 +770,26 @@ export class AtendimentoController {
   }
 
   // ───────────── Agente de IA ─────────────
+
+  /** Dúvidas da IA aos donos: quem recebe (WhatsApp), quanto tempo esperar e as últimas perguntas. */
+  @Get('crm/ia-consulta-donos')
+  @Permissao('crm', 'ver')
+  async consultaDonos() {
+    return { ...(await this.consultas.config()), recentes: await this.consultas.listar(30) };
+  }
+
+  @Put('crm/ia-consulta-donos')
+  @Permissao('configuracoes', 'editar')
+  async salvarConsultaDonos(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(z.object({
+      ativo: z.boolean(),
+      donos: z.array(z.object({ nome: z.string().trim().min(1, 'Informe o nome').max(60), telefone: z.string().trim().min(10, 'Telefone com DDD').max(20) })).max(10, 'No máximo 10 números'),
+      esperaMin: z.number().int().min(1, 'Pelo menos 1 minuto').max(240, 'No máximo 4 horas').default(30),
+    }), body);
+    const r = await this.consultas.salvarConfig(d);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'ia_consulta_donos', dados: { ativo: r.ativo, donos: r.donos.length, esperaMin: r.esperaMin } });
+    return r;
+  }
 
   @Get('crm/ia-agente')
   @Permissao('crm', 'ver')

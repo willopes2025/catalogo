@@ -2695,6 +2695,38 @@ export const iaLicoes = pgTable(
   (t) => ({ porStatus: index('ia_licoes_status_idx').on(t.status, t.criadoEm) }),
 );
 
+/**
+ * Dúvida que a IA mandou aos donos pelo WhatsApp (do mesmo número da conversa). A primeira resposta de um dono
+ * volta para a cliente; depois a IA pergunta se pode guardar como aprendizado.
+ */
+export const iaConsultas = pgTable(
+  'ia_consultas',
+  {
+    id: id(),
+    numero: serial('numero').notNull(),
+    conversaId: uuid('conversa_id').notNull().references(() => crmConversas.id, { onDelete: 'cascade' }),
+    canalId: uuid('canal_id').notNull(),
+    funcao: text('funcao'),
+    /** A dúvida, como a IA escreveu para os donos. */
+    pergunta: text('pergunta').notNull(),
+    /** O que a cliente perguntou (contexto). */
+    perguntaCliente: text('pergunta_cliente'),
+    /** aguardando | respondida | expirada */
+    status: text('status').notNull().default('aguardando'),
+    resposta: text('resposta'),
+    respondidoPor: text('respondido_por'),
+    respondidoEm: timestamp('respondido_em', { withTimezone: true }),
+    prazo: timestamp('prazo', { withTimezone: true }).notNull(),
+    /** Ids no WhatsApp das mensagens mandadas aos donos (para reconhecer a resposta citando a mensagem). */
+    idsExternos: jsonb('ids_externos').$type<string[]>().notNull().default([]),
+    /** Aprendizado: perguntado | sim | nao (vazio = ainda não perguntou). */
+    aprendizado: text('aprendizado'),
+    licaoId: uuid('licao_id'),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porStatus: index('ia_consultas_status_idx').on(t.status, t.prazo) }),
+);
+
 // ───────────────────────── Scorecard da equipe (balanced scorecard) ─────────────────────────
 
 /** Indicador do scorecard: vale para todos, para um setor (grupo de usuários) ou para uma pessoa. */

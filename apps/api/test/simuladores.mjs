@@ -536,6 +536,13 @@ http
         saida = `{"resposta": "Que bom que você quer revender com a gente${sistemaTxt.includes('Seu nome é Ari') ? ', aqui é a Ari' : ''}! Em qual cidade você está?", "passar": false}`;
       } else if (sistemaTxt.includes('SUA ESPECIALIDADE NESTA CONVERSA: Vendas')) {
         saida = `{"resposta": "Temos várias argolas! ${sistemaTxt.includes('revendedora (') ? 'Vi que você é nossa revendedora. ' : ''}Prefere dourada ou prateada?", "passar": false}`;
+      } else if (sistemaTxt.includes('"passar"') && texto.includes('[RESPOSTA DOS DONOS')) {
+        const resp = /Resposta de [^:]+: (.+)/.exec(texto)?.[1] ?? '';
+        saida = JSON.stringify({ resposta: `Confirmei! ${resp}`, passar: false });
+      } else if (sistemaTxt.includes('"perguntarDono"') && /prazo de entrega/i.test(texto)) {
+        saida = JSON.stringify({ resposta: 'Vou confirmar essa informação e já te retorno 😊', passar: false, perguntarDono: 'Qual é o prazo de entrega para Guarapari?' });
+      } else if (sistemaTxt.includes('DÚVIDA EM ANDAMENTO') && /e a[ií]\?/i.test(texto)) {
+        saida = JSON.stringify({ resposta: 'Ainda estou confirmando, só um instante!', passar: false, perguntarDono: 'Outra dúvida que não pode sair' });
       } else if (sistemaTxt.includes('"passar"')) {
         if (/sobrecarga/i.test(texto)) return responder(res, 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
         saida = /transcrito: ".*argola/.test(texto) ? '{"resposta": "Temos sim! Vou te mandar as argolas douradas com o preço.", "passar": false}' : /atendente|reclama/i.test(texto) ? '{"resposta": "Claro! Vou chamar alguém da equipe para continuar com você.", "passar": true, "motivo": "Pediu para falar com atendente."}' : `Aqui está:\n\`\`\`json\n{"resposta": "Oi! ${fotos ? 'Que peça linda na foto! ' : ''}Como posso ajudar?", "passar": false}\n\`\`\``;

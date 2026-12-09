@@ -540,6 +540,13 @@
       "when": 1796830000000,
       "tag": "0076_os_itens_garantia_maleta",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796840000000,
+      "tag": "0077_ia_consultas",
+      "breakpoints": true
     }
   ]
 }
