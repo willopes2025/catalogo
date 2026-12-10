@@ -6671,3 +6671,16 @@ test('exportar cadastro das revendedoras: pelas marcadas ou por todas do filtro'
   assert.ok((await ok('POST', '/pessoas/exportar', { tipo: 'representante' })).length >= 2, 'sem filtro: todas');
   void b;
 });
+
+test('exportação das listas: pedidos (todas as abas), produtos e vendas aceitam todos=1 sem o limite da tela', async () => {
+  for (const aba of ['abertas', 'atrasadas', 'vencendo', 'acertadas', 'canceladas']) {
+    const l = await ok('GET', `/maletas?aba=${aba}&todos=1`);
+    assert.ok(Array.isArray(l));
+    if (l.length) assert.ok('telefone' in l[0] && 'documento' in l[0] && 'uf' in l[0], 'pedido traz telefone, CPF e UF para exportar');
+  }
+  const p = await ok('GET', '/produtos?todos=1&pagina=3');
+  assert.equal(p.pagina, 1);
+  assert.ok(p.itens.length === p.total || p.total > 50000);
+  assert.ok(Array.isArray((await ok('GET', '/vendas?todos=1')).itens));
+  assert.ok(Array.isArray(await ok('POST', '/pessoas/exportar', { tipo: 'cliente' })));
+});

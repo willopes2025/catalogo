@@ -9,9 +9,24 @@ import { NotaDaVenda } from '../componentes/NotaDaVenda';
 import { FotoPeca } from '../componentes/Peca';
 import { PedidosLink } from './PedidosLink';
 import { usarVisao } from '../visao';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
+
 
 const TIPO: Record<string, string> = { balcao: 'Loja / evento', avulsa: 'Avulsa (matriz)', revenda: 'Revenda' };
 const nomeForma = (f: string) => FORMAS.find((x) => x[0] === f)?.[1] ?? f;
+
+const COLUNAS_VENDAS: ColunaExport<any>[] = [
+  { titulo: 'Nº', tipo: 'numero', valor: (v) => v.numero },
+  { titulo: 'Data', valor: (v) => (v.criadoEm ? new Date(v.criadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '') },
+  { titulo: 'Tipo', valor: (v) => TIPO[v.tipo] ?? v.tipo },
+  { titulo: 'Local', valor: (v) => v.local },
+  { titulo: 'Cliente', valor: (v) => v.cliente },
+  { titulo: 'Vendedor', valor: (v) => v.vendedor },
+  { titulo: 'Subtotal', tipo: 'centavos', valor: (v) => v.subtotal },
+  { titulo: 'Desconto', tipo: 'centavos', valor: (v) => v.desconto },
+  { titulo: 'Total', tipo: 'centavos', valor: (v) => v.total },
+];
 
 export function Vendas() {
   const [aba, setAba] = useState<'concluidas' | 'canceladas' | 'link'>('concluidas');
@@ -33,6 +48,7 @@ export function Vendas() {
         <input type="date" value={de} onChange={(e) => setDe(e.target.value)} style={{ maxWidth: 170 }} />
         <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} style={{ maxWidth: 170 }} />
         {localId && <span className="etiqueta neutra" style={{ alignSelf: 'center' }}>Só um local · <button className="link" onClick={() => setParams({})}>ver todos</button></span>}
+        <BotaoExportar nome={`vendas-${aba}`} titulo={aba === 'canceladas' ? 'Vendas canceladas' : 'Vendas'} colunas={COLUNAS_VENDAS} obter={async () => (await api<{ itens: any[] }>(`/vendas?${new URLSearchParams({ aba, todos: '1', ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(visao && { empresaId: visao }) })}`)).itens} tituloTxt={(v) => `Venda nº ${v.numero}`} rodape={(ls) => `${ls.length} venda(s) · ${reais(ls.reduce((a, v) => a + v.total, 0))}`} />
       </div>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhuma venda.</div> : (
         <table className="tabela">

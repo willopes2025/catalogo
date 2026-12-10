@@ -6,8 +6,25 @@ import { centavosParaTexto, paraCentavos, pct, reais } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPorFoto, FotosProduto, usarIa } from '../componentes/ia';
 import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
 
 const COLUNAS_PRODUTO = { codigo: (p: any) => p.codigoBarras, ref: (p: any) => p.referencia, descricao: (p: any) => p.descricao, categoria: (p: any) => p.categoria };
+
+const COLUNAS_EXPORT_PRODUTO: ColunaExport<any>[] = [
+  { titulo: 'Código de barras', valor: (p) => p.codigoBarras },
+  { titulo: 'Referência', valor: (p) => p.referencia },
+  { titulo: 'Descrição', valor: (p) => p.descricao },
+  { titulo: 'Categoria', valor: (p) => p.categoria },
+  { titulo: 'Cor', valor: (p) => p.cor },
+  { titulo: 'Tamanho', valor: (p) => p.tamanho },
+  { titulo: 'Custo', tipo: 'centavos', valor: (p) => p.custo },
+  { titulo: 'Preço', tipo: 'centavos', valor: (p) => p.preco },
+  { titulo: 'Margem (%)', tipo: 'numero', valor: (p) => (p.preco ? Math.round(((p.preco - p.custo) * 1000) / p.preco) / 10 : null) },
+  { titulo: 'Estoque', tipo: 'numero', valor: (p) => p.estoque },
+  { titulo: 'Em maletas', tipo: 'numero', valor: (p) => p.emMaletas },
+  { titulo: 'Situação', valor: (p) => (p.ativo ? 'Ativo' : 'Inativo') },
+];
 
 interface Linha { id: string; codigoBarras: string; referencia: string; descricao: string; categoria: string | null; cor: string | null; custo: number; preco: number; foto: string | null; estoque: number; emMaletas: number; ativo: boolean }
 
@@ -36,6 +53,7 @@ export function Produtos() {
         </select>
         <button className="botao claro">Buscar</button>
         {ia.data?.texto && <button type="button" className="botao claro" aria-expanded={porFoto} onClick={() => setPorFoto((v) => !v)}>📷 Buscar por foto</button>}
+        <BotaoExportar nome="produtos" titulo="Produtos" colunas={COLUNAS_EXPORT_PRODUTO} colunasPdf={COLUNAS_EXPORT_PRODUTO.filter((c) => !['Cor', 'Tamanho', 'Situação'].includes(c.titulo))} obter={async () => (await api<{ itens: any[] }>(`/produtos?${params.toString()}&todos=1`)).itens} tituloTxt={(p) => `${p.referencia} · ${p.descricao}`} />
       </form>
       {porFoto && <BuscaPorFoto fechar={() => setPorFoto(false)} />}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (

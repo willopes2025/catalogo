@@ -5,6 +5,9 @@ import { api, pode } from '../api';
 import { dataHora, paraCentavos, reais } from '../formato';
 import { Campo, Carregando, Erro } from '../componentes/ui';
 import { FORMAS } from '../componentes/PontoDeVenda';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
+
 
 interface Pedido {
   id: string; numero: number; pessoaId: string; consultora: string; modelo: string | null; origem: 'maleta' | 'matriz'; status: 'novo' | 'confirmado' | 'entregue' | 'cancelado';
@@ -13,6 +16,22 @@ interface Pedido {
 }
 const SIT: Record<Pedido['status'], [string, string]> = { novo: ['Novo', 'alerta'], confirmado: ['Confirmado', ''], entregue: ['Entregue', 'ok'], cancelado: ['Cancelado', 'erro'] };
 const ENTREGA: Record<string, string> = { retirar: 'vai retirar', entregar: 'receber em casa', combinar: 'combinar' };
+
+const COLUNAS_LINK: ColunaExport<Pedido>[] = [
+  { titulo: 'Nº', tipo: 'numero', valor: (p) => p.numero },
+  { titulo: 'Quando', valor: (p) => new Date(p.criadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) },
+  { titulo: 'Cliente', valor: (p) => p.clienteNome },
+  { titulo: 'Telefone da cliente', valor: (p) => p.clienteTelefone },
+  { titulo: 'Cidade', valor: (p) => p.clienteCidade },
+  { titulo: 'Consultora', valor: (p) => p.consultora },
+  { titulo: 'Atende', valor: (p) => (p.origem === 'matriz' ? 'Matriz' : 'Maleta dela') },
+  { titulo: 'Entrega', valor: (p) => `${ENTREGA[p.entrega] ?? p.entrega}${p.endereco ? `: ${p.endereco}` : ''}` },
+  { titulo: 'Peças', tipo: 'numero', valor: (p) => p.itens.reduce((a, i) => a + i.quantidade, 0) },
+  { titulo: 'Itens', valor: (p) => p.itens.map((i) => `${i.quantidade}× ${i.descricao} (${i.referencia})`).join('; ') },
+  { titulo: 'Situação', valor: (p) => SIT[p.status][0] },
+  { titulo: 'Total', tipo: 'centavos', valor: (p) => p.total },
+  { titulo: 'Observação', valor: (p) => p.observacao },
+];
 
 /** Vendas › Pedidos pelo link: pedidos das clientes nos catálogos das consultoras e afiliadas. */
 export function PedidosLink() {
@@ -28,6 +47,7 @@ export function PedidosLink() {
       <div className="busca">
         <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="abertos">Em aberto</option><option value="entregue">Entregues</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select>
         <select value={origem} onChange={(e) => setOrigem(e.target.value)}><option value="">Matriz e maletas</option><option value="matriz">Atendidos pela matriz</option><option value="maleta">Da maleta da consultora</option></select>
+        {!!q.data?.length && <BotaoExportar nome="pedidos-do-catalogo" titulo="Pedidos pelo link" colunas={COLUNAS_LINK} colunasPdf={COLUNAS_LINK.filter((c) => !['Itens', 'Observação', 'Telefone da cliente'].includes(c.titulo))} obter={() => q.data!} tituloTxt={(p) => `Pedido nº ${p.numero} · ${p.clienteNome}`} />}
       </div>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : !q.data!.length ? <div className="cartao vazio">Nenhum pedido aqui. Os catálogos ficam em Rede › ficha da consultora (link do catálogo).</div> : (
         <table className="tabela">

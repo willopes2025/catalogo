@@ -5,6 +5,8 @@ import { api, pode } from '../api';
 import { data, dataHora, reais } from '../formato';
 import { Abas, Carregando, ETAPAS_MALETA, Erro, StatusMaleta, Topo, EtapaMaleta } from '../componentes/ui';
 import { AutorizacoesDaMaleta } from './DetalheMaleta';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
 
 type Aba = 'abertas' | 'vencendo' | 'atrasadas' | 'acertadas' | 'canceladas' | 'pedidos';
 
@@ -28,6 +30,32 @@ function periodoDe(p: string, de: string, ate: string): [string, string] | null 
     default: return null;
   }
 }
+
+const NOME_ETAPA = Object.fromEntries(ETAPAS_MALETA) as Record<string, string>;
+const SIT_MALETA: Record<string, string> = { aberta: 'Aberto', acertada: 'Baixado', cancelada: 'Cancelado' };
+const docFmt = (d?: string | null) => { const x = String(d ?? '').replace(/\D/g, ''); return x.length === 11 ? x.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : x.length === 14 ? x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d ?? ''; };
+const telFmt = (t?: string | null) => { const x = String(t ?? '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return x.length === 11 ? x.replace(/(\d{2})(\d{5})(\d{4})/, '($1) $2-$3') : x.length === 10 ? x.replace(/(\d{2})(\d{4})(\d{4})/, '($1) $2-$3') : t ?? ''; };
+/** Colunas da exportação da lista de pedidos (todas as abas). */
+const COLUNAS_PEDIDOS: ColunaExport<any>[] = [
+  { titulo: 'Nº', tipo: 'numero', valor: (m) => m.numero },
+  { titulo: 'Representante', valor: (m) => m.representante },
+  { titulo: 'CPF', valor: (m) => docFmt(m.documento) },
+  { titulo: 'Telefone', valor: (m) => telFmt(m.telefone) },
+  { titulo: 'Cidade', valor: (m) => m.cidade },
+  { titulo: 'UF', valor: (m) => m.uf },
+  { titulo: 'Peças na maleta', tipo: 'numero', valor: (m) => (m.status === 'aberta' ? m.pecas : null) },
+  { titulo: 'Valor em peças', tipo: 'centavos', valor: (m) => (m.status === 'aberta' ? m.valor : m.valorEnviado) },
+  { titulo: 'Valor enviado', tipo: 'centavos', valor: (m) => m.valorEnviado },
+  { titulo: 'Vendido', tipo: 'centavos', valor: (m) => m.valorVendido },
+  { titulo: 'Retirada', tipo: 'data', valor: (m) => m.dataRetirada },
+  { titulo: 'Acerto até', tipo: 'data', valor: (m) => m.dataLimite },
+  { titulo: 'Baixado em', tipo: 'data', valor: (m) => (m.acertadaEm ? String(m.acertadaEm).slice(0, 10) : '') },
+  { titulo: 'Entrega', valor: (m) => (m.entrega === 'envio' ? 'Envio' : 'Retirada') },
+  { titulo: 'Onde está', valor: (m) => (m.status === 'aberta' ? NOME_ETAPA[m.etapa] ?? m.etapa : '') },
+  { titulo: 'Pré-baixa', valor: (m) => (m.prebaixaPagaEm ? 'Boleto pago' : m.prebaixaBoleto ? 'Boleto enviado' : m.prebaixa ? 'Informada' : '') },
+  { titulo: 'Situação', valor: (m) => (m.status === 'aberta' && m.diasAtraso > 0 ? `Atrasado (${m.diasAtraso} dia(s))` : SIT_MALETA[m.status] ?? m.status) },
+];
+const COLUNAS_PEDIDOS_PDF = COLUNAS_PEDIDOS.filter((c) => !['CPF', 'UF', 'Valor enviado', 'Pré-baixa', 'Onde está'].includes(c.titulo));
 
 const sem = (t: unknown) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -61,18 +89,24 @@ export function Maletas() {
       {children}{ordemAtual?.campo === campo ? (ordemAtual.desc ? ' ▼' : ' ▲') : ''}
     </th>
   );
-  const linhasFiltradas = useMemo(() => (q.data ?? []).filter((m) => {
+  const passa = (m: any) => {
     const tem = (k: string, v: unknown) => !col[k]?.trim() || sem(v).includes(sem(col[k].trim()));
     return tem('numero', m.numero) && tem('representante', m.representante) && tem('cidade', m.cidade)
       && (!col.entrega || m.entrega === col.entrega) && (!col.etapa || m.etapa === col.etapa) && (!col.prebaixa || (col.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (col.prebaixa === 'sim') === !!m.prebaixa))
       && (!col.situacao || (col.situacao === 'atrasado' ? m.diasAtraso > 0 : col.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
-  }), [q.data, col]);
-  const linhas = useMemo(() => {
-    if (!ordemAtual) return linhasFiltradas;
+  };
+  const ordenarLista = (lista: any[]) => {
+    if (!ordemAtual) return lista;
     const f = valorOrdem[ordemAtual.campo];
-    return [...linhasFiltradas].sort((a, b) => { const x = f(a), y = f(b); const r = x < y ? -1 : x > y ? 1 : 0; return ordemAtual.desc ? -r : r; });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linhasFiltradas, ordemAtual?.campo, ordemAtual?.desc]);
+    return [...lista].sort((a, b) => { const x = f(a), y = f(b); const r = x < y ? -1 : x > y ? 1 : 0; return ordemAtual.desc ? -r : r; });
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const linhasFiltradas = useMemo(() => (q.data ?? []).filter(passa), [q.data, col]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const linhas = useMemo(() => ordenarLista(linhasFiltradas), [linhasFiltradas, ordemAtual?.campo, ordemAtual?.desc]);
+  // Exportar: busca a aba inteira (sem o limite da tela) e aplica os mesmos filtros e a mesma ordem.
+  const nomeAba: Record<string, string> = { abertas: 'abertos', atrasadas: 'atrasados', vencendo: 'acerto em 7 dias', acertadas: 'baixados', canceladas: 'cancelados' };
+  const obterTodos = async () => ordenarLista((await api<any[]>(`/maletas?${qs}&todos=1`)).filter(passa));
   const total = linhas.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0);
   const baixados = aba === 'acertadas';
   const totalVendido = linhas.reduce((a, m) => a + (m.valorVendido ?? 0), 0);
@@ -109,6 +143,7 @@ export function Maletas() {
         <button className="botao claro">Buscar</button>
         <button type="button" className="botao claro" onClick={() => setFiltrosAbertos(!filtrosAbertos)}>{filtrosAbertos ? 'Esconder filtros' : 'Filtrar colunas'}</button>
         {(filtrando || periodo || buscaAtiva) && <button type="button" className="botao claro" onClick={() => { setCol({}); setPeriodo(''); setDe(''); setAte(''); setBusca(''); setBuscaAtiva(''); }}>Limpar</button>}
+        <BotaoExportar nome={`pedidos-${nomeAba[aba] ?? aba}`} titulo={`Pedidos ${nomeAba[aba] ?? ''}`.trim()} colunas={COLUNAS_PEDIDOS} colunasPdf={COLUNAS_PEDIDOS_PDF} obter={obterTodos} tituloTxt={(m) => `Pedido nº ${m.numero} · ${m.representante}`} rodape={(ls) => `${ls.length} pedido(s) · ${reais(ls.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0))} em peças · ${reais(ls.reduce((a, m) => a + (m.valorVendido ?? 0), 0))} vendido`} />
       </form>
       {faixa && <div className="muted" style={{ fontSize: 13 }}>Período pela {campoTxt}: {faixa[0] ? data(faixa[0]) : 'início'} a {faixa[1] ? data(faixa[1]) : 'hoje'}</div>}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
@@ -174,6 +209,33 @@ function LinkAvulso() {
   );
 }
 
+const SIT_SOLIC: Record<string, string> = { novo: 'Aguardando', atendido: 'Atendido', recusado: 'Recusado' };
+const COLUNAS_SOLIC: ColunaExport<any>[] = [
+  { titulo: 'Nº', tipo: 'numero', valor: (p) => p.numero },
+  { titulo: 'Representante', valor: (p) => p.representante },
+  { titulo: 'Telefone', valor: (p) => telFmt(p.telefone) },
+  { titulo: 'Tipo', valor: (p) => (p.tipo === 'venda' ? 'Venda do catálogo' : 'Reposição') },
+  { titulo: 'Pedido em', valor: (p) => (p.criadoEm ? new Date(p.criadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '') },
+  { titulo: 'Modelos', tipo: 'numero', valor: (p) => p.itens.length },
+  { titulo: 'Peças', tipo: 'numero', valor: (p) => p.itens.reduce((a: number, i: any) => a + i.quantidade, 0) },
+  { titulo: 'Separadas', tipo: 'numero', valor: (p) => p.itens.filter((i: any) => i.separado).length },
+  { titulo: 'Situação', valor: (p) => SIT_SOLIC[p.status] ?? p.status },
+  { titulo: 'Atendido em', valor: (p) => (p.atendidoEm ? new Date(p.atendidoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '') },
+  { titulo: 'Entrega', valor: (p) => (p.tipo === 'venda' ? (p.entrega === 'frete' ? `Frete: ${p.enderecoEntrega ?? ''}` : 'Retira na Aritana') : '') },
+  { titulo: 'Observação', valor: (p) => p.observacao },
+  { titulo: 'Resposta', valor: (p) => p.resposta },
+];
+const COLUNAS_SOLIC_PECAS: ColunaExport<any>[] = [
+  { titulo: 'Pedido', tipo: 'numero', valor: (i) => i.pedido.numero },
+  { titulo: 'Representante', valor: (i) => i.pedido.representante },
+  { titulo: 'Situação do pedido', valor: (i) => SIT_SOLIC[i.pedido.status] ?? i.pedido.status },
+  { titulo: 'Código', valor: (i) => i.codigoBarras },
+  { titulo: 'Ref.', valor: (i) => i.referencia },
+  { titulo: 'Descrição', valor: (i) => i.descricao },
+  { titulo: 'Qtd.', tipo: 'numero', valor: (i) => i.quantidade },
+  { titulo: 'Separada', valor: (i) => (i.separado ? `Sim${i.separadoPor ? ` (${i.separadoPor})` : ''}` : 'Não') },
+];
+
 function PedidosRepresentantes() {
   const qc = useQueryClient();
   const [status, setStatus] = useState('novo');
@@ -212,6 +274,14 @@ function PedidosRepresentantes() {
         <span className="muted" style={{ alignSelf: 'center' }}>A representante pede pelo portal; a resposta aparece para ela no celular.</span>
         <LinkAvulso />
       </div>
+      {!!q.data?.length && (
+        <div className="flex" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="muted">Pedidos:</span>
+          <BotaoExportar nome={`solicitacoes-${status}`} titulo="Solicitações das representantes" colunas={COLUNAS_SOLIC} obter={() => q.data!} tituloTxt={(p: any) => `Pedido nº ${p.numero} · ${p.representante}`} />
+          <span className="muted">Uma linha por peça:</span>
+          <BotaoExportar nome={`solicitacoes-pecas-${status}`} titulo="Solicitações · peças" colunas={COLUNAS_SOLIC_PECAS} obter={() => q.data!.flatMap((p: any) => p.itens.map((i: any) => ({ ...i, pedido: p })))} tituloTxt={(i: any) => `Pedido nº ${i.pedido.numero} · ${i.descricao}`} />
+        </div>
+      )}
       {(responder.error || atenderVenda.error || reabrir.error) && <Erro erro={responder.error ?? atenderVenda.error ?? reabrir.error} />}
       {atenderVenda.data && <div className="aviso ok">Atendido: {atenderVenda.data.como}.</div>}
       {q.isLoading ? <Carregando /> : !q.data?.length ? <div className="cartao vazio">Nenhum pedido.</div> : q.data.map((p) => (

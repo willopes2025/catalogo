@@ -10,10 +10,24 @@ import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 
 const COLUNAS_SALDO = { codigo: (s: any) => s.codigoBarras, ref: (s: any) => s.referencia, descricao: (s: any) => s.descricao, categoria: (s: any) => s.categoria };
 import { Inventario, Etiquetas, Lotes } from './EstoqueExtra';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
 
 interface Local { id: string; nome: string; tipo: string; empresa: string }
 
 const TIPO_MOV: Record<string, string> = { cadastro_criar: 'Peça cadastrada', cadastro_editar: 'Cadastro alterado', cadastro_inativar: 'Peça excluída (inativada)', cadastro_reativar: 'Peça reativada', entrada: 'Entrada', ajuste: 'Ajuste', transferencia: 'Transferência', maleta_envio: 'Foi para maleta', maleta_devolucao: 'Voltou da maleta', venda: 'Vendida', perda: 'Perdida', garantia: 'Garantia', devolucao: 'Devolução' };
+
+const COLUNAS_EXPORT_SALDO: ColunaExport<any>[] = [
+  { titulo: 'Código', valor: (s) => s.codigoBarras },
+  { titulo: 'Referência', valor: (s) => s.referencia },
+  { titulo: 'Descrição', valor: (s) => s.descricao },
+  { titulo: 'Categoria', valor: (s) => s.categoria },
+  { titulo: 'Mínimo', tipo: 'numero', valor: (s) => s.estoqueMinimo },
+  { titulo: 'Quantidade', tipo: 'numero', valor: (s) => s.quantidade },
+  { titulo: 'Em maletas', tipo: 'numero', valor: (s) => s.emMaletas },
+  { titulo: 'Preço', tipo: 'centavos', valor: (s) => s.preco },
+  { titulo: 'Valor (venda)', tipo: 'centavos', valor: (s) => s.quantidade * s.preco },
+];
 
 export function Estoque() {
   const [params] = useSearchParams();
@@ -49,15 +63,6 @@ function Saldos({ locais }: { locais: Local[] }) {
   const tabela = useFiltroColunas<any>(q.data ?? [], COLUNAS_SALDO);
   const pecas = tabela.filtrados.reduce((a, s) => a + s.quantidade, 0);
   const valor = tabela.filtrados.reduce((a, s) => a + s.quantidade * s.preco, 0);
-  const exportar = () => {
-    const nomeLocal = locais.find((l) => l.id === localId)?.nome ?? 'todos os locais';
-    const linhas = [['Código', 'Referência', 'Descrição', 'Categoria', 'Quantidade', 'Em maletas', 'Preço', 'Valor (venda)'], ...tabela.filtrados.map((s) => [s.codigoBarras, s.referencia, s.descricao, s.categoria ?? '', s.quantidade, s.emMaletas, (s.preco / 100).toFixed(2).replace('.', ','), ((s.quantidade * s.preco) / 100).toFixed(2).replace('.', ',')])];
-    const csv = '\ufeff' + linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `estoque-${nomeLocal.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.csv`;
-    a.click();
-  };
   return (
     <>
       {resumo.data && (
@@ -72,7 +77,7 @@ function Saldos({ locais }: { locais: Local[] }) {
         <input placeholder="Buscar: anel, brinco ouro, referência…" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <label className="check"><input type="checkbox" checked={zerados} onChange={(e) => setZerados(e.target.checked)} /> Mostrar também os zerados</label>
         <label className="check"><input type="checkbox" checked={critico} onChange={(e) => setCritico(e.target.checked)} /> Só estoque crítico</label>
-        <button className="botao claro pequeno" disabled={!tabela.filtrados.length} onClick={exportar}>Exportar (Excel/CSV)</button>
+        <BotaoExportar nome={`estoque-${locais.find((l) => l.id === localId)?.nome ?? 'todos-os-locais'}`} titulo={`Estoque · ${locais.find((l) => l.id === localId)?.nome ?? 'todos os locais'}`} colunas={COLUNAS_EXPORT_SALDO} obter={() => tabela.filtrados} tituloTxt={(s) => `${s.referencia} · ${s.descricao}`} rodape={(ls) => `${ls.length} produto(s) · ${ls.reduce((a, s) => a + s.quantidade, 0)} peça(s) · ${reais(ls.reduce((a, s) => a + s.quantidade * s.preco, 0))} em venda`} />
       </div>
       {q.data && <div className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>{tabela.filtrados.length} produto(s) · {pecas} peça(s) · {reais(valor)} em venda{!localId && zerados && q.data.length >= 300 ? ' · mostrando os primeiros 300; escolha um local ou busque para ver o resto' : ''}</div>}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (

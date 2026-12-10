@@ -92,7 +92,7 @@ export class VendasController {
   // ───── Vendas ─────
 
   @Get('vendas')
-  async listar(@Usuario() u: UsuarioLogado, @Query('tipo') tipo?: string, @Query('aba') aba = 'concluidas', @Query('de') de?: string, @Query('ate') ate?: string, @Query('caixaId') caixaId?: string, @Query('localId') localId?: string, @Query('empresaId') empresaId?: string) {
+  async listar(@Usuario() u: UsuarioLogado, @Query('tipo') tipo?: string, @Query('aba') aba = 'concluidas', @Query('de') de?: string, @Query('ate') ate?: string, @Query('caixaId') caixaId?: string, @Query('localId') localId?: string, @Query('empresaId') empresaId?: string, @Query('todos') todos?: string) {
     if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
     const f: SQL[] = [eq(vendas.status, aba === 'canceladas' ? 'cancelada' : 'concluida')];
     if (tipo) f.push(eq(vendas.tipo, tipo));
@@ -109,7 +109,7 @@ export class VendasController {
       .leftJoin(usuarios, eq(usuarios.id, vendas.vendedorId))
       .where(and(...f))
       .orderBy(desc(vendas.criadoEm))
-      .limit(300);
+      .limit(todos === '1' ? 50000 : 300);
     return { itens, total: itens.reduce((a, v) => a + v.total, 0) };
   }
 

@@ -10,6 +10,26 @@ import { soVazios, useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
+import { BotaoExportar } from '../componentes/BotaoExportar';
+import type { ColunaExport } from '../componentes/Exportar';
+
+const COLUNAS_CADASTRO: ColunaExport<any>[] = [
+  { titulo: 'Nome', valor: (r) => r.nome },
+  { titulo: 'Nome fantasia', valor: (r) => r.nomeFantasia },
+  { titulo: 'CPF/CNPJ', valor: (r) => documento(r.documento) },
+  { titulo: 'RG', valor: (r) => r.rg },
+  { titulo: 'Nascimento', tipo: 'data', valor: (r) => r.nascimento },
+  { titulo: 'Telefone', valor: (r) => (r.telefone1 ? telefone(r.telefone1) : '') },
+  { titulo: 'Telefone 2', valor: (r) => (r.telefone2 ? telefone(r.telefone2) : '') },
+  { titulo: 'E-mail', valor: (r) => r.email },
+  { titulo: 'Instagram', valor: (r) => r.instagram },
+  { titulo: 'Endereço', valor: (r) => [[r.logradouro, r.numero].filter(Boolean).join(', '), r.complemento, r.bairro].filter(Boolean).join(' - ') },
+  { titulo: 'Cidade', valor: (r) => r.cidade },
+  { titulo: 'UF', valor: (r) => r.uf },
+  { titulo: 'CEP', valor: (r) => r.cep },
+  { titulo: 'Situação', valor: (r) => r.status },
+  { titulo: 'Cadastro', tipo: 'data', valor: (r) => (r.criadoEm ? String(r.criadoEm).slice(0, 10) : '') },
+];
 
 type Tipo = 'cliente' | 'fornecedor' | 'transportadora' | 'assistencia';
 const NOMES: Record<Tipo, [string, string]> = {
@@ -33,6 +53,7 @@ export function Cadastros() {
       <form className="busca" onSubmit={(e) => { e.preventDefault(); setAtiva(busca); }}>
         <input placeholder="Nome, documento, telefone ou cidade" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="botao claro">Buscar</button>
+        <BotaoExportar nome={NOMES[tipo][0]} titulo={NOMES[tipo][0]} colunas={COLUNAS_CADASTRO} colunasPdf={COLUNAS_CADASTRO.filter((c) => ['Nome', 'CPF/CNPJ', 'Telefone', 'E-mail', 'Endereço', 'Cidade', 'UF', 'CEP'].includes(c.titulo))} obter={() => api<any[]>('/pessoas/exportar', { corpo: { tipo, busca: ativa || undefined } })} tituloTxt={(r) => r.nome} />
       </form>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhum cadastro.</div> : (
         <table className="tabela">

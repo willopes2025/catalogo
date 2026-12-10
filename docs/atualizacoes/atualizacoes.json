@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-10T19:05:16-03:00",
+  "atualizadoEm": "2026-12-10T19:21:01-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -25,6 +25,18 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "CRM: trocar o nome de um card agora fica registrado no histórico (quem trocou, de qual nome para qual). E aprovar uma candidata cujo card caiu no contato de outra pessoa não troca mais o cadastro dessa outra pessoa."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Pedidos: botão \"Exportar\" em todas as abas (Abertos, Atrasados, Acerto em 7 dias, Baixados e Cancelados) em Excel, CSV, TXT ou PDF. Sai a aba inteira com os filtros e a ordem da tela, com CPF e telefone da representante. Nas Solicitações das representantes dá para exportar os pedidos ou uma linha por peça (bom para separar)."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Exportar em Excel, CSV, TXT ou PDF também no Catálogo de produtos (todos os do filtro, não só a página), no Estoque e nas Ordens de serviço da Garantia."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Exportar em Excel, CSV, TXT ou PDF em Cadastros (clientes, fornecedores, transportadoras e assistências), Vendas e Pedidos pelo link do catálogo."
         }
       ]
     },

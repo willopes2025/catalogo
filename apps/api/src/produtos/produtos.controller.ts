@@ -54,9 +54,9 @@ export class ProdutosController {
 
   @Get()
   @Permissao('produtos', 'ver')
-  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string) {
-    const pagina = Math.max(1, Number(paginaQ) || 1);
-    const porPagina = 50;
+  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string, @Query('todos') todos?: string) {
+    const pagina = todos === '1' ? 1 : Math.max(1, Number(paginaQ) || 1);
+    const porPagina = todos === '1' ? 50000 : 50; // todos=1: exportação
     const f: SQL[] = [];
     // situacao: ativos (padrão), inativos ou todos; "inativos=1" (antigo) = todos.
     if (situacao === 'inativos') f.push(eq(produtos.ativo, false));

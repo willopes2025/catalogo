@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, lerSessao, pode } from '../api';
 import { centavosParaTexto, data, dataHora, paraCentavos, reais, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
-import { exportarXlsx } from '../componentes/Exportar';
+import type { ColunaExport } from '../componentes/Exportar';
+import { BotaoExportar } from '../componentes/BotaoExportar';
 
 const TIPO: Record<string, string> = { garantia: 'Garantia', conserto: 'Conserto', interna: 'Interna', orcamento: 'Orçamento' };
 
@@ -47,7 +48,7 @@ function Lista({ filtro, abrir }: { filtro: 'abertas' | 'todas'; abrir: (id: str
   if (q.error) return <Erro erro={q.error} />;
   const l = q.data!;
   const atrasadas = l.filter((o) => o.previsao && o.previsao < new Date().toISOString().slice(0, 10) && ['aberta', 'na_assistencia'].includes(o.status)).length;
-  const excel = () => exportarXlsx('ordens-de-servico', [
+  const colunasOs: ColunaExport<any>[] = [
     { titulo: 'Nº', tipo: 'numero', valor: (o: any) => o.numero },
     { titulo: 'Tipo', valor: (o: any) => TIPO[o.tipo] ?? o.tipo },
     { titulo: 'Peça', valor: (o: any) => o.produto },
@@ -62,10 +63,10 @@ function Lista({ filtro, abrir }: { filtro: 'abertas' | 'todas'; abrir: (id: str
     { titulo: 'Previsão', tipo: 'data', valor: (o: any) => o.previsao },
     { titulo: 'Situação', valor: (o: any) => STATUS[o.status]?.[1] ?? o.status },
     { titulo: 'Decisão', valor: (o: any) => (o.decisao ? DECISAO[o.decisao] : '') },
-  ], l, 'Ordens de serviço');
+  ];
   return (
     <div className="coluna">
-      {l.length > 0 && <div className="flex" style={{ justifyContent: 'flex-end' }}><button className="botao claro pequeno" onClick={excel}>Exportar Excel</button></div>}
+      {l.length > 0 && <div className="flex" style={{ justifyContent: 'flex-end' }}><BotaoExportar nome="ordens-de-servico" titulo="Ordens de serviço" colunas={colunasOs} colunasPdf={colunasOs.filter((c) => !['Referência', 'Maleta', 'Decisão'].includes(c.titulo))} obter={() => l} tituloTxt={(o) => `OS nº ${o.numero}`} /></div>}
       {filtro === 'abertas' && (
         <div className="grade g4">
           <Indicador rotulo="Abertas" valor={l.filter((o) => o.status === 'aberta').length} />

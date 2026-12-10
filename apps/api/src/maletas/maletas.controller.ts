@@ -57,7 +57,7 @@ export class MaletasController {
 
   @Get()
   @Permissao('maletas', 'ver')
-  async listar(@Query('aba') aba = 'abertas', @Query('busca') busca?: string, @Query('representanteId') representanteId?: string, @Query('de') de?: string, @Query('ate') ate?: string, @Query('campoData') campoData?: string) {
+  async listar(@Query('aba') aba = 'abertas', @Query('busca') busca?: string, @Query('representanteId') representanteId?: string, @Query('de') de?: string, @Query('ate') ate?: string, @Query('campoData') campoData?: string, @Query('todos') todos?: string) {
     const h = hoje();
     const f: SQL[] = [];
     // Período: pela data de retirada (padrão), pelo prazo do acerto ou pelo dia em que foi baixado.
@@ -83,6 +83,9 @@ export class MaletasController {
         representante: pessoas.nome,
         representanteId: pessoas.id,
         cidade: pessoas.cidade,
+        uf: pessoas.uf,
+        telefone: pessoas.telefone1,
+        documento: pessoas.documento,
         status: maletas.status,
         dataRetirada: maletas.dataRetirada,
         dataLimite: maletas.dataLimite,
@@ -106,7 +109,7 @@ export class MaletasController {
       .where(f.length ? and(...f) : undefined)
       .groupBy(maletas.id, pessoas.id)
       .orderBy(aba === 'acertadas' || aba === 'canceladas' ? desc(maletas.numero) : maletas.dataLimite)
-      .limit(comPeriodo ? 3000 : 300);
+      .limit(todos === '1' ? 50000 : comPeriodo ? 3000 : 300); // todos=1: exportação
   }
 
   @Get('situacao/:representanteId')
