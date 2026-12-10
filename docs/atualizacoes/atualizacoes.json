@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-10T11:30:00-03:00",
+  "atualizadoEm": "2026-12-10T18:53:53-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -17,6 +17,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Quem não tem o Início entra direto no primeiro módulo que o setor pode ver (antes ia sempre para Cobrança ou Meu ponto)."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Representantes: marque as revendedoras (ou \"Selecionar todas\") e exporte o cadastro completo em Excel, CSV, TXT ou PDF."
         }
       ]
     },

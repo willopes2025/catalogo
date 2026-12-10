@@ -153,6 +153,51 @@ export class PessoasController {
     return { itens: linhas, total, pagina, porPagina };
   }
 
+  /**
+   * Dados de cadastro completos para exportar (Excel, CSV, TXT ou PDF): as marcadas (ids) ou todas do filtro.
+   * Fica registrado na auditoria (dados pessoais / LGPD).
+   */
+  @Post('exportar')
+  async exportar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(z.object({
+      tipo: z.enum(TIPOS as unknown as [string, ...string[]]).default('representante'),
+      ids: z.array(z.string().uuid()).max(5000).optional(),
+      busca: z.string().max(100).optional(),
+      status: z.string().max(20).optional(),
+    }), body);
+    const tipo = d.tipo as TipoPessoa;
+    this.exigir(u, tipo, 'ver');
+    const lider = alias(pessoas, 'lider');
+    const filtros: SQL[] = [eq(pessoas.tipo, tipo)];
+    if (d.ids?.length) filtros.push(inArray(pessoas.id, d.ids));
+    else {
+      if (d.status) filtros.push(eq(pessoas.status, d.status as 'ativo'));
+      if (d.busca?.trim()) {
+        const dig = soDigitos(d.busca);
+        const ors: SQL[] = [buscaNome([pessoas.nome, pessoas.nomeFantasia, pessoas.cidade], d.busca)!];
+        if (dig.length >= 3) ors.push(ilike(pessoas.documento, `%${dig}%`), ilike(pessoas.telefone1, `%${dig}%`));
+        filtros.push(or(...ors)!);
+      }
+    }
+    const linhas = await this.db
+      .select({
+        nome: pessoas.nome, nomeFantasia: pessoas.nomeFantasia, tipoDocumento: pessoas.tipoDocumento, documento: pessoas.documento, rg: pessoas.rg,
+        nascimento: pessoas.nascimento, estadoCivil: pessoas.estadoCivil, profissao: pessoas.profissao,
+        telefone1: pessoas.telefone1, telefone2: pessoas.telefone2, telefone3: pessoas.telefone3, email: pessoas.email, instagram: pessoas.instagram,
+        cep: pessoas.cep, logradouro: pessoas.logradouro, numero: pessoas.numero, complemento: pessoas.complemento, bairro: pessoas.bairro, cidade: pessoas.cidade, uf: pessoas.uf,
+        modeloTrabalho: pessoas.modeloTrabalho, nivel: niveis.nome, lider: lider.nome, limiteCredito: pessoas.limiteCredito, chavePix: pessoas.chavePix,
+        status: pessoas.status, bloqueado: pessoas.bloqueado, criadoEm: pessoas.criadoEm, idJueri: pessoas.idJueri,
+      })
+      .from(pessoas)
+      .leftJoin(niveis, eq(niveis.id, pessoas.nivelId))
+      .leftJoin(lider, eq(lider.id, pessoas.liderId))
+      .where(and(...filtros))
+      .orderBy(asc(pessoas.nome))
+      .limit(5000);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'exportar', entidade: 'pessoas', dados: { tipo, quantidade: linhas.length, marcadas: d.ids?.length ?? null, busca: d.busca ?? null, status: d.status ?? null } });
+    return linhas;
+  }
+
   @Get(':id')
   async obter(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
     const lider = alias(pessoas, 'lider');

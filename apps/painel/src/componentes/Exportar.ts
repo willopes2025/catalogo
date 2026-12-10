@@ -121,3 +121,20 @@ ${rodape ? `<tfoot><tr><td colspan="${colunas.length}">${esc(rodape)}</td></tr><
   w.document.write(html);
   w.document.close();
 }
+
+/** TXT: uma ficha por linha da tabela ("Campo: valor"), separadas por uma linha em branco. Abre em qualquer celular. */
+export function exportarTxt<T>(nome: string, colunas: ColunaExport<T>[], linhas: T[], titulo?: (l: T) => string) {
+  const fmt = (c: ColunaExport<T>, l: T) => {
+    const v = c.valor(l);
+    if (v == null || v === '') return '';
+    if (c.tipo === 'centavos') return (Number(v) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    if (c.tipo === 'data') return dataBR(String(v));
+    return String(v);
+  };
+  const blocos = linhas.map((l, i) => {
+    const cab = titulo ? `${i + 1}. ${titulo(l)}` : `${i + 1}.`;
+    const campos = colunas.map((c) => [c.titulo, fmt(c, l)] as const).filter(([, v]) => v).map(([t, v]) => `${t}: ${v}`);
+    return [cab, '-'.repeat(Math.min(60, cab.length)), ...campos].join('\r\n');
+  });
+  baixar('﻿' + blocos.join('\r\n\r\n') + '\r\n', 'text/plain;charset=utf-8', nomeArquivo(nome, 'txt'));
+}

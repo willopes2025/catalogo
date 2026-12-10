@@ -14,6 +14,7 @@ import { ExtratoCredito } from '../componentes/CreditoPessoa';
 import { LinksPessoa } from '../componentes/LinksPessoa';
 import { AsaasPessoa } from '../componentes/AsaasPessoa';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
+import { exportarCsv, exportarPdf, exportarTxt, exportarXlsx, type ColunaExport } from '../componentes/Exportar';
 
 interface Linha {
   id: string; nome: string; documento: string | null; telefone1: string | null; cidade: string | null; uf: string | null;
@@ -22,6 +23,36 @@ interface Linha {
 }
 
 const MODELOS: Record<string, string> = { consignado: 'Consignado', revenda: 'Revenda', afiliado: 'Afiliada' };
+const SITUACAO: Record<string, string> = { ativo: 'Ativa', triagem: 'Em triagem', inativo: 'Inativa', recusado: 'Recusada' };
+
+type Cadastro = Record<string, any>;
+const endereco = (r: Cadastro) => [[r.logradouro, r.numero].filter(Boolean).join(', '), r.complemento, r.bairro].filter(Boolean).join(' - ');
+/** Colunas do cadastro na exportação (mesmas para Excel, CSV, TXT e PDF). */
+const COLUNAS_CADASTRO: ColunaExport<Cadastro>[] = [
+  { titulo: 'Nome', valor: (r) => r.nome },
+  { titulo: 'CPF/CNPJ', valor: (r) => documento(r.documento) },
+  { titulo: 'RG', valor: (r) => r.rg },
+  { titulo: 'Nascimento', tipo: 'data', valor: (r) => r.nascimento },
+  { titulo: 'Estado civil', valor: (r) => r.estadoCivil },
+  { titulo: 'Profissão', valor: (r) => r.profissao },
+  { titulo: 'Telefone', valor: (r) => (r.telefone1 ? telefone(r.telefone1) : '') },
+  { titulo: 'Telefone 2', valor: (r) => (r.telefone2 ? telefone(r.telefone2) : '') },
+  { titulo: 'E-mail', valor: (r) => r.email },
+  { titulo: 'Instagram', valor: (r) => r.instagram },
+  { titulo: 'Endereço', valor: endereco },
+  { titulo: 'Cidade', valor: (r) => r.cidade },
+  { titulo: 'UF', valor: (r) => r.uf },
+  { titulo: 'CEP', valor: (r) => r.cep },
+  { titulo: 'Modelo', valor: (r) => (r.modeloTrabalho ? MODELOS[r.modeloTrabalho] ?? r.modeloTrabalho : '') },
+  { titulo: 'Nível', valor: (r) => r.nivel },
+  { titulo: 'Líder', valor: (r) => r.lider },
+  { titulo: 'Limite de crédito', tipo: 'centavos', valor: (r) => r.limiteCredito },
+  { titulo: 'Chave Pix', valor: (r) => r.chavePix },
+  { titulo: 'Situação', valor: (r) => `${SITUACAO[r.status] ?? r.status}${r.bloqueado ? ' (bloqueada)' : ''}` },
+  { titulo: 'Cadastro', tipo: 'data', valor: (r) => (r.criadoEm ? String(r.criadoEm).slice(0, 10) : '') },
+];
+/** No PDF (página deitada) cabem menos colunas: as de contato e endereço. */
+const COLUNAS_PDF = COLUNAS_CADASTRO.filter((c) => ['Nome', 'CPF/CNPJ', 'Telefone', 'E-mail', 'Endereço', 'Cidade', 'UF', 'CEP', 'Modelo', 'Situação'].includes(c.titulo));
 
 export function Representantes() {
   const [params, setParams] = useSearchParams();
@@ -32,6 +63,31 @@ export function Representantes() {
     queryKey: ['representantes', params.toString()],
     queryFn: () => api<{ itens: Linha[]; total: number }>(`/pessoas?tipo=representante&${params.toString()}`),
   });
+  // Seleção para exportar: marcadas uma a uma, ou "todas" as do filtro (inclui as outras páginas).
+  const [marcadas, setMarcadas] = useState<string[]>([]);
+  const [todas, setTodas] = useState(false);
+  const [exportando, setExportando] = useState<string | null>(null);
+  const [erroExp, setErroExp] = useState<unknown>(null);
+  useEffect(() => { setMarcadas([]); setTodas(false); }, [params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pagina = q.data?.itens ?? [];
+  const paginaToda = pagina.length > 0 && pagina.every((r) => marcadas.includes(r.id));
+  const qtd = todas ? q.data?.total ?? 0 : marcadas.length;
+  const exportar = async (formato: 'xlsx' | 'csv' | 'txt' | 'pdf') => {
+    setExportando(formato);
+    setErroExp(null);
+    try {
+      const linhas = await api<Cadastro[]>('/pessoas/exportar', { corpo: todas ? { tipo: 'representante', busca: params.get('busca') ?? undefined, status: params.get('status') ?? undefined } : { tipo: 'representante', ids: marcadas } });
+      const nome = 'revendedoras-cadastro';
+      if (formato === 'xlsx') exportarXlsx(nome, COLUNAS_CADASTRO, linhas, 'Revendedoras');
+      else if (formato === 'csv') exportarCsv(nome, COLUNAS_CADASTRO, linhas);
+      else if (formato === 'txt') exportarTxt(nome, COLUNAS_CADASTRO, linhas, (r) => r.nome);
+      else exportarPdf('Revendedoras · cadastro', `${linhas.length} revendedora(s) · ${new Date().toLocaleDateString('pt-BR')}`, COLUNAS_PDF, linhas);
+    } catch (e) {
+      setErroExp(e);
+    } finally {
+      setExportando(null);
+    }
+  };
 
   return (
     <>
@@ -83,13 +139,26 @@ export function Representantes() {
       ) : q.data!.itens.length === 0 ? (
         <div className="cartao vazio">Nenhuma representante encontrada.</div>
       ) : (
+        <>
+        {qtd > 0 && (
+          <div className="cartao flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+            <b>{qtd} selecionada(s)</b>
+            {!todas && paginaToda && (q.data?.total ?? 0) > pagina.length && <button className="botao claro pequeno" onClick={() => setTodas(true)}>Selecionar todas as {q.data!.total}</button>}
+            {todas && <span className="muted">Todas as do filtro, inclusive das outras páginas.</span>}
+            <span className="muted">Exportar:</span>
+            {(['xlsx', 'csv', 'txt', 'pdf'] as const).map((f) => <button key={f} className="botao pequeno" disabled={!!exportando} onClick={() => void exportar(f)}>{exportando === f ? 'Gerando…' : f === 'xlsx' ? 'Excel (.xlsx)' : f.toUpperCase()}</button>)}
+            <button className="botao claro pequeno" onClick={() => { setMarcadas([]); setTodas(false); }}>Limpar seleção</button>
+            {erroExp != null && <Erro erro={erroExp} />}
+          </div>
+        )}
         <table className="tabela">
           <thead>
-            <tr><th>Nome</th><th>Cidade</th><th>Telefone</th><th>Modelo</th><th>Nível</th><th>Líder</th><th className="num">Limite</th><th>Maleta</th><th>Financeiro</th><th>Situação</th><th>Cadastro</th></tr>
+            <tr><th style={{ width: 32 }}><input type="checkbox" aria-label="Selecionar todas desta página" style={{ width: 'auto' }} checked={todas || paginaToda} onChange={() => { if (todas || paginaToda) { setMarcadas([]); setTodas(false); } else setMarcadas([...new Set([...marcadas, ...pagina.map((r) => r.id)])]); }} /></th><th>Nome</th><th>Cidade</th><th>Telefone</th><th>Modelo</th><th>Nível</th><th>Líder</th><th className="num">Limite</th><th>Maleta</th><th>Financeiro</th><th>Situação</th><th>Cadastro</th></tr>
           </thead>
           <tbody>
             {q.data!.itens.map((r) => (
               <tr key={r.id} className="clicavel" onClick={() => navegar(`/rede/${r.id}`)}>
+                <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.nome}`} style={{ width: 'auto' }} checked={todas || marcadas.includes(r.id)} onChange={() => { if (todas) { setTodas(false); setMarcadas(pagina.map((x) => x.id).filter((x) => x !== r.id)); } else setMarcadas(marcadas.includes(r.id) ? marcadas.filter((x) => x !== r.id) : [...marcadas, r.id]); }} /></td>
                 <td><b>{r.nome}</b><div className="muted">{documento(r.documento)}</div></td>
                 <td>{[r.cidade, r.uf].filter(Boolean).join(' · ')}</td>
                 <td>{telefone(r.telefone1)}</td>
@@ -105,6 +174,7 @@ export function Representantes() {
             ))}
           </tbody>
         </table>
+        </>
       )}
     </>
   );

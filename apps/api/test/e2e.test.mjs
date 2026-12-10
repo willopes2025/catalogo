@@ -6657,3 +6657,17 @@ test('permissões por setor: listas de apoio liberadas para quem precisa, grupo 
   if (total.length === 1) assert.equal((await chamar('DELETE', `/grupos/${total[0].id}`)).status, 400, 'único acesso total não sai');
   await ok('PATCH', `/usuarios/${u.id}`, { ativo: false });
 });
+
+test('exportar cadastro das revendedoras: pelas marcadas ou por todas do filtro', async () => {
+  const a = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Exporta Ana Teste', documento: '52998224725', telefone1: '27999990001', email: 'ana.exporta@teste.local', cidade: 'Vila Velha', uf: 'ES' });
+  const b = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Exporta Bia Teste', telefone1: '27999990002' });
+  const so = await ok('POST', '/pessoas/exportar', { tipo: 'representante', ids: [a.id] });
+  assert.equal(so.length, 1);
+  assert.equal(so[0].nome, 'Exporta Ana Teste');
+  assert.equal(so[0].email, 'ana.exporta@teste.local');
+  assert.equal(so[0].cidade, 'Vila Velha');
+  const filtro = await ok('POST', '/pessoas/exportar', { tipo: 'representante', busca: 'Exporta' });
+  assert.deepEqual(filtro.map((x) => x.nome).sort(), ['Exporta Ana Teste', 'Exporta Bia Teste']);
+  assert.ok((await ok('POST', '/pessoas/exportar', { tipo: 'representante' })).length >= 2, 'sem filtro: todas');
+  void b;
+});
