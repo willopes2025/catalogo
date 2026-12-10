@@ -98,6 +98,7 @@ const metaSim = {
 
 const hubChamados = [];
 const wide = { carteiras: [], baixas: [] };
+const pagbank = { pedidos: new Map(), edi: {}, n: 0 };
 function responder(res, status, corpo) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(corpo));
@@ -114,6 +115,38 @@ http
       corpo = { bruto: txt.slice(0, 200) }; // multipart (upload de mídia)
     }
     const url = new URL(req.url, 'http://x');
+    // ── PagBank: pedidos (Pix/boleto) e extrato EDI ──
+    if (url.pathname === '/pagbank/orders' && req.method === 'POST') {
+      if (req.headers.authorization !== 'Bearer pb-teste') return responder(res, 401, { error_messages: [{ description: 'token' }] });
+      const id = `ORDE_SIM${++pagbank.n}`;
+      const ped = { id, reference_id: corpo.reference_id, corpo, qr_codes: corpo.qr_codes ? [{ id: `QRCO_${pagbank.n}`, text: `00020101PIXPAGBANK${pagbank.n}`, links: [{ rel: 'QRCODE.PNG', href: `http://localhost:3199/pagbank/qr/${pagbank.n}.png` }] }] : [], charges: corpo.charges ? [{ id: `CHAR_${pagbank.n}`, status: 'WAITING', amount: corpo.charges[0].amount, payment_method: { type: 'BOLETO', boleto: { formatted_barcode: '00190.00009 01234.567890 12345.678901 1 00000000000000', due_date: corpo.charges[0].payment_method.boleto.due_date } }, links: [{ rel: 'SELF', media: 'application/pdf', href: `http://localhost:3199/pagbank/boleto/${pagbank.n}.pdf` }] }] : [] };
+      pagbank.pedidos.set(id, ped);
+      return responder(res, 201, ped);
+    }
+    if (url.pathname.startsWith('/pagbank/orders/') && req.method === 'GET') {
+      const ped = pagbank.pedidos.get(url.pathname.split('/').pop());
+      return ped ? responder(res, 200, ped) : responder(res, 404, { error_messages: [{ description: 'not found' }] });
+    }
+    if (url.pathname.startsWith('/pagbank/charges/') && url.pathname.endsWith('/cancel')) {
+      for (const p of pagbank.pedidos.values()) for (const c of p.charges) if (url.pathname.includes(c.id)) c.status = 'CANCELED';
+      return responder(res, 200, {});
+    }
+    if (url.pathname === '/__pagbank/pagar') {
+      const ped = pagbank.pedidos.get(url.searchParams.get('id'));
+      if (!ped) return responder(res, 404, {});
+      const valor = ped.corpo.qr_codes?.[0]?.amount?.value ?? ped.corpo.charges?.[0]?.amount?.value;
+      if (ped.charges.length) Object.assign(ped.charges[0], { status: 'PAID', paid_at: '2026-12-09T10:00:00-03:00', amount: { value: valor, summary: { paid: valor } } });
+      else ped.charges = [{ id: `CHAR_P${pagbank.n}`, status: 'PAID', paid_at: '2026-12-09T10:00:00-03:00', amount: { value: valor, summary: { paid: valor } }, payment_method: { type: 'PIX' } }];
+      return responder(res, 200, ped);
+    }
+    if (url.pathname === '/__pagbank/edi' && req.method === 'POST') { pagbank.edi[corpo.data] = corpo.linhas; return responder(res, 200, { ok: true }); }
+    if (url.pathname === '/__pagbank') return responder(res, 200, { pedidos: [...pagbank.pedidos.values()] });
+    if (url.pathname.startsWith('/pagbank-edi/movement/v3.00/financial/')) {
+      if (req.headers.authorization !== `Basic ${Buffer.from('123:edi-teste').toString('base64')}`) return responder(res, 401, {});
+      const d = url.pathname.split('/').pop();
+      res.setHeader('validado', 'TRUE');
+      return responder(res, 200, { detalhes: pagbank.edi[d] ?? [], pagination: { totalPages: 1 } });
+    }
     // ── Wide Cobranças: API pública (x-api-key) ──
     if (url.pathname === '/__wide') return responder(res, 200, wide);
     if (url.pathname.startsWith('/wide/v1/api/')) {

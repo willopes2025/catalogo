@@ -64,6 +64,20 @@ export const INTEGRACOES: Integracao[] = [
     ],
   },
   {
+    chave: 'pagbank',
+    nome: 'PagBank',
+    descricao: '1) Pix e boleto pelo PagBank, com baixa automática quando a pessoa paga. 2) Conciliação da maquininha: todo dia o sistema lê o extrato do PagBank, casa cada pagamento de cartão com o "cartão a receber" da venda e dá baixa, lançando a taxa. Para o dinheiro cair na conta certa, tenha no Financeiro uma conta com "PagBank" no nome.',
+    ondeConseguir: 'Cobrança: conta PagBank da Aritana › Venda online › Integrações › Gerar token (se já existir, peça o atual por e-mail: gerar outro derruba o antigo). Extrato da maquininha (EDI): o usuário é o número do estabelecimento e o token da API EDI é pedido ao PagBank (developer.pagbank.com.br › EDI).',
+    campos: [
+      { nome: 'PAGBANK_AMBIENTE', rotulo: 'Ambiente da cobrança', opcoes: [['producao', 'Produção'], ['sandbox', 'Testes (sandbox)']] },
+      { nome: 'PAGBANK_TOKEN', rotulo: 'Token de integração (Pix e boleto)', secreto: true },
+      { nome: 'PAGBANK_PADRAO', rotulo: 'Banco já marcado ao gerar boleto/Pix', opcoes: [['nao', 'Asaas'], ['sim', 'PagBank']], ajuda: 'Na hora de emitir dá para trocar. Cobranças automáticas, split das consultoras e boletos da maleta continuam no Asaas.' },
+      { nome: 'PAGBANK_WEBHOOK_TOKEN', rotulo: 'Token do aviso de pagamento', secreto: true, gerar: true, ajuda: 'Gere uma vez. O sistema manda o endereço do aviso em cada cobrança; não precisa cadastrar nada no PagBank.' },
+      { nome: 'PAGBANK_EDI_USUARIO', rotulo: 'Extrato EDI: nº do estabelecimento' },
+      { nome: 'PAGBANK_EDI_TOKEN', rotulo: 'Extrato EDI: token da API EDI', secreto: true },
+    ],
+  },
+  {
     chave: 'cra',
     nome: 'Protesto (CRA21 / P21)',
     descricao: 'Manda títulos vencidos a protesto pela Central de Remessa de Arquivos do estado, acompanha o cartório e pede o cancelamento quando a pessoa paga.',

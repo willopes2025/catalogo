@@ -6684,3 +6684,60 @@ test('exportação das listas: pedidos (todas as abas), produtos e vendas aceita
   assert.ok(Array.isArray((await ok('GET', '/vendas?todos=1')).itens));
   assert.ok(Array.isArray(await ok('POST', '/pessoas/exportar', { tipo: 'cliente' })));
 });
+
+test('PagBank: Pix e boleto pelo PagBank com baixa pelo aviso e pela conferência; extrato da maquininha baixa o cartão a receber e lança a taxa', async () => {
+  const emp = (await ok('GET', '/empresas'))[0];
+  const bancos = await ok('GET', '/financeiro/bancos-cobranca');
+  assert.equal(bancos.pagbank, true);
+  assert.equal(bancos.edi, true);
+  const conta = await ok('POST', '/financeiro/contas', { empresaId: ctx.loja.empresaId ?? emp.id, nome: 'PagBank E2E', tipo: 'carteira' });
+  const endereco = { cep: '29101010', logradouro: 'Avenida Champagnat', numero: '300', bairro: 'Centro', cidade: 'Vila Velha', uf: 'ES' };
+  const p = await ok('POST', '/pessoas', { tipo: 'cliente', nome: 'Paula PagBank', documento: cpfTeste(998877), telefone1: '27991112233', email: 'paula@pagbank.teste', ...endereco });
+  const venc = new Date(Date.now() + 5 * 86400_000 - 3 * 3600_000).toISOString().slice(0, 10);
+  const [tPix] = [await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: p.id, descricao: 'Pix PagBank E2E', valor: 15000, vencimento: venc })].flat();
+  const pix = await ok('POST', `/financeiro/titulos/${tPix.id}/cobranca`, { tipo: 'PIX', banco: 'pagbank' });
+  assert.match(pix.id, /^pagbank:ORDE_/);
+  assert.match(pix.pixCopiaCola, /PIXPAGBANK/);
+  // Pagou: o aviso chega e o sistema confere o pedido na API antes de baixar.
+  await fetch(`http://localhost:3199/__pagbank/pagar?id=${pix.id.slice(8)}`);
+  const aviso = await (await fetch(API + '/webhooks/pagbank', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pix.id.slice(8) }) })).json();
+  assert.equal(aviso.resultado, 'baixado');
+  const pago = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos')).itens.find((t) => t.id === tPix.id);
+  assert.equal(pago.status, 'pago');
+  // Boleto: exige endereço; pago sem aviso, a situação consultada já baixa.
+  const [tBol] = [await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: p.id, descricao: 'Boleto PagBank E2E', valor: 22000, vencimento: venc })].flat();
+  const bol = await ok('POST', `/financeiro/titulos/${tBol.id}/cobranca`, { tipo: 'BOLETO', banco: 'pagbank' });
+  assert.match(bol.url, /boleto/);
+  assert.ok(bol.linhaDigitavel);
+  await fetch(`http://localhost:3199/__pagbank/pagar?id=${bol.id.slice(8)}`);
+  const sit = await ok('GET', `/financeiro/titulos/${tBol.id}/cobranca`);
+  assert.equal(sit.baixado, true);
+  assert.match(sit.texto, /PagBank/);
+  // Maquininha: venda no crédito 2x pela PagBank; o extrato traz a 1ª parcela paga com taxa.
+  const [a] = ctx.pv;
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, motivo: 'Teste PagBank', itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }] });
+  if (!(await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`)).aberto) await ok('POST', '/caixas/abrir', { localId: ctx.loja.id, valorAbertura: 0 });
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'credito', valor: a.preco, parcelas: 2, maquininha: 'PagBank' }] });
+  const parcelas = (await ok('GET', '/financeiro/titulos?tipo=receber')).itens.filter((t) => t.descricao.startsWith(`Venda nº ${v.numero}`)).sort((x, y) => x.parcela - y.parcela);
+  assert.equal(parcelas.length, 2);
+  const diaVenda = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+  const bruto = parcelas[0].valor / 100;
+  await fetch('http://localhost:3199/__pagbank/edi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: ontem, linhas: [
+    { codigo_transacao: 'TX-E2E-1', parcela: 1, quantidade_parcela: 2, valor_parcela: bruto, valor_liquido_transacao: +(bruto * 0.96).toFixed(2), meio_pagamento: '3', data_venda_ajuste: diaVenda, data_movimentacao: ontem },
+    { codigo_transacao: 'TX-JUERI', parcela: 1, quantidade_parcela: 1, valor_parcela: 12.34, valor_liquido_transacao: 11.9, meio_pagamento: '8', data_venda_ajuste: '2026-01-02' },
+  ] }) });
+  const s = await ok('POST', '/financeiro/pagbank/sincronizar', { de: ontem, ate: ontem });
+  assert.equal(s.movimentos, 2);
+  assert.equal(s.conciliados, 1);
+  const depois = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos')).itens.find((t) => t.id === parcelas[0].id);
+  assert.equal(depois.status, 'pago');
+  assert.equal(depois.contaId, conta.id, 'caiu na conta PagBank');
+  const taxa = (await ok('GET', '/financeiro/titulos?tipo=pagar&aba=pagos')).itens.find((t) => /Taxa PagBank/.test(t.descricao));
+  assert.equal(taxa.valor, parcelas[0].valor - Math.round(bruto * 0.96 * 100));
+  const pend = await ok('GET', '/financeiro/pagbank/movimentos');
+  assert.equal(pend.length, 1, 'o que não casou fica para conferir');
+  await ok('POST', `/financeiro/pagbank/movimentos/${encodeURIComponent(pend[0].m.id)}/casar`, { tituloId: null });
+  assert.equal((await ok('GET', '/financeiro/pagbank/movimentos')).length, 0);
+  assert.equal((await ok('POST', '/financeiro/pagbank/sincronizar', { de: ontem, ate: ontem })).movimentos, 0, 'não duplica');
+});

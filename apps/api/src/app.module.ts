@@ -18,6 +18,7 @@ import { PrivacidadeController } from './catalogo/privacidade.controller';
 import { ConsultasController } from './consultas/consultas.controller';
 import { CobrancaController } from './cobranca/cobranca.controller';
 import { PlanoContasService } from './financeiro/plano.service';
+import { PagBankService } from './integracoes/pagbank.service';
 import { DreService } from './financeiro/dre.service';
 import { GerencialController } from './financeiro/gerencial.controller';
 import { AsaasModuloController } from './asaas/asaas-modulo.controller';
@@ -245,6 +246,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     AvisosService,
     CobrancaConfigService,
     PlanoContasService,
+    PagBankService,
     DreService,
     CobrancaService,
     CraService,

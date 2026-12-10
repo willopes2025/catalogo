@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-10T19:40:18-03:00",
+  "atualizadoEm": "2026-12-10T20:48:37-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -45,6 +45,14 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Numeração da NF-e acertada na Focus NFe: as notas do sistema saem na série 2 a partir do nº 1, sem bater com as que o Jueri emitiu na série 1. \"Reenviar\" não some mais com a nota quando o acerto foi refeito: avisa para emitir pelo acerto atual."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "PagBank ligado ao sistema (Configurações › Integrações › PagBank): Pix e boleto pelo PagBank na hora de emitir a cobrança (dá para escolher Asaas ou PagBank), com baixa automática quando a pessoa paga."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Conciliação da maquininha PagBank: a cada 4 horas o sistema lê o extrato do PagBank, baixa sozinho os cartões a receber que batem (data da venda, parcela e valor) e lança a taxa como despesa. O que não casar aparece em Financeiro › Cartões (conciliar) para baixar ou ignorar."
         }
       ]
     },
@@ -1169,6 +1177,12 @@
     {
       "titulo": "Peças cadastradas só no Jueri",
       "texto": "Peças novas devem ser cadastradas no sistema novo; o que foi cadastrado no Jueri depois da migração só entra na virada. Conferir as peças inativas separadas e as bandejas sem preço.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Credenciais do PagBank",
+      "texto": "Colar em Configurações › Integrações › PagBank o token de integração (Pix e boleto) e gerar o token do aviso. Para a conciliação da maquininha, pedir ao PagBank o token da API EDI e informar o número do estabelecimento. Ter no Financeiro uma conta com \"PagBank\" no nome.",
       "quem": "Aritana",
       "situacao": "aguardando"
     }

@@ -7,6 +7,7 @@ import { CobrancaConfigService } from '../cobranca/cobranca-config.service';
 import { SegredosService } from '../segredos/segredos.service';
 import { configuracoes, contas, creditos, eventosIntegracao, maletas, pessoas, titulos } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
+import { ehPagbank, PagBankService } from './pagbank.service';
 
 /**
  * Asaas: boletos e Pix da matriz.
@@ -23,6 +24,7 @@ export class AsaasService implements OnApplicationBootstrap {
     private readonly auditoria: AuditoriaService,
     private readonly config: CobrancaConfigService,
     private readonly segredos: SegredosService,
+    private readonly pagbank: PagBankService,
   ) {}
 
   onApplicationBootstrap() {
@@ -176,6 +178,7 @@ export class AsaasService implements OnApplicationBootstrap {
 
   /** Apaga a cobrança no Asaas e diz se conseguiu (já apagada lá conta como apagada). */
   async apagarCobranca(cobrancaId: string): Promise<{ ok: boolean; erro?: string }> {
+    if (ehPagbank(cobrancaId)) { await this.pagbank.cancelar(cobrancaId); return { ok: true }; }
     if (!this.configurado) return { ok: false, erro: 'Asaas não configurado' };
     try {
       await this.chamar('DELETE', `/payments/${cobrancaId}`);
@@ -189,12 +192,15 @@ export class AsaasService implements OnApplicationBootstrap {
 
   /** Título cancelado: apaga a cobrança no Asaas para a pessoa não pagar algo que não deve. */
   async cancelarCobranca(cobrancaId: string | null) {
+    if (ehPagbank(cobrancaId)) return this.pagbank.cancelar(cobrancaId);
     if (!cobrancaId || !this.configurado) return;
     await this.chamar('DELETE', `/payments/${cobrancaId}`).catch((e) => this.log.warn(`Não apagou a cobrança ${cobrancaId}: ${(e as Error).message}`));
   }
 
   /** Pago fora do Asaas (dinheiro, maquininha): avisa o Asaas para não cobrar de novo. */
   async informarPagamentoManual(cobrancaId: string | null, data: string, valor: number) {
+    // PagBank não tem "recebido em dinheiro": cancela o boleto para ninguém pagar de novo (o Pix vence sozinho).
+    if (ehPagbank(cobrancaId)) return this.pagbank.cancelar(cobrancaId);
     if (!cobrancaId || !this.configurado) return;
     await this.chamar('POST', `/payments/${cobrancaId}/receiveInCash`, {
       paymentDate: data,
@@ -304,7 +310,7 @@ export class AsaasService implements OnApplicationBootstrap {
     const abertos = await this.db
       .select()
       .from(titulos)
-      .where(and(eq(titulos.tipo, 'receber'), inArray(titulos.status, ['aberto', 'protestado']), sql`${titulos.cobrancaExternaId} is not null`))
+      .where(and(eq(titulos.tipo, 'receber'), inArray(titulos.status, ['aberto', 'protestado']), sql`${titulos.cobrancaExternaId} is not null and ${titulos.cobrancaExternaId} not like 'pagbank:%'`))
       .orderBy(titulos.vencimento)
       .limit(limite);
     let baixados = 0;
@@ -331,6 +337,7 @@ export class AsaasService implements OnApplicationBootstrap {
     const [t] = await this.db.select().from(titulos).where(eq(titulos.id, tituloId));
     if (!t) throw new BadRequestException('Título não encontrado.');
     if (!t.cobrancaExternaId) return { situacao: 'sem_boleto', texto: 'Sem boleto emitido' };
+    if (ehPagbank(t.cobrancaExternaId)) return this.pagbank.situacao(t);
     const pg = await this.chamar<{ status?: string; deleted?: boolean; dueDate?: string; value?: number; paymentDate?: string | null; invoiceUrl?: string }>('GET', `/payments/${t.cobrancaExternaId}`);
     const MAPA: Record<string, string> = {
       PENDING: 'Aguardando pagamento',

@@ -12,8 +12,11 @@ const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10
 export function EmitirCobranca({ titulo, tipo, aoEmitir, fechar }: { titulo: { id: string; vencimento: string; valor: number }; tipo: 'BOLETO' | 'PIX'; aoEmitir: (r: any) => void; fechar: () => void }) {
   const qc = useQueryClient();
   const [venc, setVenc] = useState(titulo.vencimento < hoje() ? hoje() : titulo.vencimento);
+  const bancos = useQuery({ queryKey: ['bancos-cobranca'], queryFn: () => api<{ asaas: boolean; pagbank: boolean; padrao: 'asaas' | 'pagbank' }>('/financeiro/bancos-cobranca'), staleTime: 60_000 });
+  const [bancoEsc, setBanco] = useState<'' | 'asaas' | 'pagbank'>('');
+  const banco = bancoEsc || bancos.data?.padrao || 'asaas';
   const emitir = useMutation({
-    mutationFn: () => api<any>(`/financeiro/titulos/${titulo.id}/cobranca`, { corpo: { tipo, vencimento: venc } }),
+    mutationFn: () => api<any>(`/financeiro/titulos/${titulo.id}/cobranca`, { corpo: { tipo, vencimento: venc, banco } }),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['titulos'] });
       qc.invalidateQueries({ queryKey: ['pessoa'] });
@@ -27,6 +30,16 @@ export function EmitirCobranca({ titulo, tipo, aoEmitir, fechar }: { titulo: { i
         <br />
         <input type="date" required min={hoje()} value={venc} onChange={(e) => setVenc(e.target.value)} />
       </label>
+      {bancos.data?.pagbank && (
+        <label style={{ fontSize: 12 }}>
+          Banco
+          <br />
+          <select value={banco} onChange={(e) => setBanco(e.target.value as 'asaas' | 'pagbank')}>
+            {bancos.data.asaas && <option value="asaas">Asaas</option>}
+            <option value="pagbank">PagBank</option>
+          </select>
+        </label>
+      )}
       <button className="botao pequeno" disabled={emitir.isPending || !venc}>{emitir.isPending ? 'Emitindo…' : `Emitir ${reais(titulo.valor)}`}</button>
       <button type="button" className="botao claro pequeno" onClick={fechar}>Voltar</button>
       {emitir.error && <div style={{ flexBasis: '100%' }}><Erro erro={emitir.error} /></div>}

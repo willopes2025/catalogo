@@ -8,6 +8,7 @@ import { validar } from '../comum/validacao';
 import { SegredosService } from '../segredos/segredos.service';
 import { INTEGRACOES, NOMES_PERMITIDOS, SECRETOS } from '../segredos/campos';
 import { AsaasService } from './asaas.service';
+import { PagBankService } from './pagbank.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { cpfValido, soDigitos } from '../comum/documentos';
@@ -31,6 +32,7 @@ export class IntegracoesController {
     private readonly jueri: JueriService,
     private readonly ia: IaService,
     private readonly google: GoogleService,
+    private readonly pagbank: PagBankService,
   ) {}
 
   private ligada(chave: string) {
@@ -109,6 +111,7 @@ export class IntegracoesController {
   async testar(@Usuario() u: UsuarioLogado, @Param('chave') chave: string) {
     if (chave === 'email') return this.email.testar(u.email);
     if (chave === 'asaas') return this.asaas.testar();
+    if (chave === 'pagbank') return this.pagbank.testar();
     if (chave === 'fiscal') return this.fiscal.testar();
     if (chave === 'assertiva') return this.assertiva.testar();
     if (chave === 'jueri') return this.jueri.testar();

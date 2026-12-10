@@ -55,6 +55,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
 
   return (
     <div className="coluna" style={{ gap: 14 }}>
+      <ExtratoPagbank itens={d.itens} />
       <div className="grade g3">
         <Indicador rotulo="Já devia ter caído" valor={reais(d.resumo.vencido)} detalhe="previsto até ontem e ainda em aberto" />
         <Indicador rotulo="Previsto para hoje" valor={reais(d.resumo.hoje)} />
@@ -129,6 +130,75 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
             <button className="botao" disabled={conciliar.isPending || !valor || taxa < 0 || !conta} onClick={() => conciliar.mutate()}>Conciliar e dar baixa</button>
             <button className="botao claro" onClick={() => setMarcados(new Set())}>Limpar</button>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** PagBank: o sistema lê o extrato da maquininha e baixa sozinho; aqui ficam os pagamentos que ele não conseguiu casar. */
+function ExtratoPagbank({ itens }: { itens: Item[] }) {
+  const qc = useQueryClient();
+  const bancos = useQuery({ queryKey: ['bancos-cobranca'], queryFn: () => api<{ edi: boolean }>('/financeiro/bancos-cobranca') });
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
+  const mov = useQuery({ queryKey: ['pagbank-mov'], queryFn: () => api<{ m: any; titulo: string | null }[]>('/financeiro/pagbank/movimentos?status=pendente'), enabled: !!bancos.data?.edi });
+  const [escolha, setEscolha] = useState<Record<string, string>>({});
+  const sync = useMutation({
+    mutationFn: () => api<{ dias: number; movimentos: number; conciliados: number; pendentes: number }>('/financeiro/pagbank/sincronizar', { corpo: { de: de || undefined, ate: ate || undefined } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['pagbank-mov'] }); qc.invalidateQueries({ queryKey: ['cartao'] }); qc.invalidateQueries({ queryKey: ['titulos'] }); },
+  });
+  const casar = useMutation({
+    mutationFn: (d: { id: string; tituloId: string | null }) => api(`/financeiro/pagbank/movimentos/${encodeURIComponent(d.id)}/casar`, { corpo: { tituloId: d.tituloId } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['pagbank-mov'] }); qc.invalidateQueries({ queryKey: ['cartao'] }); qc.invalidateQueries({ queryKey: ['titulos'] }); },
+  });
+  if (!bancos.data?.edi) return null;
+  const pend = mov.data ?? [];
+  return (
+    <div className="cartao coluna" style={{ gap: 8 }}>
+      <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <b>PagBank: conciliação automática</b>
+        <span className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input type="date" value={de} onChange={(e) => setDe(e.target.value)} aria-label="De" style={{ maxWidth: 150 }} />
+          <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} aria-label="Até" style={{ maxWidth: 150 }} />
+          {pode('financeiro', 'editar') && <button className="botao pequeno" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? 'Buscando…' : 'Buscar no PagBank agora'}</button>}
+        </span>
+      </div>
+      <div className="muted" style={{ fontSize: 13 }}>A cada 4 horas o sistema lê o extrato da maquininha (até ontem) e baixa sozinho cada cartão a receber que bate em data da venda, parcela e valor, lançando a taxa como despesa. Em branco, busca os últimos 5 dias.</div>
+      {sync.data && <div className="aviso ok">{sync.data.dias} dia(s) lido(s): {sync.data.movimentos} pagamento(s) novo(s), {sync.data.conciliados} baixado(s) sozinho(s){sync.data.pendentes ? `, ${sync.data.pendentes} para conferir abaixo` : ''}.</div>}
+      {(sync.error || casar.error) && <Erro erro={sync.error ?? casar.error} />}
+      {pend.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tabela">
+            <thead><tr><th>Caiu em</th><th>Venda</th><th>Forma</th><th>Parcela</th><th className="num">Bruto</th><th className="num">Líquido</th><th>Casar com</th><th /></tr></thead>
+            <tbody>
+              {pend.map(({ m }) => {
+                const sugest = itens.filter((t) => Math.abs(t.valor - m.bruto) <= 1);
+                return (
+                  <tr key={m.id}>
+                    <td>{data(m.data)}</td>
+                    <td>{m.dataVenda ? data(m.dataVenda) : '—'}</td>
+                    <td>{FORMA[m.meio] ?? m.meio}</td>
+                    <td>{m.parcela}/{m.totalParcelas}</td>
+                    <td className="num">{reais(m.bruto)}</td>
+                    <td className="num">{reais(m.liquido)}</td>
+                    <td>
+                      <select value={escolha[m.id] ?? ''} onChange={(e) => setEscolha({ ...escolha, [m.id]: e.target.value })} style={{ maxWidth: 260 }}>
+                        <option value="">{sugest.length ? 'Escolha o recebimento…' : 'Nenhum de mesmo valor'}</option>
+                        {(sugest.length ? sugest : itens).slice(0, 80).map((t) => <option key={t.id} value={t.id}>{data(t.vencimento)} · {t.descricao} · {reais(t.valor)}</option>)}
+                      </select>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {pode('financeiro', 'editar') && <>
+                        <button className="botao pequeno" disabled={!escolha[m.id] || casar.isPending} onClick={() => casar.mutate({ id: m.id, tituloId: escolha[m.id] })}>Baixar</button>{' '}
+                        <button className="botao claro pequeno" disabled={casar.isPending} onClick={() => casar.mutate({ id: m.id, tituloId: null })} title="Não é de venda do sistema (ex.: venda antiga do Jueri)">Ignorar</button>
+                      </>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

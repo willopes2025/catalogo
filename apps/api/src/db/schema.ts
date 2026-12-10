@@ -697,6 +697,32 @@ export const eventosIntegracao = pgTable('eventos_integracao', {
   criadoEm: criadoEm(),
 });
 
+/** Extrato EDI do PagBank: cada pagamento de cartão que caiu na conta, e o título que ele baixou. */
+export const pagbankMovimentos = pgTable(
+  'pagbank_movimentos',
+  {
+    /** código da transação + parcela */
+    id: text('id').primaryKey(),
+    data: date('data').notNull(),
+    dataVenda: date('data_venda'),
+    parcela: integer('parcela').notNull().default(1),
+    totalParcelas: integer('total_parcelas').notNull().default(1),
+    bruto: integer('bruto').notNull(),
+    liquido: integer('liquido').notNull(),
+    /** credito | debito | pix | cartao */
+    meio: text('meio').notNull(),
+    autorizacao: text('autorizacao'),
+    nsu: text('nsu'),
+    /** pendente | conciliado | ignorado */
+    status: text('status').notNull().default('pendente'),
+    tituloId: uuid('titulo_id').references(() => titulos.id, { onDelete: 'set null' }),
+    conciliadoEm: timestamp('conciliado_em', { withTimezone: true }),
+    dados: jsonb('dados').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porStatus: index('pagbank_mov_status_idx').on(t.status, t.data) }),
+);
+
 export const chamados = pgTable('chamados', {
   id: id(),
   numero: serial('numero').notNull(),
