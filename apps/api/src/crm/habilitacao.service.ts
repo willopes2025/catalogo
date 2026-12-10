@@ -358,7 +358,11 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       }
       if (card) {
         await tx.update(crmLeads).set({ pessoaId: p.id, distribuicao: card.distribuicao === 'aceito' ? 'concluido' : card.distribuicao }).where(eq(crmLeads.id, card.id));
-        await tx.execute(sql`update crm_contatos set pessoa_id = ${p.id} where id = ${card.contatoId} and pessoa_id is null`);
+        // Só liga o contato à revendedora se for o WhatsApp dela: um card que caiu no contato de outra pessoa
+        // (pré-cadastro pelo link da conversa de alguém) não pode trocar o cadastro dessa outra pessoa.
+        const fim = (t: string | null | undefined) => (t ?? '').replace(/\D/g, '').slice(-8);
+        const [ctTel] = await tx.select({ t: crmContatos.telefone }).from(crmContatos).where(eq(crmContatos.id, card.contatoId));
+        if (fim(c.telefone) && fim(c.telefone) === fim(ctTel?.t)) await tx.execute(sql`update crm_contatos set pessoa_id = ${p.id} where id = ${card.contatoId} and pessoa_id is null`);
         if (cfg.ativo) {
           await this.garantir(card.id, tx);
           await tx.update(habilitacoes).set({ comercialEm: new Date(), comercialPor: u.id, modeloTrabalho, atualizadoEm: new Date() }).where(eq(habilitacoes.leadId, card.id));

@@ -370,6 +370,7 @@ export class AtendimentoController {
         const [r] = d.responsavelId ? await this.db.select({ nome: usuarios.nome }).from(usuarios).where(eq(usuarios.id, d.responsavelId)) : [];
         await this.crm.evento(id, 'campo', `Responsável: ${r?.nome ?? 'ninguém'}.`, u.id);
       }
+      if (d.titulo !== undefined && d.titulo !== atual.titulo) await this.crm.evento(id, 'campo', `Nome do card: "${atual.titulo}" → "${d.titulo}".`, u.id);
       if (d.valor !== undefined && d.valor !== atual.valor) await this.crm.evento(id, 'campo', `Valor: R$ ${(d.valor / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}.`, u.id);
       for (const e of (d.etiquetas ?? []).filter((x) => !atual.etiquetas.includes(x))) {
         await this.crm.evento(id, 'campo', `Etiqueta "${e}" adicionada.`, u.id);

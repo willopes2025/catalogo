@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-10T18:53:53-03:00",
+  "atualizadoEm": "2026-12-10T19:05:16-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -21,6 +21,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Representantes: marque as revendedoras (ou \"Selecionar todas\") e exporte o cadastro completo em Excel, CSV, TXT ou PDF."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "CRM: trocar o nome de um card agora fica registrado no histórico (quem trocou, de qual nome para qual). E aprovar uma candidata cujo card caiu no contato de outra pessoa não troca mais o cadastro dessa outra pessoa."
         }
       ]
     },
