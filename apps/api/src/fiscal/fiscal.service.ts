@@ -369,9 +369,17 @@ export class FiscalService {
   async reenviar(notaId: string, usuarioId: string) {
     const [n] = await this.db.select().from(notasFiscais).where(eq(notasFiscais.id, notaId));
     if (!n || n.status !== 'erro') throw new BadRequestException('Só notas com erro podem ser reenviadas.');
+    // Emite a nova primeiro: se a origem não existir mais (ex.: acerto refeito), a nota com erro continua como estava.
+    let nova;
+    try {
+      if (n.origemTipo === 'venda') nova = n.modelo === 'nfe' ? await this.emitirNfeVenda(n.origemId, usuarioId) : await this.emitirNfce(n.origemId, usuarioId);
+      else if (n.origemTipo === 'maleta') nova = await this.emitirRemessaMaleta(n.origemId, usuarioId);
+      else nova = await this.emitirAcerto(n.origemId, n.operacao as 'retorno_consignacao', usuarioId);
+    } catch (e) {
+      if (e instanceof NotFoundException && n.origemTipo === 'acerto') throw new BadRequestException('Este acerto foi refeito depois da nota: emita a nota pelo acerto atual, na tela do pedido.');
+      throw e;
+    }
     await this.db.update(notasFiscais).set({ status: 'cancelada', mensagem: `Substituída. ${n.mensagem ?? ''}` }).where(eq(notasFiscais.id, n.id));
-    if (n.origemTipo === 'venda') return n.modelo === 'nfe' ? this.emitirNfeVenda(n.origemId, usuarioId) : this.emitirNfce(n.origemId, usuarioId);
-    if (n.origemTipo === 'maleta') return this.emitirRemessaMaleta(n.origemId, usuarioId);
-    return this.emitirAcerto(n.origemId, n.operacao as 'retorno_consignacao', usuarioId);
+    return nova;
   }
 }
