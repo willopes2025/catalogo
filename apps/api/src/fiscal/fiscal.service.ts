@@ -26,6 +26,18 @@ export const REGRAS_FISCAIS_PADRAO = [
 /** Códigos de forma de pagamento da NF-e. */
 const FORMA_SEFAZ: Record<string, string> = { dinheiro: '01', credito: '03', debito: '04', credito_loja: '05', boleto: '15', pix: '17' };
 
+/** Traduz as rejeições mais comuns da Sefaz para o que fazer. */
+export function explicarErro(m: string | null) {
+  if (!m) return m;
+  const dup = /Duplicidade de NF-?e/i.test(m) ? m.match(/chNFe:?\s*(\d{44})/i)?.[1] : null;
+  if (/Duplicidade de NF-?e/i.test(m)) {
+    const serie = dup ? Number(dup.slice(22, 25)) : null;
+    const numero = dup ? Number(dup.slice(25, 34)) : null;
+    return `${m} — O número${numero ? ` ${numero}` : ''}${serie != null ? ` da série ${serie}` : ''} já foi usado por outra nota desta empresa (provavelmente emitida pelo Jueri). Acerte a série ou o próximo número da NF-e no painel da Focus NFe e depois clique em Reenviar.`;
+  }
+  return m;
+}
+
 type ItemNota = { codigo: string; descricao: string; ncm: string | null; quantidade: number; valorUnitario: number; desconto?: number };
 
 export interface DestinatarioNota { nome: string; documento: string; inscricaoEstadual?: string | null; email?: string | null; cep: string; logradouro: string; numero?: string | null; complemento?: string | null; bairro: string; cidade: string; uf: string }
@@ -158,7 +170,7 @@ export class FiscalService {
         numero: (j.numero as string) ?? undefined,
         serie: (j.serie as string) ?? undefined,
         chave: ((j.chave_nfe ?? j.chave_nfce) as string) ?? undefined,
-        mensagem: String(j.mensagem_sefaz ?? j.mensagem ?? (status === 'erro' ? JSON.stringify(j.erros ?? j).slice(0, 500) : '')) || null,
+        mensagem: explicarErro(String(j.mensagem_sefaz ?? j.mensagem ?? (status === 'erro' ? JSON.stringify(j.erros ?? j).slice(0, 500) : '')) || null),
         urlDanfe: caminho(j.caminho_danfe) ?? undefined,
         urlXml: caminho(j.caminho_xml_nota_fiscal) ?? undefined,
         resposta: j,

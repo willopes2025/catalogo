@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-10T19:21:01-03:00",
+  "atualizadoEm": "2026-12-10T19:29:07-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -37,6 +37,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Exportar em Excel, CSV, TXT ou PDF em Cadastros (clientes, fornecedores, transportadoras e assistências), Vendas e Pedidos pelo link do catálogo."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Notas fiscais: a rejeição \"Duplicidade de NF-e\" agora explica qual número e série já foram usados (pelo Jueri) e o que fazer."
         }
       ]
     },
@@ -1161,6 +1165,11 @@
     {
       "titulo": "Peças cadastradas só no Jueri",
       "texto": "Peças novas devem ser cadastradas no sistema novo; o que foi cadastrado no Jueri depois da migração só entra na virada. Conferir as peças inativas separadas e as bandejas sem preço.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "texto": "Focus NFe: acertar a numeração da NF-e (série 2 a partir do nº 1, ou série 1 a partir do nº 185, depois do que o Jueri já emitiu) e reenviar a nota da Karoline Polonini.",
       "quem": "Aritana",
       "situacao": "aguardando"
     }
