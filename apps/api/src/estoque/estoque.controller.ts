@@ -4,7 +4,7 @@ import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
+import { Permissao, PermissaoAlguma, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { categorias, locaisEstoque, maletas, movimentos, pessoas, produtos, saldos, usuarios, empresas } from '../db/schema';
@@ -37,7 +37,7 @@ export class EstoqueController {
   }
 
   @Get('locais')
-  @Permissao('estoque', 'ver')
+  @PermissaoAlguma(['estoque', 'ver'], ['maletas', 'ver'], ['produtos', 'ver'], ['garantia', 'ver'], ['vendas', 'ver'], ['lojas', 'ver'], ['rede', 'ver'], ['cadastros', 'ver'], ['relatorios', 'ver'], ['configuracoes', 'ver'], ['financeiro', 'ver'], ['fiscal', 'ver'])
   locais(@Query('incluirMaletas') incluirMaletas?: string) {
     return this.db
       .select({ id: locaisEstoque.id, nome: locaisEstoque.nome, tipo: locaisEstoque.tipo, empresa: empresas.nome, empresaId: empresas.id })

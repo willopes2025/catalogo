@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
+import { Permissao, PermissaoAlguma, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { opcional, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { ArquivosService } from '../arquivos/arquivos.service';
@@ -120,7 +120,7 @@ export class AtendimentoController {
   // ───────────── Funis e etapas ─────────────
 
   @Get('crm/funis')
-  @Permissao('crm', 'ver')
+  @PermissaoAlguma(['crm', 'ver'], ['formularios', 'ver'], ['marketing', 'ver'])
   async funis(@Query('todos') todos?: string) {
     const fs = await this.crm.funis(!todos);
     const contagem = await this.db.execute<{ etapa_id: string; n: number; valor: number }>(sql`select etapa_id, count(*)::int as n, coalesce(sum(valor),0)::bigint as valor from crm_leads group by etapa_id`);
@@ -448,7 +448,7 @@ export class AtendimentoController {
   }
 
   @Patch('crm/tarefas/:id')
-  @Permissao('crm', 'editar')
+  @PermissaoAlguma(['crm', 'editar'], ['agenda', 'editar'])
   async tarefa(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(
       z.object({
@@ -1204,7 +1204,7 @@ export class AtendimentoController {
   // ───────────── Campos personalizados ─────────────
 
   @Get('crm/campos')
-  @Permissao('crm', 'ver')
+  @PermissaoAlguma(['crm', 'ver'], ['formularios', 'ver'], ['marketing', 'ver'])
   campos() {
     return this.db.select().from(crmCampos).orderBy(asc(crmCampos.entidade), asc(crmCampos.ordem), asc(crmCampos.nome));
   }
@@ -1335,7 +1335,7 @@ export class AtendimentoController {
   // ───────────── Números de WhatsApp ─────────────
 
   @Get('crm/canais')
-  @Permissao('crm', 'ver')
+  @PermissaoAlguma(['crm', 'ver'], ['cobranca', 'ver'], ['rh', 'ver'], ['configuracoes', 'ver'])
   async listarCanais(@Usuario() u: UsuarioLogado) {
     const todos = await this.canais.listar();
     if (temPermissao(u.permissoes, 'configuracoes', 'editar')) return todos;
@@ -1516,7 +1516,7 @@ export class AtendimentoController {
 
   /** Atendentes que podem receber conversas (para transferir e para o rodízio dos gatilhos). */
   @Get('crm/atendentes')
-  @Permissao('crm', 'ver')
+  @PermissaoAlguma(['crm', 'ver'], ['agenda', 'ver'], ['cobranca', 'ver'], ['configuracoes', 'ver'])
   async atendentes(@Query('todos') todos?: string) {
     const us = await this.db.execute<{ id: string; nome: string; grupo: string; permissoes: Record<string, string[]> }>(sql`select u.id, u.nome, g.nome as grupo, g.permissoes from usuarios u join grupos g on g.id = u.grupo_id where u.ativo order by u.nome`);
     const atende = (u: { permissoes: Record<string, string[]> }) => !!(u.permissoes['*'] || u.permissoes.crm?.includes('editar'));
@@ -1528,7 +1528,7 @@ export class AtendimentoController {
   // ───────────── Templates e respostas rápidas ─────────────
 
   @Get('crm/templates')
-  @Permissao('crm', 'ver')
+  @PermissaoAlguma(['crm', 'ver'], ['cobranca', 'ver'])
   templates(@Query('canalId') canalId?: string) {
     return this.db
       .select()

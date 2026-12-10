@@ -40,6 +40,12 @@ export const Representante = createParamDecorator((_: unknown, ctx: ExecutionCon
 export const Publico = () => SetMetadata(CHAVE_PUBLICO, true);
 /** Exige permissão no módulo para a ação. */
 export const Permissao = (modulo: ChaveModulo, acao: Acao) => SetMetadata(CHAVE_PERMISSAO, { modulo, acao });
+/**
+ * Basta ter UMA das permissões (para listas de apoio usadas em várias telas: locais de estoque, atendentes,
+ * funis, formulários...). Sem isso, um setor com acesso só a "Pedidos" não conseguia nem escolher o estoque.
+ */
+const CHAVE_ALGUMA = 'permissao_alguma';
+export const PermissaoAlguma = (...opcoes: [ChaveModulo, Acao][]) => SetMetadata(CHAVE_ALGUMA, opcoes);
 
 export const Usuario = createParamDecorator((_: unknown, ctx: ExecutionContext): UsuarioLogado => ctx.switchToHttp().getRequest().usuario);
 
@@ -154,6 +160,10 @@ export class AuthGuard implements CanActivate {
 
     const exigida = this.reflector.getAllAndOverride<{ modulo: string; acao: string }>(CHAVE_PERMISSAO, alvo);
     if (exigida && !temPermissao(req.usuario.permissoes, exigida.modulo, exigida.acao)) {
+      throw new ForbiddenException('Você não tem permissão para esta ação.');
+    }
+    const alguma = this.reflector.getAllAndOverride<[string, string][]>(CHAVE_ALGUMA, alvo);
+    if (alguma && !alguma.some(([m, a]) => temPermissao(req.usuario.permissoes, m, a))) {
       throw new ForbiddenException('Você não tem permissão para esta ação.');
     }
     return true;

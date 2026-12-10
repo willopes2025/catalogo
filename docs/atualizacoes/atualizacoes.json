@@ -1,7 +1,25 @@
 {
-  "atualizadoEm": "2026-12-09T17:20:00-03:00",
+  "atualizadoEm": "2026-12-10T11:30:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-10",
+      "titulo": "Permissões por setor revisadas",
+      "itens": [
+        {
+          "area": "Gestão e equipe",
+          "texto": "Configurações › Grupos (setores): as marcações não somem mais sozinhas antes de salvar (sumiam ao voltar para a aba do navegador); aparece o aviso de alteração não salva; o grupo pode ser renomeado e excluído (quando não tem usuários); clicar no nome do módulo marca a linha toda; grupos com módulos antigos voltam a salvar (antes dava \"Confira os campos destacados\"). As mudanças valem em até 1 minuto, sem sair e entrar."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Telas que falhavam para setores sem acesso a outro módulo foram corrigidas: montar pedido, garantia, produtos e pedidos do catálogo carregam os locais de estoque sem precisar do módulo Estoque; a Agenda lista os responsáveis e edita tarefas sem precisar do CRM; Formulários e Marketing carregam funis e campos; Pontos e prêmios funciona sem o módulo Rede; Cobrança e RH carregam os números de WhatsApp; Eventos não mostra erro para quem não vê o Financeiro."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Quem não tem o Início entra direto no primeiro módulo que o setor pode ver (antes ia sempre para Cobrança ou Meu ponto)."
+        }
+      ]
+    },
     {
       "data": "2026-12-09",
       "titulo": "Garantia e crédito como no Jueri",

@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Inject, Param, Pars
 import type { Response } from 'express';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
+import { Permissao, PermissaoAlguma, Publico, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
 import { and, asc, eq, gte, isNull, lt } from 'drizzle-orm';
 import { crmLeads, crmTarefas, usuarios } from '../db/schema';
@@ -69,7 +69,7 @@ export class AgendaController {
 
   /** Temas das tarefas (Reunião, Garantia, Acompanhar…). */
   @Get('temas')
-  @Permissao('agenda', 'ver')
+  @PermissaoAlguma(['agenda', 'ver'], ['crm', 'ver'])
   async temas() {
     return (await this.config.ler('temas_tarefa')).temas;
   }

@@ -162,8 +162,8 @@ function FormEvento({ ev, fechar }: { ev: Partial<Evento>; fechar: () => void })
 
 function DetalheEvento({ id, de, ate, evento }: { id: string; de: string; ate: string; evento?: Evento }) {
   const [lancar, setLancar] = useState(false);
-  const q = useQuery({ queryKey: ['eventos-resultado', id, de, ate], queryFn: () => api<any>(`/financeiro/eventos/resultado?${new URLSearchParams({ localId: id, ...(de ? { de } : {}), ...(ate ? { ate } : {}) })}`) });
-  const contas = useQuery({ queryKey: ['contas'], queryFn: () => api<any[]>('/financeiro/contas') });
+  const q = useQuery({ queryKey: ['eventos-resultado', id, de, ate], queryFn: () => api<any>(`/financeiro/eventos/resultado?${new URLSearchParams({ localId: id, ...(de ? { de } : {}), ...(ate ? { ate } : {}) })}`), enabled: pode('financeiro', 'ver') });
+  const contas = useQuery({ queryKey: ['contas'], queryFn: () => api<any[]>('/financeiro/contas'), enabled: pode('financeiro', 'ver') });
   if (q.isLoading) return <Carregando />;
   if (q.error) return <Erro erro={q.error} />;
   const r = q.data.evento as Resultado | null;

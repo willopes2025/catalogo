@@ -271,7 +271,7 @@ function Historico({ locais }: { locais: Local[] }) {
   const [f, setF] = useState({ de: mesAtras, ate: '', tipo: 'todos', localId: '', usuarioId: '', busca: '' });
   const [buscaTxt, setBuscaTxt] = useState('');
   const [pagina, setPagina] = useState(1);
-  const usuarios = useQuery({ queryKey: ['usuarios-lista'], queryFn: () => api<{ id: string; nome: string }[]>('/usuarios'), retry: false, enabled: pode('configuracoes', 'ver') });
+  const usuarios = useQuery({ queryKey: ['usuarios-nomes'], queryFn: () => api<{ id: string; nome: string }[]>('/usuarios/nomes'), retry: false });
   const qs = new URLSearchParams(Object.entries({ ...f, pagina: String(pagina) }).filter(([, v]) => v)).toString();
   const q = useQuery({ queryKey: ['estoque-historico', qs], queryFn: () => api<{ itens: any[]; temMais: boolean }>(`/estoque/movimentos?${qs}`) });
   const mudar = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setPagina(1); };

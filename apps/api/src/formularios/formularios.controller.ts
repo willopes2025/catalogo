@@ -5,7 +5,7 @@ import { and, inArray, desc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DESTINO_ETIQUETA, DESTINO_TITULO, PAPEIS, TIPOS_CAMPO, calcularNps, gerarSlug, tipoCampoCrm, validarRespostas, type CampoFormulario, type ValorResposta } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Publico, Usuario, type UsuarioLogado } from '../comum/auth';
+import { Permissao, PermissaoAlguma, Publico, Usuario, type UsuarioLogado } from '../comum/auth';
 import { opcional, validar } from '../comum/validacao';
 import { Limitador } from '../comum/limitador';
 import { AuditoriaService } from '../comum/auditoria.service';
@@ -74,7 +74,7 @@ export class FormulariosController {
   }
 
   @Get('formularios')
-  @Permissao('formularios', 'ver')
+  @PermissaoAlguma(['formularios', 'ver'], ['crm', 'ver'], ['marketing', 'ver'])
   listar() {
     return this.db
       .select({

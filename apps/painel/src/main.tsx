@@ -1,3 +1,4 @@
+import { MODULOS } from '@aritana/regras';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -82,7 +83,9 @@ function Protegido({ children }: { children: React.ReactNode }) {
  */
 function PaginaInicial() {
   if (pode('inicio', 'ver')) return <Inicio />;
-  return <Navigate to={pode('cobranca', 'ver') ? '/cobranca' : '/meu-ponto'} replace />;
+  // Sem o Início: abre o primeiro módulo que o setor pode ver (antes ia sempre para Cobrança ou Meu ponto).
+  const primeiro = MODULOS.find((m) => !['inicio', 'suporte', 'assistente'].includes(m.chave) && pode(m.chave, 'ver'));
+  return <Navigate to={primeiro ? `/${primeiro.chave}` : '/meu-ponto'} replace />;
 }
 
 function Painel() {

@@ -6629,3 +6629,31 @@ test('dúvida da IA para os donos: pergunta pelo WhatsApp do mesmo número, a re
   for (const e of ligados) await ok('PATCH', `/crm/ia-agentes/${e.id}`, { ativo: true });
   await ok('DELETE', `/crm/canais/${c.id}`);
 });
+
+test('permissões por setor: listas de apoio liberadas para quem precisa, grupo salva mesmo com módulo antigo, renomeia e exclui', async () => {
+  const admin = token;
+  const g = await ok('POST', '/grupos', { nome: 'Setor Só Pedidos', permissoes: { maletas: ['ver', 'criar'], agenda: ['ver', 'editar'] } });
+  assert.equal((await chamar('POST', '/grupos', { nome: 'setor só pedidos', permissoes: {} })).status, 400, 'nome repetido');
+  const u = await ok('POST', '/usuarios', { nome: 'Pessoa Só Pedidos', email: 'so.pedidos@aritana.local', grupoId: g.id });
+  token = (await ok('POST', '/auth/login', { email: 'so.pedidos@aritana.local', senha: u.senhaProvisoria })).token;
+  await ok('POST', '/auth/trocar-senha', { atual: u.senhaProvisoria, nova: 'SoPedidos2026x' });
+  assert.ok((await ok('GET', '/estoque/locais')).length > 0, 'quem monta maleta vê os locais de estoque');
+  await ok('GET', '/crm/atendentes'); // agenda: lista de responsáveis
+  await ok('GET', '/agenda/temas');
+  assert.ok((await ok('GET', '/usuarios/nomes')).some((x) => x.nome === 'Pessoa Só Pedidos'));
+  assert.equal((await chamar('GET', '/crm/funis')).status, 403, 'sem CRM, sem funis');
+  assert.equal((await chamar('GET', '/financeiro/contas')).status, 403);
+  token = admin;
+  // Módulo que não existe mais e ação inválida: ignorados (antes travavam o salvamento com "Confira os campos").
+  const e = await ok('PATCH', `/grupos/${g.id}`, { nome: 'Setor Pedidos', permissoes: { maletas: ['criar'], leads_antigo: ['ver'], estoque: ['ver', 'aprovar'], rede: [] } });
+  assert.deepEqual(e.permissoes, { maletas: ['ver', 'criar'], estoque: ['ver'] }, 'ver entra sozinho; lixo sai');
+  assert.equal(e.nome, 'Setor Pedidos');
+  assert.equal((await chamar('DELETE', `/grupos/${g.id}`)).status, 400, 'grupo com usuário não sai');
+  const outro = (await ok('GET', '/grupos')).find((x) => x.nome !== 'Setor Pedidos' && !x.permissoes['*']);
+  await ok('PATCH', `/usuarios/${u.id}`, { grupoId: outro.id });
+  await ok('DELETE', `/grupos/${g.id}`);
+  assert.ok(!(await ok('GET', '/grupos')).some((x) => x.id === g.id));
+  const total = (await ok('GET', '/grupos')).filter((x) => x.permissoes['*']?.includes('*'));
+  if (total.length === 1) assert.equal((await chamar('DELETE', `/grupos/${total[0].id}`)).status, 400, 'único acesso total não sai');
+  await ok('PATCH', `/usuarios/${u.id}`, { ativo: false });
+});

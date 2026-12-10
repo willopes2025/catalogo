@@ -2,7 +2,7 @@ import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe,
 import { desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
-import { Permissao, Usuario, type UsuarioLogado } from '../comum/auth';
+import { Permissao, PermissaoAlguma, Usuario, type UsuarioLogado } from '../comum/auth';
 import { opcional, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { pessoas, premios, resgates } from '../db/schema';
@@ -24,7 +24,7 @@ export class PontosController {
 
   /** Score interno de toda a rede ativa (só a matriz vê). */
   @Get('rede/score')
-  @Permissao('rede', 'ver')
+  @PermissaoAlguma(['rede', 'ver'], ['pontos', 'ver'])
   scores() {
     return this.svc.scores();
   }
@@ -128,13 +128,13 @@ export class PontosController {
   // ───── Níveis ─────
 
   @Get('pontos/niveis/sugestoes')
-  @Permissao('rede', 'ver')
+  @PermissaoAlguma(['rede', 'ver'], ['pontos', 'ver'])
   sugestoes() {
     return this.svc.sugestoesDeNivel();
   }
 
   @Post('pontos/niveis/aplicar')
-  @Permissao('rede', 'editar')
+  @PermissaoAlguma(['rede', 'editar'], ['pontos', 'editar'])
   aplicarNivel(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(z.object({ pessoaId: z.string().uuid(), nivelId: z.string().uuid() }), body);
     return this.svc.aplicarNivel(d.pessoaId, d.nivelId, u.id);

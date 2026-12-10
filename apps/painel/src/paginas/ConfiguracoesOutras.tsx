@@ -110,59 +110,117 @@ export function Grupos() {
   const q = useQuery({ queryKey: ['grupos'], queryFn: () => api<any[]>('/grupos') });
   const [selId, setSelId] = useState<string>('');
   const [perm, setPerm] = useState<Record<string, string[]>>({});
+  const [alterado, setAlterado] = useState(false);
+  const [nome, setNome] = useState('');
   const [novoNome, setNovoNome] = useState('');
+  const [excluindo, setExcluindo] = useState(false);
   const sel = q.data?.find((g) => g.id === selId) ?? q.data?.[0];
-  useEffect(() => { if (sel) { setSelId(sel.id); setPerm(sel.permissoes); } }, [sel?.id, q.data]);
-  const total = perm['*']?.includes('*');
-  const salvar = useMutation({ mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'PATCH', corpo: { permissoes: perm } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['grupos'] }) });
-  const criar = useMutation({ mutationFn: () => api<any>('/grupos', { corpo: { nome: novoNome, permissoes: { inicio: ['ver'] } } }), onSuccess: (g) => { setNovoNome(''); setSelId(g.id); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
+  // Carrega as permissões só ao trocar de grupo (antes recarregava a cada atualização da lista e apagava o que
+  // estava marcado sem salvar, por exemplo ao voltar para a aba do navegador).
+  useEffect(() => {
+    if (!sel) return;
+    setSelId(sel.id);
+    setPerm(expandir(sel.permissoes ?? {}));
+    setNome(sel.nome);
+    setAlterado(false);
+    setExcluindo(false);
+  }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = !!perm['*']?.includes('*');
+  const salvar = useMutation({
+    mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'PATCH', corpo: { permissoes: perm, ...(nome.trim() && nome.trim() !== sel.nome ? { nome: nome.trim() } : {}) } }),
+    onSuccess: () => { setAlterado(false); qc.invalidateQueries({ queryKey: ['grupos'] }); qc.invalidateQueries({ queryKey: ['eu'] }); },
+  });
+  const criar = useMutation({ mutationFn: () => api<any>('/grupos', { corpo: { nome: novoNome.trim(), permissoes: { inicio: ['ver'] } } }), onSuccess: (g) => { setNovoNome(''); setSelId(g.id); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
+  const excluir = useMutation({ mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'DELETE' }), onSuccess: () => { setSelId(''); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
   if (q.isLoading) return <Carregando />;
+  if (q.error) return <Erro erro={q.error} />;
   const editavel = pode('configuracoes', 'editar');
+  const mudar = (p: Record<string, string[]>) => { setPerm(p); setAlterado(true); };
   const alternar = (mod: string, acao: string) => {
     const atual = new Set(perm[mod] ?? []);
     atual.has(acao) ? atual.delete(acao) : atual.add(acao);
     if (acao !== 'ver' && atual.has(acao)) atual.add('ver');
     if (acao === 'ver' && !atual.has('ver')) atual.clear();
-    setPerm({ ...perm, [mod]: [...atual] });
+    const p = { ...perm };
+    if (atual.size) p[mod] = ACOES.filter((a) => atual.has(a));
+    else delete p[mod];
+    mudar(p);
+  };
+  const linhaToda = (mod: string) => {
+    const tudo = ACOES.every((a) => (perm[mod] ?? []).includes(a));
+    const p = { ...perm };
+    if (tudo) delete p[mod];
+    else p[mod] = [...ACOES];
+    mudar(p);
+  };
+  const trocar = (id: string) => {
+    if (alterado && !window.confirm('Há permissões marcadas que não foram salvas. Trocar de grupo e descartar?')) return;
+    setSelId(id);
   };
   return (
     <div className="grade lado-a-lado" style={{ gridTemplateColumns: '240px 1fr', alignItems: 'start' }}>
       <div className="cartao coluna" style={{ gap: 6 }}>
         {q.data!.map((g) => (
-          <button key={g.id} className={`botao ${g.id === sel?.id ? '' : 'claro'}`} style={{ justifyContent: 'space-between' }} onClick={() => setSelId(g.id)}>
-            {g.nome} <span style={{ fontWeight: 400 }}>{g.usuarios}</span>
+          <button key={g.id} className={`botao ${g.id === sel?.id ? '' : 'claro'}`} style={{ justifyContent: 'space-between' }} onClick={() => trocar(g.id)}>
+            {g.nome} <span style={{ fontWeight: 400 }} title="Usuários neste grupo">{g.usuarios}</span>
           </button>
         ))}
         {pode('configuracoes', 'criar') && (
           <div className="flex" style={{ marginTop: 8 }}>
-            <input placeholder="Novo grupo" value={novoNome} onChange={(e) => setNovoNome(e.target.value)} />
-            <button className="botao pequeno" disabled={novoNome.length < 2} onClick={() => criar.mutate()}>+</button>
+            <input placeholder="Novo grupo (setor)" value={novoNome} onChange={(e) => setNovoNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && novoNome.trim().length >= 2) criar.mutate(); }} />
+            <button className="botao pequeno" disabled={novoNome.trim().length < 2 || criar.isPending} onClick={() => criar.mutate()}>+</button>
           </div>
         )}
       </div>
-      <div className="coluna">
-        {(salvar.error || criar.error) && <Erro erro={salvar.error ?? criar.error} />}
-        {salvar.isSuccess && <div className="aviso ok">Permissões salvas. Valem no próximo login de cada usuário.</div>}
-        <div className="flex entre">
-          <label className="check"><input type="checkbox" checked={!!total} disabled={!editavel} onChange={(e) => setPerm(e.target.checked ? { '*': ['*'] } : {})} /> Acesso total (diretoria)</label>
-          {editavel && <button className="botao" onClick={() => salvar.mutate()} disabled={salvar.isPending}>Salvar permissões</button>}
+      {sel && (
+        <div className="coluna">
+          {(salvar.error || criar.error || excluir.error) && <Erro erro={salvar.error ?? criar.error ?? excluir.error} />}
+          {salvar.isSuccess && !alterado && <div className="aviso ok">Permissões salvas. Valem em até 1 minuto para quem já está usando o sistema, sem precisar sair e entrar.</div>}
+          {alterado && <div className="aviso">Você alterou as permissões deste grupo. Clique em <b>Salvar permissões</b> para valer.</div>}
+          <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {editavel ? (
+              <input style={{ maxWidth: 280 }} value={nome} onChange={(e) => { setNome(e.target.value); setAlterado(true); }} aria-label="Nome do grupo" />
+            ) : <b>{sel.nome}</b>}
+            <label className="check"><input type="checkbox" checked={total} disabled={!editavel} onChange={(e) => mudar(e.target.checked ? { '*': ['*'] } : expandir(sel.permissoes?.['*'] ? { inicio: ['ver'] } : sel.permissoes ?? {}))} /> Acesso total (diretoria)</label>
+            {editavel && <button className="botao" onClick={() => salvar.mutate()} disabled={salvar.isPending || !alterado}>Salvar permissões</button>}
+          </div>
+          {!total && (
+            <>
+              <p className="muted" style={{ margin: 0 }}>Marque o que este setor pode fazer em cada módulo. Clique no nome do módulo para marcar ou desmarcar a linha toda. Sem "Ver", o módulo some do menu.</p>
+              <table className="tabela">
+                <thead><tr><th>Módulo</th>{ACOES.map((a) => <th key={a} style={{ textAlign: 'center' }}>{NOME_ACAO[a]}</th>)}</tr></thead>
+                <tbody>
+                  {MODULOS.map((m) => (
+                    <tr key={m.chave}>
+                      <td>{editavel ? <button type="button" className="link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', textAlign: 'left' }} onClick={() => linhaToda(m.chave)}>{m.nome}</button> : m.nome}{(m.versao as number) === 2 && <span className="muted"> · V2</span>}</td>
+                      {ACOES.map((a) => <td key={a} style={{ textAlign: 'center' }}><input type="checkbox" style={{ width: 'auto' }} disabled={!editavel} checked={(perm[m.chave] ?? []).includes(a)} onChange={() => alternar(m.chave, a)} /></td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {pode('configuracoes', 'excluir') && sel.usuarios === 0 && (
+            excluindo ? (
+              <div className="flex" style={{ gap: 6 }}><span>Excluir o grupo <b>{sel.nome}</b>?</span><button className="botao pequeno" disabled={excluir.isPending} onClick={() => excluir.mutate()}>Excluir</button><button className="botao claro pequeno" onClick={() => setExcluindo(false)}>Não</button></div>
+            ) : <div><button className="botao claro pequeno" onClick={() => setExcluindo(true)}>Excluir este grupo (não tem usuários)</button></div>
+          )}
         </div>
-        {!total && (
-          <table className="tabela">
-            <thead><tr><th>Módulo</th>{ACOES.map((a) => <th key={a} style={{ textAlign: 'center' }}>{NOME_ACAO[a]}</th>)}</tr></thead>
-            <tbody>
-              {MODULOS.map((m) => (
-                <tr key={m.chave}>
-                  <td>{m.nome}{(m.versao as number) === 2 && <span className="muted"> · V2</span>}</td>
-                  {ACOES.map((a) => <td key={a} style={{ textAlign: 'center' }}><input type="checkbox" style={{ width: 'auto' }} disabled={!editavel} checked={(perm[m.chave] ?? []).includes(a)} onChange={() => alternar(m.chave, a)} /></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      )}
     </div>
   );
+}
+
+/** "*" num módulo vira todas as ações marcadas (para a tabela mostrar certo); módulos que não existem mais saem. */
+function expandir(p: Record<string, string[]>): Record<string, string[]> {
+  if (p['*']?.includes('*')) return { '*': ['*'] };
+  const chaves = new Set<string>(MODULOS.map((m) => m.chave));
+  const out: Record<string, string[]> = {};
+  for (const [mod, acoes] of Object.entries(p)) {
+    if (!chaves.has(mod) || !acoes?.length) continue;
+    out[mod] = acoes.includes('*') ? [...ACOES] : ACOES.filter((a) => acoes.includes(a));
+  }
+  return out;
 }
 
 // ───────────── Modelos de documento ─────────────
