@@ -1169,7 +1169,8 @@
       "situacao": "aguardando"
     },
     {
-      "texto": "Focus NFe: acertar a numeração da NF-e (série 2 a partir do nº 1, ou série 1 a partir do nº 185, depois do que o Jueri já emitiu) e reenviar a nota da Karoline Polonini.",
+      "titulo": "Acertar a numeração da NF-e na Focus NFe",
+      "texto": "O Jueri já usou a NF-e série 1 até o nº 184. Na Focus, passar a NF-e para a série 2 (a partir do nº 1) ou manter a série 1 a partir do nº 185, e então reenviar a nota da Karoline Polonini.",
       "quem": "Aritana",
       "situacao": "aguardando"
     }
