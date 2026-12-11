@@ -82,3 +82,36 @@ export function LinhaFiltro({ celulas, filtro, setFiltro }: { celulas: (string |
     </tr>
   );
 }
+
+/**
+ * Foto grande da última peça bipada, para conferir se a etiqueta bate com a peça
+ * (ex.: etiqueta de um brinco de R$ 49,90 colada num de R$ 59,90).
+ */
+export function PecaBipada({ peca, situacao }: { peca: { foto?: string | null; descricao: string; referencia?: string | null; codigoBarras?: string | null; preco?: number | null } | null; situacao?: { texto: string; ok: boolean } | null }) {
+  const [zoom, setZoom] = useState(false);
+  return (
+    <div className="cartao coluna" style={{ gap: 8, borderColor: situacao && !situacao.ok ? 'var(--erro)' : undefined }}>
+      <h3 style={{ margin: 0 }}>Peça bipada</h3>
+      {!peca ? (
+        <div className="muted" style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', border: '1px dashed var(--linha)', borderRadius: 10, textAlign: 'center', padding: 12 }}>Bipe uma peça: a foto aparece aqui para conferir com a etiqueta.</div>
+      ) : (
+        <>
+          {peca.foto ? (
+            <button type="button" className="foto-peca" onClick={() => setZoom(true)} title="Ver maior" style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
+              <img src={peca.foto} alt={peca.descricao} style={{ width: '100%', aspectRatio: '1', objectFit: 'contain', borderRadius: 10, background: 'var(--fundo, #fff)', border: '1px solid var(--linha)' }} />
+            </button>
+          ) : (
+            <div className="muted" style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', border: '1px dashed var(--linha)', borderRadius: 10 }}>Peça sem foto cadastrada</div>
+          )}
+          <b style={{ fontSize: 16, lineHeight: 1.3 }}>{peca.descricao}</b>
+          <div className="flex entre" style={{ alignItems: 'baseline' }}>
+            <span className="muted">Ref. {peca.referencia || '—'}{peca.codigoBarras ? ` · ${peca.codigoBarras}` : ''}</span>
+            {peca.preco != null && <b style={{ fontSize: 20, whiteSpace: 'nowrap' }}>{(peca.preco / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b>}
+          </div>
+          {zoom && peca.foto && <ZoomFoto src={peca.foto} alt={peca.descricao} fechar={() => setZoom(false)} />}
+        </>
+      )}
+      {situacao && <div className={situacao.ok ? 'muted' : 'aviso alerta'} style={{ margin: 0 }}>{situacao.texto}</div>}
+    </div>
+  );
+}

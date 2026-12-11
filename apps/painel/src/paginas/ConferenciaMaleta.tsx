@@ -5,7 +5,7 @@ import { api, lerSessao } from '../api';
 import { dataHora } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
-import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { FotoPeca, LinhaFiltro, PecaBipada, useFiltroColunas } from '../componentes/Peca';
 import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
 
 const COLUNAS = { codigo: (l: Linha) => `${l.codigoBarras ?? ''} ${l.referencia}`, descricao: (l: Linha) => l.descricao };
@@ -57,9 +57,11 @@ export function ConferenciaMaleta() {
   const tabela = useFiltroColunas(linhas, COLUNAS);
   const opcoes: PecaSugerida[] = useMemo(() => linhas.map((l) => ({ produtoId: l.produtoId, codigoBarras: l.codigoBarras ?? l.referencia, referencia: l.referencia, descricao: l.descricao, foto: l.foto, quantidade: l.naMaleta - l.conferido })), [linhas]);
 
+  const [ultimaBip, setUltimaBip] = useState<{ peca: Linha | null; ok: boolean; texto: string } | null>(null);
   function bipar(c: string) {
     if (!c) return;
     const l = linhas.find((x) => x.codigoBarras === c || x.referencia === c);
+    setUltimaBip(!l ? { peca: null, ok: false, texto: `${c} não é desta maleta.` } : l.conferido >= l.naMaleta ? { peca: l, ok: false, texto: 'Todas as unidades já foram conferidas.' } : { peca: l, ok: true, texto: `Conferida (${l.conferido + 1} de ${l.esperado}). Confira a foto com a etiqueta.` });
     if (!l) {
       setSobras({ ...sobras, [c]: (sobras[c] ?? 0) + 1 });
       return setAviso({ texto: `${c} não é desta maleta: ficou em "Sobrou".`, ok: false });
@@ -125,7 +127,8 @@ export function ConferenciaMaleta() {
           </div>
         </div>
 
-        <div className="coluna" style={{ position: 'sticky', top: 20 }}>
+        <div className="coluna" style={{ position: 'sticky', top: 20, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
+          <PecaBipada peca={ultimaBip?.peca ? { ...ultimaBip.peca, preco: (ultimaBip.peca as unknown as { preco?: number }).preco ?? null } : null} situacao={ultimaBip ? { texto: ultimaBip.texto, ok: ultimaBip.ok } : null} />
           <div className="cartao">
             <h3 style={{ marginBottom: 8 }}>Resumo</h3>
             <div className="resumo-linha"><span>Conferidas</span><b>{conferidas} de {esperadas}</b></div>

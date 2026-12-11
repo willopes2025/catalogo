@@ -5,7 +5,7 @@ import { api, ErroApi } from '../api';
 import { centavosParaTexto, data, paraCentavos, pct, reais, telefone } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
-import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { FotoPeca, LinhaFiltro, PecaBipada, useFiltroColunas } from '../componentes/Peca';
 import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
 import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
 
@@ -25,6 +25,7 @@ export function Acerto() {
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [bipagem, setBipagem] = useState(true);
   const [avisoBip, setAvisoBip] = useState<string | null>(null);
+  const [ultimaBip, setUltimaBip] = useState<{ peca: Linha | null; ok: boolean; texto: string } | null>(null);
   const [op, setOp] = useState({ forma: 'avista' as 'avista' | 'prazo', modalidade: 'presencial', parcial: false, parcelas: 1, primeiroVencimento: '', formaPagamento: 'pix', usarCredito: true, dispensarAtraso: false });
   const [comissaoTexto, setComissaoTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
@@ -143,9 +144,10 @@ export function Acerto() {
   function bipar(c: string) {
     if (!c) return;
     const l = linhas.find((x) => x.codigoBarras === c || x.referencia === c);
-    if (!l) return setAvisoBip(`Peça ${c} não é desta maleta.`);
-    if (l.devolvida + l.perdida >= l.naMaleta) return setAvisoBip(`Todas as unidades de ${l.descricao} já foram conferidas.`);
+    if (!l) { setUltimaBip({ peca: null, ok: false, texto: `Peça ${c} não é desta maleta.` }); return setAvisoBip(`Peça ${c} não é desta maleta.`); }
+    if (l.devolvida + l.perdida >= l.naMaleta) { setUltimaBip({ peca: l, ok: false, texto: `Todas as unidades já foram conferidas.` }); return setAvisoBip(`Todas as unidades de ${l.descricao} já foram conferidas.`); }
     setLinhas(linhas.map((x) => (x === l ? { ...x, devolvida: x.devolvida + 1, vendida: x.vendida - 1 } : x)));
+    setUltimaBip({ peca: l, ok: true, texto: `Devolvida (${l.devolvida + 1} de ${l.naMaleta}). Confira a foto com a etiqueta.` });
     setAvisoBip(`Devolvida: ${l.descricao}`);
     leitor.current?.focus();
   }
@@ -237,6 +239,7 @@ export function Acerto() {
         </div>
 
         <div className="coluna" style={{ position: 'sticky', top: 20, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
+          {bipagem && <PecaBipada peca={ultimaBip?.peca ?? null} situacao={ultimaBip ? { texto: ultimaBip.texto, ok: ultimaBip.ok } : null} />}
           <div className="cartao">
             <h3 style={{ marginBottom: 10 }}>2. Conta do acerto</h3>
             {sim.error ? <Erro erro={sim.error} /> : !r ? <p className="muted">Calculando…</p> : (
