@@ -30,6 +30,7 @@ const MAX_ACOES_POR_VEZ = 15;
 export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Automação CRM');
   private timer: NodeJS.Timeout | null = null;
+  private timerMaletas: NodeJS.Timeout | null = null;
   private ultimoSemResposta = 0;
   readonly intervaloMs = Number(process.env.CRM_INTERVALO_MS ?? 15_000);
 
@@ -49,10 +50,19 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
     if (process.env.CRM_AUTOMATICO === '0') return;
     this.timer = setInterval(() => void this.ciclo(), this.intervaloMs);
     this.timer.unref();
+    // Pedido (maleta) novo: a revendedora vai para "Ativa" em até 2 minutos, sem esperar a sincronização do dia seguinte.
+    let ultima = Date.now() - 30 * 60_000;
+    this.timerMaletas = setInterval(() => {
+      const desde = new Date(ultima - 60_000);
+      ultima = Date.now();
+      void this.sincronizarRevendedoras(desde).catch((e) => this.log.warn(`Revendedoras com pedido novo: ${(e as Error).message}`));
+    }, 2 * 60_000);
+    this.timerMaletas.unref();
   }
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.timerMaletas) clearInterval(this.timerMaletas);
   }
 
   /** Uma volta do motor (também chamada pelo botão "processar agora" e pelos testes). */
@@ -417,7 +427,7 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cada revendedora num card do funil de relacionamento, na etapa que as maletas dela indicam. */
-  async sincronizarRevendedoras() {
+  async sincronizarRevendedoras(maletasDesde?: Date) {
     const funil = await this.crm.etapaAuto('revendedoras', 'ativa');
     if (!funil) return { criados: 0, movidos: 0 };
     const etapas = await this.db.select().from(crmEtapas).where(eq(crmEtapas.funilId, funil.funilId));
@@ -428,7 +438,8 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
       select p.id, p.nome, p.telefone1, p.email, p.status::text, p.criado_em,
         (select min(m.data_limite)::text from maletas m where m.representante_id = p.id and m.status = 'aberta') as limite,
         exists (select 1 from maletas m where m.representante_id = p.id) as teve
-      from pessoas p where p.tipo = 'representante'`);
+      from pessoas p where p.tipo = 'representante'
+        ${maletasDesde ? sql`and exists (select 1 from maletas m where m.representante_id = p.id and m.criado_em >= ${maletasDesde.toISOString()}::timestamptz)` : sql``}`);
     let criados = 0;
     let movidos = 0;
     for (const p of r.rows) {

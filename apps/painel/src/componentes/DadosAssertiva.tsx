@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { data, dataHora, telefone } from '../formato';
+import { exportarElementoPdf } from './Exportar';
 
 /** O que a consulta de CPF da Assertiva devolve (resumo + tudo o mais em `completo`). */
 export interface ConsultaCpf {
@@ -145,10 +146,22 @@ export function DadosAssertiva({ d }: { d: ConsultaCpf }) {
   );
 }
 
+/** Baixa em PDF o resultado da consulta que está na tela. */
+export function BotaoPdfAssertiva({ d, alvo }: { d: ConsultaCpf; alvo: React.RefObject<HTMLDivElement | null> }) {
+  return (
+    <button type="button" className="botao claro pequeno" onClick={() => alvo.current && exportarElementoPdf(
+      `Consulta Assertiva · ${d.nome ?? cpfFmt(d.cpf)}`,
+      [`CPF ${cpfFmt(d.cpf)}`, d.consultadoEm ? `consultado em ${dataHora(d.consultadoEm)}` : null, d.consultadoPor ? `por ${d.consultadoPor}` : null, d.completo?.protocolo ? `protocolo ${d.completo.protocolo}` : null].filter(Boolean).join(' · '),
+      alvo.current,
+    )}>⬇ PDF</button>
+  );
+}
+
 /** Na ficha: mostra a última consulta guardada do CPF (sem pagar de novo), aberta ou fechada. */
 export function ConsultaAssertivaFicha({ cpf, recente }: { cpf?: string | null; recente?: ConsultaCpf | null }) {
   const doc = (cpf ?? '').replace(/\D/g, '');
   const [aberto, setAberto] = useState(true);
+  const ref = useRef<HTMLDivElement>(null);
   const q = useQuery({ queryKey: ['assertiva', 'ultima', doc, recente?.consultaId], queryFn: () => api<ConsultaCpf | null>(`/integracoes/assertiva/cpf/${doc}/ultima`), enabled: doc.length === 11 && !recente, retry: false });
   const d = recente ?? q.data;
   if (!d || !d.consultaId) return null;
@@ -156,12 +169,13 @@ export function ConsultaAssertivaFicha({ cpf, recente }: { cpf?: string | null; 
     <div className="l4" style={{ gridColumn: '1 / -1', marginTop: 8 }}>
       <div className="secao" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span>Dados da Assertiva {d.consultadoEm && <span className="muted" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>· consultado em {dataHora(d.consultadoEm)}{d.consultadoPor ? ` por ${d.consultadoPor}` : ''}</span>}</span>
-        <span style={{ display: 'flex', gap: 12 }}>
+        <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <BotaoPdfAssertiva d={{ ...d, cpf: d.cpf ?? doc }} alvo={ref} />
           <Link className="link" to={`/consultas-cpf?busca=${doc}`}>Histórico de consultas</Link>
           <button type="button" className="link" onClick={() => setAberto(!aberto)}>{aberto ? 'Fechar' : 'Abrir'}</button>
         </span>
       </div>
-      {aberto && <DadosAssertiva d={{ ...d, cpf: d.cpf ?? doc }} />}
+      <div ref={ref} hidden={!aberto}><DadosAssertiva d={{ ...d, cpf: d.cpf ?? doc }} /></div>
     </div>
   );
 }

@@ -25,7 +25,7 @@ type Executor = Db | Tx;
 export type TravaEtapa = (
   lead: typeof crmLeads.$inferSelect,
   etapa: typeof crmEtapas.$inferSelect,
-  opcoes: { usuarioId?: string | null; origem?: string },
+  opcoes: { usuarioId?: string | null; origem?: string; autorizado?: boolean },
   db: Db | Tx,
 ) => Promise<void>;
 
@@ -192,7 +192,7 @@ export class CrmService implements OnApplicationBootstrap {
     return l ?? null;
   }
 
-  async moverLead(leadId: string, etapaId: string, opcoes: { usuarioId?: string | null; motivo?: string | null; origem?: string } = {}, db: Executor = this.db) {
+  async moverLead(leadId: string, etapaId: string, opcoes: { usuarioId?: string | null; motivo?: string | null; origem?: string; autorizado?: boolean } = {}, db: Executor = this.db) {
     const [l] = await db.select().from(crmLeads).where(eq(crmLeads.id, leadId));
     if (!l) throw new NotFoundException('Card não encontrado.');
     if (l.etapaId === etapaId) return l;

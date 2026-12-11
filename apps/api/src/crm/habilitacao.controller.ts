@@ -110,6 +110,22 @@ export class HabilitacaoController {
     return this.svc.liberarExcecao(id, d.motivo, u);
   }
 
+  /** Diretoria/gerência libera a ida para uma etapa travada (o próprio usuário ou o login dela digitado na hora). */
+  @Post('leads/:id/mover-autorizado')
+  @Permissao('crm', 'editar')
+  moverAutorizado(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(
+      z.object({ etapaId: z.string().uuid(), motivo: z.string().trim().min(5, 'Explique o motivo').max(500), email: z.string().trim().max(200).optional(), senha: z.string().max(200).optional() }),
+      body,
+    );
+    return this.svc.moverAutorizado(id, d.etapaId, d.motivo, u, d.email ? { email: d.email, senha: d.senha ?? '' } : undefined);
+  }
+
+  @Get('habilitacao/sou-gestao')
+  async souGestao(@Usuario() u: UsuarioLogado) {
+    return { gestao: await this.svc.podeGestao(u) };
+  }
+
   @Post('leads/:id/habilitacao/aprovar-final')
   @Permissao('crm', 'editar')
   aprovarFinal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {

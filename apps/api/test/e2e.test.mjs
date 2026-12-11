@@ -1341,6 +1341,71 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
   }
 });
 
+test('habilitação: diretoria autoriza mover card travado, documento leva o card para Documentação e histórico de documentos do pedido', async () => {
+  const cfg0 = await ok('GET', '/configuracoes/chave/habilitacao');
+  await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: true, comercial: [], juridico: [], gestao: [] });
+  try {
+    const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+    const etapa = (ch) => funil.etapas.find((e) => e.chave === ch);
+    await ok('POST', '/crm/leads', { funilId: funil.id, etapaId: etapa('entrevista').id, nome: 'Candidata Autorizada Teste', telefone: '(27) 99777-1212' });
+    let card = null;
+    for (let i = 0; i < 30 && !card; i++) {
+      card = (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Autorizada Teste`))[0] ?? null;
+      if (!card) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(card);
+    assert.equal((await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('contrato').id })).status, 400, 'travado sem aprovação comercial');
+    assert.equal((await ok('GET', '/crm/habilitacao/sou-gestao')).gestao, true, 'acesso total é da gestão');
+    // Login de quem autoriza errado: recusa.
+    assert.equal((await chamar('POST', `/crm/leads/${card.id}/mover-autorizado`, { etapaId: etapa('contrato').id, motivo: 'teste de autorização', email: process.env.ADMIN_EMAIL, senha: 'errada' })).status, 403);
+    assert.equal((await chamar('POST', `/crm/leads/${card.id}/mover-autorizado`, { etapaId: etapa('aprovada').id, motivo: 'pular tudo agora' })).status, 400, 'aprovar continua pelo botão');
+    const r = await ok('POST', `/crm/leads/${card.id}/mover-autorizado`, { etapaId: etapa('contrato').id, motivo: 'diretoria liberou por telefone' });
+    assert.equal(r.precisouAutorizar, true);
+    const d = await ok('GET', `/crm/leads/${card.id}`);
+    assert.equal(d.etapaId, etapa('contrato').id);
+    assert.ok(d.eventos.some((e) => /autorizada por/.test(e.texto) && /diretoria liberou por telefone/.test(e.texto)), 'histórico com quem autorizou e o motivo');
+    // Com o login da diretoria digitado (o certo), também passa.
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('entrevista').id });
+    await ok('POST', `/crm/leads/${card.id}/mover-autorizado`, { etapaId: etapa('aprovacao_final').id, motivo: 'autorizado no balcão', email: process.env.ADMIN_EMAIL, senha: process.env.ADMIN_SENHA });
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovacao_final').id);
+
+    // Aprovada no comercial e devolvida para Entrevista: documento que chega leva o card para Documentação.
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovacao_comercial').id });
+    await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-comercial`, { modeloTrabalho: 'consignado' });
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('entrevista').id });
+    const h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.ok(h.contato?.telefone, 'telefone para o botão do WhatsApp');
+    const tok = h.link.split('/').pop();
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await ok('POST', `/publico/habilitacao/${tok}/documentos`, { item: 'rg', mime: 'image/png', base64: png });
+    let etapaAgora = null;
+    for (let i = 0; i < 30 && etapaAgora !== etapa('documentos').id; i++) {
+      etapaAgora = (await ok('GET', `/crm/leads/${card.id}`)).etapaId;
+      if (etapaAgora !== etapa('documentos').id) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(etapaAgora, etapa('documentos').id, 'documento chegou: foi para Documentação');
+
+    // Histórico de documentos da revendedora: pedido assinado anexado fica no ciclo.
+    const pessoaId = (await ok('GET', `/crm/leads/${card.id}/habilitacao`)).pessoa.id;
+    const hist0 = await ok('GET', `/pessoas/${pessoaId}/historico-documentos`);
+    assert.ok(hist0.cadastro.some((x) => x.item === 'rg'), 'documentos do cadastro na ficha');
+    const doc = hist0.cadastro.find((x) => x.item === 'rg');
+    assert.equal((await fetch(`${API}/pessoas/${pessoaId}/documentos-cadastro/${doc.id}/arquivo`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+    const qualquer = (await ok('GET', '/maletas?aba=todas'))[0];
+    if (qualquer) {
+      assert.equal((await chamar('POST', `/maletas/${qualquer.id}/anexos`, { tipo: 'pedido_assinado', mime: 'text/plain', base64: 'b2kgdGVzdGU=' })).status, 400);
+      const a = await ok('POST', `/maletas/${qualquer.id}/anexos`, { tipo: 'pedido_assinado', mime: 'image/png', base64: png });
+      const hr = await ok('GET', `/pessoas/${qualquer.representanteId}/historico-documentos`);
+      const ciclo = hr.ciclos.find((c) => c.maleta.id === qualquer.id);
+      assert.ok(ciclo.anexos.some((x) => x.id === a.id && x.tipo === 'pedido_assinado'), 'anexo no ciclo do pedido');
+      assert.equal((await fetch(`${API}/maletas/anexos/${a.id}/arquivo`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+      await ok('DELETE', `/maletas/anexos/${a.id}`);
+    }
+  } finally {
+    await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: false });
+  }
+});
+
 test('catálogo e loja online: peça nova fora do catálogo, gestão libera em lote, site mostra só liberadas com estoque, pedido reserva e fatura', async () => {
   const nova = await ok('POST', '/produtos', { descricao: 'Brinco Loja Online E2E', referencia: 'LOJA1', preco: 8990, custo: 2000 });
   assert.equal(nova.exibeCatalogo, false, 'peça nova entra fora do catálogo');

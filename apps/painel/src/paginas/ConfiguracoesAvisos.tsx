@@ -344,6 +344,7 @@ interface CfgHabilitacao {
   ativo: boolean;
   comercial: string[];
   juridico: string[];
+  gestao?: string[];
   documentos: DocPedido[];
   referencias: number;
   lembrete: { ativo: boolean; intervaloDias: number; maximo: number; inicio: string; fim: string; dias: number[] };
@@ -361,7 +362,7 @@ function HabilitacaoCfg() {
   const usuarios = useQuery({ queryKey: ['usuarios'], queryFn: () => api<{ id: string; nome: string; ativo: boolean }[]>('/usuarios') });
   if (carregando || !v) return <Carregando />;
   const ativos = (usuarios.data ?? []).filter((u) => u.ativo);
-  const escolher = (campo: 'comercial' | 'juridico', id: string, sim: boolean) => setV({ ...v, [campo]: sim ? [...v[campo], id] : v[campo].filter((x) => x !== id) });
+  const escolher = (campo: 'comercial' | 'juridico' | 'gestao', id: string, sim: boolean) => setV({ ...v, [campo]: sim ? [...(v[campo] ?? []), id] : (v[campo] ?? []).filter((x) => x !== id) });
   const mudarDoc = (i: number, n: Partial<DocPedido>) => setV({ ...v, documentos: v.documentos.map((d, j) => (j === i ? { ...d, ...n } : d)) });
   const lem = v.lembrete;
   return (
@@ -371,13 +372,13 @@ function HabilitacaoCfg() {
         Depois da entrevista: <b>aprovação comercial</b> → <b>documentos e referências</b> (a candidata manda pelo link, com lembretes no WhatsApp) → <b>contrato</b> (sai sozinho quando o jurídico aprova tudo) → <b>aprovação final</b> do jurídico, que libera o primeiro pedido. O card não pula etapas.
       </p>
       <label className="check l4"><input type="checkbox" checked={v.ativo} onChange={(e) => setV({ ...v, ativo: e.target.checked })} /> Ligado (desligado, a aprovação cria a revendedora ativa direto, como antes)</label>
-      {(['comercial', 'juridico'] as const).map((campo) => (
+      {(['comercial', 'juridico', 'gestao'] as const).map((campo) => (
         <div key={campo} className="l2">
-          <div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>{campo === 'comercial' ? 'Comercial (faz a aprovação comercial)' : 'Jurídico (confere documentos e dá a aprovação final)'}</div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>{campo === 'comercial' ? 'Comercial (faz a aprovação comercial)' : campo === 'juridico' ? 'Jurídico (confere documentos e dá a aprovação final)' : 'Diretoria/gerência (autoriza mover o card mesmo faltando dados)'}</div>
           <div className="coluna" style={{ gap: 2 }}>
-            {ativos.map((u) => <label key={u.id} className="check"><input type="checkbox" checked={v[campo].includes(u.id)} onChange={(e) => escolher(campo, u.id, e.target.checked)} /> {u.nome}</label>)}
+            {ativos.map((u) => <label key={u.id} className="check"><input type="checkbox" checked={(v[campo] ?? []).includes(u.id)} onChange={(e) => escolher(campo, u.id, e.target.checked)} /> {u.nome}</label>)}
           </div>
-          {!v[campo].length && <div className="muted" style={{ fontSize: 12 }}>Ninguém marcado: qualquer pessoa com acesso à Rede pode.</div>}
+          {!(v[campo] ?? []).length && <div className="muted" style={{ fontSize: 12 }}>{campo === 'gestao' ? 'Ninguém marcado: só quem tem acesso total pode autorizar.' : 'Ninguém marcado: qualquer pessoa com acesso à Rede pode.'}</div>}
         </div>
       ))}
       <div className="l4">

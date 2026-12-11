@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { usarHabilitacao, type EstadoHabilitacao } from './Habilitacao';
-import { api, pode } from '../../api';
+import { api, ErroApi, pode } from '../../api';
 import { reais } from '../../formato';
 import { Campo, Carregando, Erro } from '../../componentes/ui';
 import { ha, iniciais, telefoneBonito, usarAtendentes, usarCampos, usarFunis, useRelogio, valorLegivel, type Etapa, type Funil as TFunil } from './comum';
@@ -33,6 +33,7 @@ export function Funil() {
   const [novo, setNovo] = useState<string | null>(null);
   const [perda, setPerda] = useState<{ card: Card; etapa: Etapa } | null>(null);
   const [aprovar, setAprovar] = useState<Card | null>(null);
+  const [travado, setTravado] = useState<{ card: Card; etapa: Etapa; erro: string } | null>(null);
   const funil: TFunil | undefined = funis.data?.find((f) => f.id === funilId) ?? funis.data?.[0];
   /** Campos marcados para aparecer no quadro deste funil. */
   const noQuadro = (camposDefs.data ?? []).filter((c) => c.noQuadro && (c.entidade === 'contato' || !c.funilId || c.funilId === funil?.id));
@@ -81,7 +82,7 @@ export function Funil() {
     if (etapa.chave === 'aprovada' && funil.tipo === 'recrutamento') return setAprovar(card);
     if (etapa.tipo === 'perdido') return setPerda({ card, etapa });
     // Recrutamento: sem a aprovação comercial, o servidor recusa a Documentação; abre a aprovação.
-    mover.mutate({ id: card.id, etapaId: etapa.id }, { onError: (e) => { if (funil.tipo === 'recrutamento' && /aprovação comercial/.test((e as Error).message)) setAprovar(card); } });
+    mover.mutate({ id: card.id, etapaId: etapa.id }, { onError: (e) => { if (funil.tipo === 'recrutamento' && /aprovação comercial/.test((e as Error).message)) setAprovar(card); else if (funil.tipo === 'recrutamento' && travaDeDados(e)) setTravado({ card, etapa, erro: mensagemErro(e) }); } });
   };
 
   return (
@@ -179,6 +180,48 @@ export function Funil() {
         />
       )}
       {aprovar && <Aprovar leadId={aprovar.id} nome={aprovar.titulo} fechar={() => setAprovar(null)} />}
+      {travado && <AutorizarMovimento leadId={travado.card.id} etapa={travado.etapa} erro={travado.erro} fechar={(ok) => { setTravado(null); if (ok) { qc.invalidateQueries({ queryKey: ['crm'] }); } }} />}
+    </div>
+  );
+}
+
+export const mensagemErro = (e: unknown) => (e instanceof ErroApi ? e.dados.mensagem : (e as Error)?.message) ?? 'Não foi possível mover.';
+/** Recusa da etapa por falta de dados (documentos, contrato, aprovação): a diretoria/gerência pode autorizar. */
+export const travaDeDados = (e: unknown) => /documentação|contrato|aprovação (comercial|final)|falta/i.test(mensagemErro(e));
+
+/** Card travado por falta de dados: a diretoria/gerência autoriza aqui (ela mesma logada ou digitando o login dela). */
+export function AutorizarMovimento({ leadId, etapa, erro, fechar }: { leadId: string; etapa: { id: string; nome: string }; erro: string; fechar: (ok: boolean) => void }) {
+  const eu = useQuery({ queryKey: ['crm', 'sou-gestao'], queryFn: () => api<{ gestao: boolean }>('/crm/habilitacao/sou-gestao') });
+  const [motivo, setMotivo] = useState('');
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const souGestao = !!eu.data?.gestao;
+  const enviar = useMutation({
+    mutationFn: () => api(`/crm/leads/${leadId}/mover-autorizado`, { metodo: 'POST', corpo: { etapaId: etapa.id, motivo: motivo.trim(), ...(souGestao ? {} : { email: email.trim(), senha }) } }),
+    onSuccess: () => fechar(true),
+  });
+  const pronto = motivo.trim().length >= 5 && (souGestao || (email.trim() && senha));
+  return (
+    <div className="modal-fundo" onClick={() => fechar(false)}>
+      <div className="cartao modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480 }}>
+        <h3 style={{ marginTop: 0 }}>Mover para "{etapa.nome}" com autorização</h3>
+        <div className="aviso" style={{ marginBottom: 10 }}>{erro}</div>
+        <p className="muted" style={{ marginTop: 0 }}>
+          {souGestao ? 'Você é da diretoria/gerência: pode autorizar mesmo assim. Fica no histórico do card.' : 'Só a diretoria ou a gerência autoriza. Peça para ela digitar o login dela aqui (não fica salvo; só o nome de quem autorizou vai para o histórico).'}
+        </p>
+        <Campo rotulo="Motivo da autorização"><input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: comprovante de residência chega amanhã" /></Campo>
+        {!souGestao && !eu.isLoading && (
+          <>
+            <Campo rotulo="E-mail de quem autoriza"><input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></Campo>
+            <Campo rotulo="Senha de quem autoriza"><input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" /></Campo>
+          </>
+        )}
+        {enviar.error && <Erro erro={enviar.error} />}
+        <div className="flex" style={{ marginTop: 12 }}>
+          <button className="botao" disabled={!pronto || enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Autorizando…' : 'Autorizar e mover'}</button>
+          <button className="botao claro" onClick={() => fechar(false)}>Voltar</button>
+        </div>
+      </div>
     </div>
   );
 }

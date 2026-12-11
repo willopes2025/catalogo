@@ -122,6 +122,29 @@ ${rodape ? `<tfoot><tr><td colspan="${colunas.length}">${esc(rodape)}</td></tr><
   w.document.close();
 }
 
+/** PDF de um pedaço da tela (ex.: resultado da Assertiva): abre a impressão com o mesmo visual, para "Salvar como PDF". */
+export function exportarElementoPdf(titulo: string, subtitulo: string, el: HTMLElement) {
+  const estilos = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => (n instanceof HTMLLinkElement ? `<link rel="stylesheet" href="${n.href}">` : n.outerHTML)).join('\n');
+  const conteudo = el.cloneNode(true) as HTMLElement;
+  conteudo.querySelectorAll('button, .nao-imprimir').forEach((b) => b.remove());
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${estilos}
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { background: #fff !important; padding: 0 !important; font-size: 12px; }
+  .cartao { break-inside: avoid; box-shadow: none !important; }
+  .grade.g2 { grid-template-columns: 1fr 1fr !important; } .grade.g4 { grid-template-columns: repeat(4, 1fr) !important; }
+  .cab-pdf h1 { font-size: 18px; margin: 0 0 2px; } .cab-pdf .sub { color: #7a6a5c; margin-bottom: 12px; }
+</style></head><body>
+<div class="cab-pdf"><h1>${esc(titulo)}</h1><div class="sub">${esc(subtitulo)}</div></div>
+${conteudo.outerHTML}
+<script>window.onload = () => { setTimeout(() => window.print(), 300); };</script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { baixar(html, 'text/html;charset=utf-8', nomeArquivo(titulo, 'html')); return; }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
 /** TXT: uma ficha por linha da tabela ("Campo: valor"), separadas por uma linha em branco. Abre em qualquer celular. */
 export function exportarTxt<T>(nome: string, colunas: ColunaExport<T>[], linhas: T[], titulo?: (l: T) => string) {
   const fmt = (c: ColunaExport<T>, l: T) => {

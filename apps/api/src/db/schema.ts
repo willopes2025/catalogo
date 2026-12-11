@@ -697,6 +697,25 @@ export const eventosIntegracao = pgTable('eventos_integracao', {
   criadoEm: criadoEm(),
 });
 
+/** Arquivos de cada pedido (maleta): pedido assinado, promissória assinada no papel etc. Ficam como histórico na ficha da revendedora. */
+export const maletaAnexos = pgTable(
+  'maleta_anexos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    maletaId: uuid('maleta_id').notNull().references(() => maletas.id, { onDelete: 'cascade' }),
+    pessoaId: uuid('pessoa_id').notNull().references(() => pessoas.id, { onDelete: 'cascade' }),
+    /** pedido_assinado | promissoria_assinada | outro */
+    tipo: text('tipo').notNull(),
+    arquivo: text('arquivo').notNull(),
+    nome: text('nome').notNull(),
+    mime: text('mime').notNull(),
+    tamanho: integer('tamanho').notNull(),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    criadoEm: criadoEm(),
+  },
+  (t) => ({ porPessoa: index('maleta_anexos_pessoa_idx').on(t.pessoaId) }),
+);
+
 /** Extrato EDI do PagBank: cada pagamento de cartão que caiu na conta, e o título que ele baixou. */
 export const pagbankMovimentos = pgTable(
   'pagbank_movimentos',

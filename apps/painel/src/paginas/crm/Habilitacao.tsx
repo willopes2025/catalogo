@@ -1,3 +1,4 @@
+import { linkWhatsappDocumento } from '../../componentes/DocumentosPessoa';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -16,6 +17,7 @@ export interface EstadoHabilitacao {
   comercial: { em: string; por: string | null } | null;
   final: { em: string; por: string | null } | null;
   pessoa: { id: string; status: string | null } | null;
+  contato?: { nome: string | null; telefone: string | null };
   itens: Item[];
   referencias: { id: string; nome: string; telefone: string; relacao: string | null }[];
   referenciasMin: number;
@@ -240,7 +242,8 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
             ) : h.contrato ? (
               <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className={`etiqueta ${h.contrato.status === 'assinado' ? 'ok' : 'alerta'}`}>{h.contrato.status === 'assinado' ? `Assinado ${dataHora(h.contrato.assinadoEm)}` : 'Aguardando assinatura'}</span>
-                {h.contrato.status !== 'assinado' && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato` })}>Reenviar contrato</button>}
+                {h.contrato.status !== 'assinado' && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato` })}>Reenviar contrato (WhatsApp e e-mail)</button>}
+                {h.contrato.status !== 'assinado' && linkWhatsappDocumento(h.contato?.telefone, h.contato?.nome, 'contrato', h.contrato.link) && <a className="botao pequeno" href={linkWhatsappDocumento(h.contato?.telefone, h.contato?.nome, 'contrato', h.contrato.link)!} target="_blank" rel="noreferrer">📲 Enviar pelo meu WhatsApp</a>}
                 {h.contrato.status !== 'assinado' && <button className="botao claro pequeno" disabled={acao.isPending} onClick={() => window.confirm('Cancelar o link deste contrato? A candidata não vai conseguir assinar por ele; depois gere outro.') && acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/contrato/cancelar` })}>Cancelar link do contrato</button>}
                 <button className="link" onClick={() => window.open(h.contrato!.link, '_blank')}>Ver contrato</button>
               </div>

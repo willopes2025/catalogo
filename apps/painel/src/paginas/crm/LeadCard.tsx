@@ -7,7 +7,7 @@ import { api, pode } from '../../api';
 import { centavosParaTexto, paraCentavos, reais } from '../../formato';
 import { Abas, Carregando, Erro } from '../../componentes/ui';
 import { Chat } from './Chat';
-import { Aprovar, Motivo } from './Funil';
+import { Aprovar, AutorizarMovimento, mensagemErro, Motivo, travaDeDados } from './Funil';
 import { ha, ligar, NovoCampo, telefoneBonito, usarAtendentes, usarCampos, usarCanais, usarFunis, ValorCampo, type Etapa } from './comum';
 import './crm.css';
 import { AcoesTarefa, EscolherTema, EtiquetaTema } from './TarefaEditar';
@@ -32,6 +32,7 @@ export function LeadCard() {
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [perda, setPerda] = useState<Etapa | null>(null);
   const [aprovar, setAprovar] = useState(false);
+  const [travado, setTravado] = useState<{ etapa: Etapa; erro: string } | null>(null);
   const [titulo, setTitulo] = useState('');
   const [valor, setValor] = useState('');
   const [etiqueta, setEtiqueta] = useState('');
@@ -87,7 +88,7 @@ export function LeadCard() {
     if (!editar || e.id === l.etapaId) return;
     if (e.chave === 'aprovada' && funil?.tipo === 'recrutamento') return setAprovar(true);
     if (e.tipo === 'perdido') return setPerda(e);
-    patch.mutate({ etapaId: e.id }, { onError: (err) => { if (funil?.tipo === 'recrutamento' && /aprovação comercial/.test((err as Error).message)) setAprovar(true); else if (funil?.tipo === 'recrutamento' && /documentação|contrato|aprovação final/i.test((err as Error).message)) setAba('habilitacao'); } });
+    patch.mutate({ etapaId: e.id }, { onError: (err) => { if (funil?.tipo === 'recrutamento' && /aprovação comercial/.test((err as Error).message)) setAprovar(true); else if (funil?.tipo === 'recrutamento' && travaDeDados(err)) setTravado({ etapa: e, erro: mensagemErro(err) }); } });
   };
 
   return (
@@ -343,6 +344,7 @@ export function LeadCard() {
       </div>
       {perda && <Motivo titulo={`Mover para ${perda.nome}`} fechar={() => setPerda(null)} confirmar={(m) => { patch.mutate({ etapaId: perda.id, motivoPerda: m }); setPerda(null); }} />}
       {aprovar && <Aprovar leadId={l.id} nome={l.titulo} fechar={() => { setAprovar(false); atualizar(); }} />}
+      {travado && <AutorizarMovimento leadId={l.id} etapa={travado.etapa} erro={travado.erro} fechar={(ok) => { setTravado(null); if (ok) atualizar(); else setAba('habilitacao'); }} />}
     </div>
   );
 }

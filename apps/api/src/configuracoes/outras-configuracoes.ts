@@ -89,6 +89,8 @@ export const CONFIGS = {
       /** Usuários da aprovação comercial e do jurídico (vazio = quem tem acesso ao CRM e à Rede). */
       comercial: [] as string[],
       juridico: [] as string[],
+      /** Diretoria/gerência: autoriza mover o card mesmo com pendência (vazio = quem tem acesso total). */
+      gestao: [] as string[],
       documentos: [
         { chave: 'rg', nome: 'RG (frente e verso)', dica: 'Foto da frente e do verso, com tudo legível.', obrigatorio: true },
         { chave: 'cpf', nome: 'CPF', dica: 'Foto do cartão do CPF ou de um documento com o número do CPF.', obrigatorio: true },
@@ -106,6 +108,7 @@ export const CONFIGS = {
       ativo: z.boolean(),
       comercial: z.array(z.string().uuid()).max(30),
       juridico: z.array(z.string().uuid()).max(30),
+      gestao: z.array(z.string().uuid()).max(30).default([]),
       documentos: z
         .array(z.object({ chave: z.string().trim().regex(/^[a-z0-9_]{2,40}$/, 'Chave: só letras minúsculas, números e _'), nome: z.string().trim().min(2).max(60), dica: z.string().trim().max(200), obrigatorio: z.boolean() }))
         .min(1, 'Peça ao menos um documento')

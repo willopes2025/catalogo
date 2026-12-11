@@ -7,6 +7,7 @@ import { ErrosFilter } from './comum/erros.filter';
 import { AuditoriaService } from './comum/auditoria.service';
 import { AuthController } from './auth/auth.controller';
 import { PessoasController } from './pessoas/pessoas.controller';
+import { HistoricoDocumentosController } from './pessoas/historico-documentos.controller';
 import { GruposController, NiveisController, UsuariosController } from './usuarios/usuarios.controller';
 import { AssertivaService } from './integracoes/assertiva.service';
 import { EmailService } from './integracoes/email.service';
@@ -138,6 +139,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     ArquivosController,
     AuthController,
     PessoasController,
+    HistoricoDocumentosController,
     NiveisController,
     ProdutosController,
     PrecificacaoController,

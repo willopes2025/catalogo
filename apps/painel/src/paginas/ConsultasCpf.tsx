@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { dataHora } from '../formato';
 import { Carregando, Erro, Topo } from '../componentes/ui';
-import { DadosAssertiva, type ConsultaCpf } from '../componentes/DadosAssertiva';
+import { BotaoPdfAssertiva, DadosAssertiva, type ConsultaCpf } from '../componentes/DadosAssertiva';
 
 interface Linha { id: string; cpf: string; nome: string | null; criadoEm: string; por: string | null; pessoaId: string | null; pessoaTipo: string | null }
 const cpfFmt = (c: string) => c.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
@@ -15,6 +15,7 @@ export function ConsultasCpf() {
   const [busca, setBusca] = useState(params.get('busca') ?? '');
   const [pagina, setPagina] = useState(1);
   const aberta = params.get('id');
+  const ref = useRef<HTMLDivElement>(null);
   const q = useQuery({ queryKey: ['assertiva', 'consultas', busca, pagina], queryFn: () => api<{ itens: Linha[] }>(`/integracoes/assertiva/consultas?busca=${encodeURIComponent(busca)}&pagina=${pagina}`) });
   const det = useQuery({ queryKey: ['assertiva', 'consulta', aberta], queryFn: () => api<ConsultaCpf>(`/integracoes/assertiva/consultas/${aberta}`), enabled: !!aberta });
   const abrir = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('id', id); else p.delete('id'); setParams(p); };
@@ -23,11 +24,11 @@ export function ConsultasCpf() {
       <Topo titulo="Consultas de CPF" sub="Tudo o que já foi consultado na Assertiva fica guardado aqui" />
       {aberta ? (
         <div className="coluna">
-          <div><button className="botao claro pequeno" onClick={() => abrir(null)}>← Voltar à lista</button></div>
+          <div className="flex" style={{ gap: 8 }}><button className="botao claro pequeno" onClick={() => abrir(null)}>← Voltar à lista</button>{det.data && <BotaoPdfAssertiva d={det.data} alvo={ref} />}</div>
           {det.isLoading ? <Carregando /> : det.error ? <Erro erro={det.error} /> : det.data && (
             <>
               <p className="muted">Consultado em {dataHora(det.data.consultadoEm!)}{det.data.consultadoPor ? ` por ${det.data.consultadoPor}` : ''}</p>
-              <DadosAssertiva d={det.data} />
+              <div ref={ref}><DadosAssertiva d={det.data} /></div>
             </>
           )}
         </div>

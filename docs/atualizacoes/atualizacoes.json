@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-11T17:50:00-03:00",
+  "atualizadoEm": "2026-12-11T19:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -28,6 +28,26 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Revendedora já aprovada que volta a escrever no WhatsApp não aparece mais como \"Nova candidata\" no Recrutamento: a conversa vai para o funil das revendedoras."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Consulta da Assertiva em PDF: botão \"⬇ PDF\" no resultado, na ficha do cadastro e da revendedora e em Consultas de CPF."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Card do Recrutamento travado por falta de dados pode ser movido com autorização da diretoria/gerência (ela mesma logada ou digitando o login dela na hora). Fica no histórico quem autorizou, o que faltava e o motivo. Quem autoriza é escolhido em Configurações › Avisos e regras › Recrutamento."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Contrato: botão \"📲 Enviar pelo meu WhatsApp\" no card (aba Habilitação) e \"Abrir no WhatsApp\" na ficha da revendedora, com a mensagem e o link de assinatura prontos."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Movimentação automática: documento que chega leva o card para Documentação (mesmo de etapas como \"Em análise\"), e o link de documentos aceita envio em qualquer etapa depois da aprovação comercial. Pedido novo leva a revendedora para \"Ativa\" no Relacionamento em até 2 minutos."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Ficha da revendedora › Documentos: histórico de todos os ciclos, com a promissória de cada pedido, o pedido para imprimir e os papéis assinados anexados (pedido assinado, promissória no papel), além dos documentos do cadastro (RG, CPF, comprovante)."
         }
       ]
     },

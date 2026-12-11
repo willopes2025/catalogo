@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { Limitador } from '../comum/limitador';
 import { readFile } from 'node:fs/promises';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { gerarSlug } from '@aritana/regras';
@@ -29,6 +31,7 @@ import {
   habilitacaoDocumentos,
   habilitacaoReferencias,
   habilitacoes,
+  grupos,
   pessoas,
   usuarios,
 } from '../db/schema';
@@ -54,6 +57,8 @@ const limparNome = (t: string) => t.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/
  * Habilitação da candidata no recrutamento: aprovação comercial → documentos e referências → contrato →
  * aprovação final (libera o primeiro pedido). Cada passo só abre quando o anterior está completo.
  */
+const falhasAutorizacao = new Limitador(5, 15 * 60_000, 'Muitas tentativas de autorização.');
+
 @Injectable()
 export class HabilitacaoService implements OnApplicationBootstrap {
   private readonly log = new Logger('Habilitação');
@@ -144,6 +149,53 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     return this.ehDoGrupo(u, (await this.cfg()).juridico, 'rede', 'editar');
   }
 
+  async podeGestao(u: UsuarioLogado) {
+    return this.ehDoGrupo(u, (await this.cfg()).gestao ?? [], 'configuracoes', 'editar');
+  }
+
+  /** Quem autoriza: o próprio usuário (se for da diretoria/gerência) ou quem digitou o login dela na hora. */
+  private async autorizador(u: UsuarioLogado, cred?: { email: string; senha: string }): Promise<UsuarioLogado> {
+    if (!cred?.email) {
+      if (await this.podeGestao(u)) return u;
+      throw new ForbiddenException('Só a diretoria ou a gerência autoriza. Peça para uma delas digitar o login dela aqui.');
+    }
+    const email = cred.email.trim().toLowerCase();
+    falhasAutorizacao.verificar(email);
+    const [r] = await this.db.select({ u: usuarios, g: grupos }).from(usuarios).innerJoin(grupos, eq(grupos.id, usuarios.grupoId)).where(eq(usuarios.email, email));
+    if (!r || !r.u.ativo || !(await bcrypt.compare(cred.senha, r.u.senhaHash))) {
+      falhasAutorizacao.registrar(email);
+      throw new ForbiddenException('E-mail ou senha de quem autoriza incorretos.');
+    }
+    falhasAutorizacao.limpar(email);
+    const quem: UsuarioLogado = { id: r.u.id, nome: r.u.nome, email: r.u.email, grupo: r.g.nome, permissoes: r.g.permissoes };
+    if (!(await this.podeGestao(quem))) throw new ForbiddenException(`${r.u.nome} não está na diretoria/gerência que autoriza (Configurações › Avisos e regras › Recrutamento).`);
+    return quem;
+  }
+
+  /**
+   * Move o card para uma etapa travada por falta de dados (documentos, contrato, aprovação), com a autorização
+   * da diretoria/gerência. Fica no histórico quem autorizou, o que faltava e o motivo.
+   */
+  async moverAutorizado(leadId: string, etapaId: string, motivo: string, u: UsuarioLogado, cred?: { email: string; senha: string }) {
+    const l = await this.lead(leadId);
+    const [e] = await this.db.select().from(crmEtapas).where(and(eq(crmEtapas.id, etapaId), eq(crmEtapas.funilId, l.funilId)));
+    if (!e) throw new BadRequestException('Etapa não pertence ao funil do card.');
+    if (e.chave === 'aprovada' || e.tipo === 'ganho') throw new BadRequestException('Para aprovar a candidata, use "Aprovação final" (ou "Aprovar e criar revendedora") no card: é ele que libera o pedido.');
+    let bloqueio: string | null = null;
+    try {
+      await this.crm.moverLead(leadId, etapaId, { usuarioId: u.id });
+      return { ok: true, precisouAutorizar: false };
+    } catch (err) {
+      if (!(err instanceof BadRequestException)) throw err;
+      bloqueio = err.message;
+    }
+    const quem = await this.autorizador(u, cred);
+    await this.crm.moverLead(leadId, etapaId, { usuarioId: u.id, autorizado: true });
+    await this.crm.evento(leadId, 'sistema', `🔓 Ida para "${e.nome}" autorizada por ${quem.nome} (diretoria/gerência)${quem.id !== u.id ? `, a pedido de ${u.nome}` : ''}, mesmo com pendência: ${bloqueio} Motivo: ${motivo}`, quem.id);
+    await this.auditoria.registrar({ usuarioId: quem.id, acao: 'autorizar_movimento', entidade: 'crm_lead', entidadeId: leadId, dados: { etapa: e.nome, bloqueio, motivo, pedidoPor: u.id } });
+    return { ok: true, precisouAutorizar: true, autorizadoPor: quem.nome };
+  }
+
   /** Pessoa (revendedora) ligada ao card: a do card ou a da candidatura. */
   private async pessoaDoLead(l: Lead, db: Executor = this.db) {
     if (l.pessoaId) return l.pessoaId;
@@ -177,8 +229,8 @@ export class HabilitacaoService implements OnApplicationBootstrap {
   }
 
   /** Impede o card de pular etapas da habilitação. */
-  private async trava(l: Lead, e: Etapa, o: { origem?: string }, db: Executor) {
-    if (o.origem === 'habilitacao' || !e.chave || !['documentos', 'contrato', 'aprovacao_final', 'aprovada'].includes(e.chave)) return;
+  private async trava(l: Lead, e: Etapa, o: { origem?: string; autorizado?: boolean }, db: Executor) {
+    if (o.autorizado || o.origem === 'habilitacao' || !e.chave || !['documentos', 'contrato', 'aprovacao_final', 'aprovada'].includes(e.chave)) return;
     const cfg = await this.cfg();
     if (!cfg.ativo || (await this.funilTipo(e.funilId, db)) !== 'recrutamento') return;
     const [h] = await db.select().from(habilitacoes).where(eq(habilitacoes.leadId, l.id));
@@ -236,6 +288,7 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       comercial: h.comercialEm ? { em: h.comercialEm, por: await nomes(h.comercialPor) } : null,
       final: h.finalEm ? { em: h.finalEm, por: await nomes(h.finalPor) } : null,
       pessoa: pessoaId ? { id: pessoaId, status: p?.status ?? null } : null,
+      contato: await this.db.select({ nome: crmContatos.nome, telefone: crmContatos.telefone }).from(crmContatos).where(eq(crmContatos.id, l.contatoId)).then((r) => ({ nome: p?.nome ?? r[0]?.nome ?? null, telefone: r[0]?.telefone ?? null })),
       itens: s.itens.map((i) => ({
         chave: i.chave,
         nome: i.nome,
@@ -415,6 +468,7 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     const [d] = await this.db.insert(habilitacaoDocumentos).values({ leadId, item, arquivo, nomeArquivo, mime, tamanho: a.conteudo.length, origem, usuarioId }).returning();
     await this.crm.evento(leadId, 'sistema', `📎 ${def.nome} recebido (${origem === 'candidata' ? 'pela candidata, no link' : origem === 'whatsapp' ? 'da conversa do WhatsApp' : 'anexado pela equipe'}). Aguardando conferência.`, usuarioId);
     await this.tarefaParaJuridico(leadId, 'Conferir documentos', 2);
+    await this.levarParaDocumentacao(leadId, usuarioId).catch((e) => this.log.warn(`Documentação automática: ${(e as Error).message}`));
     return d;
   }
 
@@ -488,6 +542,21 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     await this.crm.evento(leadId, 'sistema', `👥 Referências ${usuarioId ? 'atualizadas pela equipe' : 'enviadas pela candidata'}: ${limpos.map((r) => `${r.nome}${r.relacao ? ` (${r.relacao})` : ''}`).join(', ') || 'nenhuma'}.`, usuarioId);
     await this.talvezAvancar(leadId, usuarioId);
     return { ok: true };
+  }
+
+  /** Chegou documento com o card ainda antes de Documentação (ex.: Entrevista, Em análise): o card vai sozinho para Documentação. */
+  private async levarParaDocumentacao(leadId: string, usuarioId: string | null) {
+    const l = await this.lead(leadId);
+    if (l.status !== 'aberto' || (await this.funilTipo(l.funilId)) !== 'recrutamento') return;
+    const [atual, alvo] = await Promise.all([this.etapaDoLead(l), this.etapaChave(l.funilId, 'documentos')]);
+    if (!atual || !alvo || atual.id === alvo.id || atual.ordem >= alvo.ordem || atual.tipo !== 'aberta') return;
+    const [h] = await this.db.select({ comercialEm: habilitacoes.comercialEm }).from(habilitacoes).where(eq(habilitacoes.leadId, leadId));
+    if (!h?.comercialEm && !(await this.pessoaDoLead(l))) {
+      await this.crm.evento(leadId, 'sistema', '📎 Documento chegou, mas o card só vai para Documentação depois da aprovação comercial.', usuarioId);
+      return;
+    }
+    await this.crm.evento(leadId, 'sistema', `📂 Documentos chegando: card levado de "${atual.nome}" para "${alvo.nome}".`, usuarioId);
+    await this.crm.moverLead(leadId, alvo.id, { usuarioId, origem: 'habilitacao' });
   }
 
   /** Documentação completa no card em Documentação: vai para Contrato (que gera e manda o contrato). */
@@ -800,7 +869,10 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     const [ct] = await this.db.select({ nome: crmContatos.nome }).from(crmContatos).where(eq(crmContatos.id, l.contatoId));
     const s = await this.situacao(h.leadId);
     const e = await this.etapaDoLead(l);
-    const aberto = l.status === 'aberto' && ['aprovacao_comercial', 'documentos', 'contrato'].includes(e?.chave ?? '') && !!h.comercialEm;
+    // Aprovada no comercial e com o card ainda antes da aprovação final (inclusive em etapas próprias, como "Em análise"):
+    // o link recebe; o documento que chega leva o card para Documentação.
+    const contrato = await this.etapaChave(l.funilId, 'contrato');
+    const aberto = l.status === 'aberto' && !!h.comercialEm && !!e && e.tipo === 'aberta' && (['aprovacao_comercial', 'documentos', 'contrato'].includes(e.chave ?? '') || (!!contrato && e.ordem <= contrato.ordem));
     return {
       nome: primeiro(ct?.nome ?? ''),
       aberto,
