@@ -22,6 +22,8 @@ const vendaSchema = z.object({
   semEstoque: z.boolean().optional(),
   frete: centavos.optional(),
   acrescimo: centavos.optional(),
+  /** Venda feita em outro dia e lançada agora (até 90 dias atrás). */
+  dataVenda: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data da venda inválida').optional(),
 });
 
 @Controller()

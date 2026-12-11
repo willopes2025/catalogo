@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-10T20:48:37-03:00",
+  "atualizadoEm": "2026-12-11T10:14:16-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-11",
+      "itens": [
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda: novo campo \"Data da venda\" para lançar hoje uma venda feita em outro dia (até 90 dias atrás). Ela conta nos relatórios e no financeiro na data certa e não mexe no caixa de hoje."
+        }
+      ]
+    },
     {
       "data": "2026-12-10",
       "titulo": "Permissões por setor revisadas",

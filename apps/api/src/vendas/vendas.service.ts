@@ -27,6 +27,8 @@ export const REGRAS_VENDA_PADRAO: RegrasVenda = { descontoMaximoPb: 1000, prazoT
 export interface DadosVenda {
   localId: string;
   caixaId?: string | null;
+  /** Venda de outro dia lançada agora (AAAA-MM-DD). */
+  dataVenda?: string;
   tipo: 'balcao' | 'avulsa' | 'revenda';
   clienteId?: string | null;
   itens: { codigoBarras: string; quantidade: number; desconto?: number }[];
@@ -132,8 +134,12 @@ export class VendasService {
       const regras = await this.regras(tx);
       const [local] = await tx.select().from(locaisEstoque).where(eq(locaisEstoque.id, d.localId));
       if (!local || local.tipo === 'maleta') throw new BadRequestException('Local de venda inválido.');
+      // Venda de outro dia lançada agora: vale a data dela no financeiro e nos relatórios, e não entra no caixa de hoje.
+      const dataVenda = d.dataVenda && d.dataVenda < hoje() ? d.dataVenda : null;
+      if (d.dataVenda && d.dataVenda > hoje()) throw new BadRequestException('A data da venda não pode ser no futuro.');
+      if (dataVenda && dataVenda < somarDias(hoje(), -90)) throw new BadRequestException('Dá para lançar venda de até 90 dias atrás.');
       let caixaId: string | null = null;
-      if (d.tipo === 'balcao') {
+      if (d.tipo === 'balcao' && !dataVenda) {
         const c = await this.caixaAberto(d.localId, tx);
         if (!c) throw new BadRequestException('Abra o caixa antes de vender.');
         caixaId = c.id;
@@ -191,7 +197,7 @@ export class VendasService {
 
       const [venda] = await tx
         .insert(vendas)
-        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, acrescimo, total, troco, observacao: d.observacao ?? null })
+        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, acrescimo, total, troco, observacao: [d.observacao, dataVenda ? `Venda de ${dataVenda.split('-').reverse().join('/')} lançada em ${hoje().split('-').reverse().join('/')}.` : null].filter(Boolean).join(' ') || null, ...(dataVenda ? { criadoEm: new Date(`${dataVenda}T12:00:00-03:00`) } : {}) })
         .returning();
 
       for (const l of linhas) {
@@ -199,7 +205,7 @@ export class VendasService {
         await this.estoque.mover(tx, { produtoId: l.produto.id, origemId: local.id, quantidade: l.quantidade, tipo: 'venda', motivo: `Venda nº ${venda.numero}${d.semEstoque ? ' · vendida sem estoque (acertar no inventário)' : ''}`, referenciaTipo: 'venda', referenciaId: venda.id, usuarioId, permitirNegativo: !!d.semEstoque });
       }
 
-      const h = hoje();
+      const h = dataVenda ?? hoje();
       for (const p of d.pagamentos) {
         const liquido = p.forma === 'dinheiro' ? p.valor - Math.min(troco, p.valor) : p.valor;
         await tx.insert(vendaPagamentos).values({ vendaId: venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null });
@@ -237,7 +243,7 @@ export class VendasService {
           });
         }
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, acrescimo, itens: linhas.length } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, acrescimo, itens: linhas.length, dataVenda } }, tx);
       return venda;
     });
   }

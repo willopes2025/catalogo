@@ -6741,3 +6741,19 @@ test('PagBank: Pix e boleto pelo PagBank com baixa pelo aviso e pela conferênci
   assert.equal((await ok('GET', '/financeiro/pagbank/movimentos')).length, 0);
   assert.equal((await ok('POST', '/financeiro/pagbank/sincronizar', { de: ontem, ate: ontem })).movimentos, 0, 'não duplica');
 });
+
+test('venda de outro dia: data da venda vale no financeiro e não entra no caixa de hoje', async () => {
+  const [a] = ctx.pv;
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, motivo: 'Teste venda retroativa', itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }] });
+  if (!(await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`)).aberto) await ok('POST', '/caixas/abrir', { localId: ctx.loja.id, valorAbertura: 0 });
+  const dia = new Date(Date.now() - 3 * 3600_000 - 5 * 86400_000).toISOString().slice(0, 10);
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }], dataVenda: dia });
+  const det = await ok('GET', `/vendas/${v.id}`);
+  assert.equal(new Date(new Date(det.criadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10), dia);
+  assert.equal(det.caixaId, null, 'não entra no caixa de hoje');
+  assert.match(det.observacao, /lançada em/);
+  const t = (await ok('GET', '/financeiro/titulos?tipo=receber&aba=pagos')).itens.find((x) => x.descricao.startsWith(`Venda nº ${v.numero} `));
+  assert.equal(t.pagoEm, dia);
+  const futuro = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+  assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }], dataVenda: futuro })).status, 400);
+});

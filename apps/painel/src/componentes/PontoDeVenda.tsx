@@ -23,6 +23,10 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const [cliente, setCliente] = usarRascunho<{ id: string; nome: string } | null>(`venda.${tipo}.${localId}.cliente`, null, (v) => !v);
   const [descTexto, setDescTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
+  const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const minData = new Date(Date.now() - (3 + 24 * 90) * 3600_000).toISOString().slice(0, 10);
+  const [dataVenda, setDataVenda] = useState(hojeBR);
+  const retroativa = !!dataVenda && dataVenda < hojeBR;
   const [acrescTexto, setAcrescTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
   const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda') });
@@ -69,8 +73,9 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
     if (tipo === 'revenda' && !cliente) p.push('Escolha a representante.');
     if (pags.some((x) => ['credito_loja', 'boleto'].includes(x.forma)) && !cliente) p.push('Identifique a cliente para usar crédito ou boleto.');
     if (acimaLimite && !pode('configuracoes', 'editar')) p.push(`Desconto acima de ${limitePct}% precisa de autorização da gerência.`);
+    if (dataVenda && (dataVenda > hojeBR || dataVenda < minData)) p.push('A data da venda pode ser de hoje até 90 dias atrás.');
     return p;
-  }, [itens, falta, troco, dinheiro, tipo, cliente, pags, acimaLimite, limitePct]);
+  }, [itens, falta, troco, dinheiro, tipo, cliente, pags, acimaLimite, limitePct, dataVenda, hojeBR, minData]);
 
   const vender = useMutation({
     mutationFn: (semEstoque?: boolean) =>
@@ -85,6 +90,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           acrescimo: acrescimo || undefined,
           pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null })),
           semEstoque: semEstoque === true || undefined,
+          dataVenda: retroativa ? dataVenda : undefined,
         },
       }),
     onSuccess: (v) => {
@@ -93,6 +99,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
       setDescTexto('');
       setFreteTexto('');
       setAcrescTexto('');
+      setDataVenda(hojeBR);
       setPags([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
       qc.invalidateQueries({ queryKey: ['caixa-atual'] });
       qc.invalidateQueries({ queryKey: ['vendas'] });
@@ -140,6 +147,11 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
               </>
             )}
           </Campo>
+          <div className="flex entre">
+            <span title="Para lançar hoje uma venda feita em outro dia">Data da venda</span>
+            <input type="date" style={{ maxWidth: 170 }} value={dataVenda} min={minData} max={hojeBR} onChange={(e) => setDataVenda(e.target.value || hojeBR)} />
+          </div>
+          {retroativa && <span className="muted" style={{ color: 'var(--aviso, #8a5a00)' }}>Venda de {dataVenda.split('-').reverse().join('/')}: entra nos relatórios e no financeiro nesse dia e não mexe no caixa de hoje.</span>}
           <div className="resumo-linha"><span>Subtotal</span><span>{reais(subtotal)}</span></div>
           <div className="flex entre">
             <span>Desconto (R$)</span>
