@@ -234,32 +234,11 @@ export function Acerto() {
               </tbody>
             </table>
           </div>
-          <div className="cartao form">
-            <div className="secao">2. Pagamento</div>
-            <Campo rotulo="Forma" ajuda="Define a comissão (à vista ou a prazo)"><select value={op.forma} onChange={(e) => setOp({ ...op, forma: e.target.value as 'avista', parcelas: e.target.value === 'avista' ? 1 : op.parcelas })}><option value="avista">À vista</option><option value="prazo">A prazo</option></select></Campo>
-            <Campo rotulo="Meio"><select value={op.formaPagamento} onChange={(e) => setOp({ ...op, formaPagamento: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option></select></Campo>
-            <Campo rotulo="Parcelas"><select value={op.parcelas} disabled={op.forma === 'avista'} onChange={(e) => setOp({ ...op, parcelas: Number(e.target.value) })}>{Array.from({ length: sim.data?.regras?.parcelasMaximas ?? 3 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></Campo>
-            <Campo rotulo="1º vencimento"><input type="date" value={op.primeiroVencimento} onChange={(e) => setOp({ ...op, primeiroVencimento: e.target.value })} /></Campo>
-            <Campo rotulo="Modalidade"><select value={op.modalidade} onChange={(e) => setOp({ ...op, modalidade: e.target.value })}><option value="presencial">Presencial</option><option value="video">Por vídeo</option><option value="envio">Por envio</option></select></Campo>
-            <div className="campo l2"><label>&nbsp;</label>
-              <div className="flex" style={{ flexWrap: 'wrap' }}>
-                <label className="check"><input type="checkbox" checked={op.usarCredito} onChange={(e) => setOp({ ...op, usarCredito: e.target.checked })} /> Usar créditos</label>
-                <label className="check"><input type="checkbox" checked={op.parcial} onChange={(e) => setOp({ ...op, parcial: e.target.checked })} /> Acerto parcial</label>
-              </div>
-            </div>
-            <Campo rotulo="Comissão combinada (%)" ajuda={`Só para este acerto. Vazio = a da ficha/regra${sim.data?.resultado ? ` (${pct(sim.data.resultado.comissaoPb)})` : ''}`}><input value={comissaoTexto} onChange={(e) => setComissaoTexto(e.target.value)} inputMode="decimal" placeholder="Ex.: 35" /></Campo>
-            <Campo rotulo="Frete (R$)" ajuda="Custo do envio ou da retirada da maleta. Soma no que a consultora paga."><input value={freteTexto} onChange={(e) => setFreteTexto(e.target.value)} inputMode="decimal" placeholder="0,00" /></Campo>
-            {m.diasAtraso > 0 && (
-              <div className="campo l2"><label>&nbsp;</label>
-                <label className="check"><input type="checkbox" checked={op.dispensarAtraso} onChange={(e) => setOp({ ...op, dispensarAtraso: e.target.checked })} /> Atraso combinado: não cobrar multa e juros (e não baixar o limite)</label>
-              </div>
-            )}
-          </div>
         </div>
 
-        <div className="coluna" style={{ position: 'sticky', top: 20 }}>
+        <div className="coluna" style={{ position: 'sticky', top: 20, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
           <div className="cartao">
-            <h3 style={{ marginBottom: 10 }}>3. Conta do acerto</h3>
+            <h3 style={{ marginBottom: 10 }}>2. Conta do acerto</h3>
             {sim.error ? <Erro erro={sim.error} /> : !r ? <p className="muted">Calculando…</p> : (
               <>
                 <div className="resumo-linha"><span>Vendido ({r.pecas.vendidas} peças · {pct(r.percentualVendidoPb)})</span><b>{reais(r.totalVendido)}</b></div>
@@ -282,6 +261,27 @@ export function Acerto() {
             {fechar.isPending ? 'Fechando…' : op.parcial ? 'Registrar acerto parcial' : 'Fechar acerto'}
           </button>
           <p className="muted">Ao fechar: as devolvidas voltam ao estoque, as vendidas e perdidas saem, os títulos são gerados no financeiro e o limite é atualizado.</p>
+          <div className="cartao form" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <div className="secao" style={{ gridColumn: "1 / -1" }}>3. Pagamento</div>
+            <Campo rotulo="Forma" ajuda="Define a comissão (à vista ou a prazo)"><select value={op.forma} onChange={(e) => setOp({ ...op, forma: e.target.value as 'avista', parcelas: e.target.value === 'avista' ? 1 : op.parcelas })}><option value="avista">À vista</option><option value="prazo">A prazo</option></select></Campo>
+            <Campo rotulo="Meio"><select value={op.formaPagamento} onChange={(e) => setOp({ ...op, formaPagamento: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option></select></Campo>
+            <Campo rotulo="Parcelas"><select value={op.parcelas} disabled={op.forma === 'avista'} onChange={(e) => setOp({ ...op, parcelas: Number(e.target.value) })}>{Array.from({ length: sim.data?.regras?.parcelasMaximas ?? 3 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></Campo>
+            <Campo rotulo="1º vencimento"><input type="date" value={op.primeiroVencimento} onChange={(e) => setOp({ ...op, primeiroVencimento: e.target.value })} /></Campo>
+            <Campo rotulo="Modalidade"><select value={op.modalidade} onChange={(e) => setOp({ ...op, modalidade: e.target.value })}><option value="presencial">Presencial</option><option value="video">Por vídeo</option><option value="envio">Por envio</option></select></Campo>
+            <div className="campo l2"><label>&nbsp;</label>
+              <div className="flex" style={{ flexWrap: 'wrap' }}>
+                <label className="check"><input type="checkbox" checked={op.usarCredito} onChange={(e) => setOp({ ...op, usarCredito: e.target.checked })} /> Usar créditos</label>
+                <label className="check"><input type="checkbox" checked={op.parcial} onChange={(e) => setOp({ ...op, parcial: e.target.checked })} /> Acerto parcial</label>
+              </div>
+            </div>
+            <Campo rotulo="Comissão combinada (%)" ajuda={`Só para este acerto. Vazio = a da ficha/regra${sim.data?.resultado ? ` (${pct(sim.data.resultado.comissaoPb)})` : ''}`}><input value={comissaoTexto} onChange={(e) => setComissaoTexto(e.target.value)} inputMode="decimal" placeholder="Ex.: 35" /></Campo>
+            <Campo rotulo="Frete (R$)" ajuda="Custo do envio ou da retirada da maleta. Soma no que a consultora paga."><input value={freteTexto} onChange={(e) => setFreteTexto(e.target.value)} inputMode="decimal" placeholder="0,00" /></Campo>
+            {m.diasAtraso > 0 && (
+              <div className="campo l2"><label>&nbsp;</label>
+                <label className="check"><input type="checkbox" checked={op.dispensarAtraso} onChange={(e) => setOp({ ...op, dispensarAtraso: e.target.checked })} /> Atraso combinado: não cobrar multa e juros (e não baixar o limite)</label>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </>

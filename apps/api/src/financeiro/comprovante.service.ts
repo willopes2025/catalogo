@@ -118,7 +118,7 @@ export class ComprovanteService {
     const L = 300;
     const M = 16;
     // Bobina: a altura cresce com a lista de peças vendidas e no fim é cortada no que foi usado.
-    const H = 820 + (d.acerto?.vendidas.length ?? 0) * 40;
+    const H = 820;
     const pagina = doc.addPage([L, H]);
     let y = H - M;
     const cor = rgb(0.12, 0.1, 0.09);
@@ -207,22 +207,7 @@ export class ComprovanteService {
       par('ACERTO PREVISTO', br(a.dataPrevista));
       par('ACERTO REALIZADO', br(a.dataAcerto));
       tracejado();
-      if (a.vendidas.length) {
-        texto(pagina, 'PEÇAS VENDIDAS', 0, negrito, 9.5, 'c');
-        y -= 15;
-        for (const v of a.vendidas) {
-          const linhas = quebrar(`${v.quantidade}x ${v.descricao}`, fonte, 8.5, L - 2 * M - 70);
-          for (const [i, l] of linhas.entries()) {
-            texto(pagina, l, M, fonte, 8.5);
-            if (i === 0) texto(pagina, reais(v.preco * v.quantidade), 0, fonte, 8.5, 'd');
-            y -= 10.5;
-          }
-          texto(pagina, `Cód. ${v.codigo}${v.referencia ? ` · Ref. ${v.referencia}` : ''}${v.quantidade > 1 ? ` · ${reais(v.preco)} cada` : ''}`, M + 8, fonte, 7);
-          y -= 12;
-        }
-        par('TOTAL DAS PEÇAS', `${a.vendidas.reduce((x, v) => x + v.quantidade, 0)} peças · ${reais(a.vendidas.reduce((x, v) => x + v.quantidade * v.preco, 0))}`, true);
-        tracejado();
-      }
+      // A lista das peças vendidas saiu do comprovante: as consultoras achavam que eram peças a separar para vender.
     }
     par('VALOR COBRADO', reais(d.valorCobrado));
     par('DESCONTO', reais(d.desconto));
