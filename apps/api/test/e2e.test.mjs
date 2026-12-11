@@ -6182,6 +6182,31 @@ test('modo reserva: a equipe responde primeiro; a IA entra depois do prazo e par
   await ok('DELETE', `/crm/canais/${c.id}`);
 });
 
+test('revendedora já aprovada que volta a escrever não vira "Nova candidata" de novo', async () => {
+  const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+  const rev = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'revendedoras');
+  const c = await ok('POST', '/crm/canais', { nome: 'Recrutamento volta', tipo: 'evolution', funilEntradaId: funil.id });
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(c.config.instancia)}`);
+  const hook = (await recebidos()).filter((r) => r.caminho === '/evo/instance/create').pop().corpo.webhook.url.replace('http://localhost:3100', '');
+  const manda = async (id) => {
+    await fetch(API.replace(/\/api$/, '') + hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'messages.upsert', instance: c.config.instancia, data: { key: { remoteJid: '5527944447777@s.whatsapp.net', fromMe: false, id }, pushName: 'Volta Aprovada', message: { conversation: 'Oi de novo' }, messageTimestamp: Math.floor(Date.now() / 1000) } }) });
+    await new Promise((r) => setTimeout(r, 500));
+  };
+  await manda('VA1');
+  const [primeiro] = await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Volta Aprovada`);
+  assert.ok(primeiro, 'primeira mensagem cria o card de candidata');
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+  await banco.connect();
+  await banco.query(`update crm_leads set status = 'ganho' where id = $1`, [primeiro.id]);
+  await banco.end();
+  await manda('VA2');
+  const abertos = (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Volta Aprovada`)).filter((l) => l.status === 'aberto');
+  assert.equal(abertos.length, 0, 'não nasce outro card de candidata');
+  if (rev) assert.ok((await ok('GET', `/crm/leads?funilId=${rev.id}&busca=Volta Aprovada`)).some((l) => l.status === 'aberto'), 'vai para o funil das revendedoras');
+  await ok('DELETE', `/crm/canais/${c.id}`);
+});
+
 test('gatilhos novos: conversa respondida pela 1ª vez e formulário respondido movem o card; reenvio de mensagem automática', async () => {
   const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
   const [e1, e2, e3] = funil.etapas;

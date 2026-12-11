@@ -334,6 +334,23 @@ export class CrmService implements OnApplicationBootstrap {
     await this.db.update(crmLeads).set({ ultimaInteracaoEm: new Date() }).where(and(eq(crmLeads.contatoId, contatoId), eq(crmLeads.status, 'aberto')));
   }
 
+  /**
+   * Funil em que nasce o card de quem escreveu sem card aberto. Se o número entra no Recrutamento mas a pessoa
+   * já é revendedora (ou já foi aprovada ali), não vira "Nova candidata" de novo: vai para o funil das revendedoras.
+   */
+  async funilDeEntrada(contato: { id: string; pessoaId?: string | null }, funilEntradaId: string): Promise<string | null> {
+    const [f] = await this.db.select({ tipo: crmFunis.tipo }).from(crmFunis).where(eq(crmFunis.id, funilEntradaId));
+    if (f?.tipo !== 'recrutamento') return funilEntradaId;
+    const r = await this.db.execute<{ ja: boolean }>(sql`
+      select (
+        exists (select 1 from pessoas where id = ${contato.pessoaId ?? null}::uuid and tipo = 'representante')
+        or exists (select 1 from crm_leads where contato_id = ${contato.id} and funil_id = ${funilEntradaId} and status = 'ganho')
+      ) as ja`);
+    const ja = r.rows[0]?.ja;
+    if (!ja) return funilEntradaId;
+    return (await this.funilDoTipo('revendedoras'))?.id ?? null;
+  }
+
   async leadsAbertosDoContato(contatoId: string) {
     return this.db.select().from(crmLeads).where(and(eq(crmLeads.contatoId, contatoId), eq(crmLeads.status, 'aberto')));
   }

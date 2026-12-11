@@ -793,8 +793,9 @@ export class CanaisService implements OnModuleInit {
       .where(and(eq(crmDisparoDestinos.contatoId, contato.id), inArray(crmDisparoDestinos.status, ['enviada', 'entregue', 'lida']), gte(crmDisparoDestinos.enviadoEm, new Date(Date.now() - 7 * 86400_000))));
 
     let leads = await this.crm.leadsAbertosDoContato(contato.id);
-    if (!leads.length && c.funilEntradaId) {
-      const l = await this.crm.criarLead({ funilId: c.funilEntradaId, contatoId: contato.id, titulo: contato.nome, origem: { utm_source: 'whatsapp', canal: c.nome, ...(m.referencia ?? {}) } });
+    const funilNovo = !leads.length && c.funilEntradaId ? await this.crm.funilDeEntrada(contato, c.funilEntradaId) : null;
+    if (funilNovo) {
+      const l = await this.crm.criarLead({ funilId: funilNovo, contatoId: contato.id, titulo: contato.nome, pessoaId: funilNovo !== c.funilEntradaId ? (contato.pessoaId ?? null) : null, origem: { utm_source: 'whatsapp', canal: c.nome, ...(m.referencia ?? {}) } });
       leads = [l];
     } else if (m.referencia) {
       // Já tinha card: registra de que anúncio voltou.

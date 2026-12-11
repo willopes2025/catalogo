@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-11T12:30:55-03:00",
+  "atualizadoEm": "2026-12-11T17:50:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -24,6 +24,10 @@
         {
           "area": "Maletas",
           "texto": "Baixa do acerto e conferência da maleta: ao bipar, a foto grande da peça aparece na lateral direita, com descrição, referência e preço, para conferir se a etiqueta bate com a peça. Peça de fora da maleta ou já conferida aparece em vermelho."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Revendedora já aprovada que volta a escrever no WhatsApp não aparece mais como \"Nova candidata\" no Recrutamento: a conversa vai para o funil das revendedoras."
         }
       ]
     },
