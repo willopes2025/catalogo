@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-11T10:14:16-03:00",
+  "atualizadoEm": "2026-12-11T12:02:37-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -8,6 +8,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Venda: novo campo \"Data da venda\" para lançar hoje uma venda feita em outro dia (até 90 dias atrás). Ela conta nos relatórios e no financeiro na data certa e não mexe no caixa de hoje."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Automações: nova ação \"Retomar com IA\" para a trilha de reengajamento. A IA do atendimento lê a conversa, escreve uma retomada curta no tom dela e, se ajudar, manda junto um dos materiais anexados (vídeo, PDF), com limite de tentativas por contato. Funciona com o gatilho \"sem resposta\" e a janela de envio (ex.: seg a sex, 9h às 18h)."
         }
       ]
     },

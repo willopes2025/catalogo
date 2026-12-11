@@ -1643,7 +1643,10 @@ export class FerramentasAssistente {
         evento: z.enum(['lead_criado', 'entrou_etapa', 'mensagem_recebida', 'sem_resposta', 'etiqueta_adicionada', 'primeira_resposta', 'formulario_respondido', 'lead_agendado', 'contrato_assinado']).describe('lead_criado = card novo; primeira_resposta = a conversa foi respondida pela 1ª vez (parametro "ia"/"equipe" ou vazio); formulario_respondido = o contato respondeu um formulário (parametro = endereço do formulário, ex. pre-cadastro-consultora); lead_agendado = marcaram um compromisso na Agenda para o lead (parametro = tipo do compromisso, ex. entrevista; vazio = qualquer); contrato_assinado = a candidata assinou o contrato pelo link)'),
         etapaId: uuid.nullable().optional(),
         parametro: z.string().max(120).nullable().optional(),
-        acoes: z.array(z.object({ tipo: z.enum(['mover_etapa', 'adicionar_etiqueta', 'criar_tarefa', 'atribuir', 'esperar', 'enviar_mensagem']) }).passthrough()).min(1).max(10).describe('Ex.: [{ tipo: "mover_etapa", etapaId }] · [{ tipo: "adicionar_etiqueta", etiqueta }] · [{ tipo: "criar_tarefa", titulo, prazoHoras }]'),
+        acoes: z.array(z.object({ tipo: z.enum(['mover_etapa', 'adicionar_etiqueta', 'criar_tarefa', 'atribuir', 'esperar', 'enviar_mensagem', 'retomar_ia']) }).passthrough()).min(1).max(10).describe('Ex.: [{ tipo: "mover_etapa", etapaId }] · [{ tipo: "adicionar_etiqueta", etiqueta }] · [{ tipo: "criar_tarefa", titulo, prazoHoras }] · [{ tipo: "esperar", minutos }] · [{ tipo: "retomar_ia", instrucao, texto (reserva) }] = a IA lê a conversa e escreve a retomada (os materiais em vídeo/PDF são anexados pela tela de Automações).'),
+        envioInicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional().describe('Janela de envio: hora inicial (HH:MM). As mensagens do gatilho só saem dentro da janela.'),
+        envioFim: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/).nullable().optional(),
+        envioDias: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional().describe('Dias da janela: 0 = domingo … 6 = sábado. Ex.: seg a sex = [1,2,3,4,5]'),
       })
       .optional(),
   });
@@ -1667,7 +1670,7 @@ export class FerramentasAssistente {
       executar: async (e: z.infer<FerramentasAssistente['gatilhosSchema']>, ctx) => {
         if (e.acao === 'criar') {
           const g = e.gatilho!;
-          const [n] = await this.db.insert(crmGatilhos).values({ nome: g.nome, funilId: g.funilId ?? null, evento: g.evento, etapaId: g.evento === 'entrou_etapa' ? (g.etapaId ?? null) : null, parametro: g.parametro?.trim() || null, acoes: g.acoes as Record<string, unknown>[], ativo: true }).returning();
+          const [n] = await this.db.insert(crmGatilhos).values({ nome: g.nome, funilId: g.funilId ?? null, evento: g.evento, etapaId: g.evento === 'entrou_etapa' ? (g.etapaId ?? null) : null, parametro: g.parametro?.trim() || null, acoes: g.acoes as Record<string, unknown>[], ativo: true, envioInicio: g.envioInicio ?? null, envioFim: g.envioFim ?? null, ...(g.envioDias?.length ? { envioDias: g.envioDias } : {}) }).returning();
           await this.auditoria.registrar({ usuarioId: ctx.usuario.id, acao: 'assistente_criar_gatilho', entidade: 'crm_gatilho', entidadeId: n.id, dados: g });
           return { criado: true, gatilhoId: n.id };
         }

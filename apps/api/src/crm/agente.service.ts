@@ -696,6 +696,34 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Sugestão de resposta para o atendente revisar (não envia nada). */
+  /**
+   * Retomada pela IA (trilha de reengajamento): escreve, no tom do assistente da conversa, uma mensagem para quem parou de responder
+   * e escolhe, se fizer sentido, um dos materiais (vídeo, PDF) para mandar junto. Não envia nada: quem envia é o gatilho.
+   */
+  async retomada(conversaId: string, d: { instrucao?: string; tentativa?: number; materiais: { nome: string; descricao?: string }[] }) {
+    const c = await this.contexto(conversaId);
+    if (!c) return null;
+    await this.transcricao.garantirParaIa(conversaId, 20_000).catch(() => undefined);
+    const mensagens = await this.historico(conversaId);
+    const lista = d.materiais.map((m, i) => `${i + 1}. ${m.nome}${m.descricao ? `: ${m.descricao}` : ''}`).join('\n');
+    const pedido = [
+      '(O contato parou de responder. Escreva UMA mensagem de retomada para mandar agora pelo WhatsApp.)',
+      'Regras: curta (até 3 frases), gentil, natural, no mesmo tom da conversa; retome o último assunto pelo que ele disse; termine com uma pergunta simples que dê vontade de responder; nada de pressão, culpa ou desconto inventado; não repita mensagens que já mandamos.',
+      d.tentativa ? `Esta é a tentativa nº ${d.tentativa} de retomada: varie a abordagem.` : '',
+      d.instrucao ? `Orientação da empresa para esta etapa: ${d.instrucao}` : '',
+      lista ? `Materiais que você pode mandar junto (no máximo um, só se ajudar de verdade nesta conversa):\n${lista}\nSe mandar um, a mensagem vai como legenda dele: apresente o material em poucas palavras.` : '',
+      'Responda só em JSON: {"texto": "a mensagem", "material": número do material ou null}.',
+    ].filter(Boolean).join('\n');
+    if (!mensagens.length) mensagens.push({ role: 'user', content: [{ type: 'text', text: pedido }] });
+    else if (mensagens.at(-1)!.role === 'user') (mensagens.at(-1)!.content as Bloco[]).push({ type: 'text', text: pedido });
+    else mensagens.push({ role: 'user', content: [{ type: 'text', text: pedido }] });
+    const agente = c.cv.iaAgenteId ? (await this.especialistas(true)).find((a) => a.id === c.cv.iaAgenteId) : null;
+    const r = await this.ia.perguntarJson<{ texto?: string; material?: number | null }>({ recurso: 'sugestao', sistema: await this.sistema(await this.config(), c.contato, c.canal?.nome ?? '', 'sugestao', agente, [], false, c.canal), mensagens, maxTokens: 500 });
+    const texto = String(r?.texto ?? '').replace(/^["“]|["”]$/g, '').trim();
+    const n = Number(r?.material);
+    return { texto, material: Number.isInteger(n) && n >= 1 && n <= d.materiais.length ? n - 1 : null };
+  }
+
   async sugerir(conversaId: string, usuarioId: string) {
     const c = await this.contexto(conversaId);
     if (!c) return { texto: '' };

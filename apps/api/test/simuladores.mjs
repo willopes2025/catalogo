@@ -511,7 +511,10 @@ http
         return resp([{ type: 'text', text: `Oi! Tenho ${(corpo.tools ?? []).length} ferramentas.` }]);
       }
       let saida;
-      if (sistemaTxt.includes('ficha de memória de um cliente')) {
+      if (texto.includes('O contato parou de responder. Escreva UMA mensagem de retomada')) {
+        const temMaterial = /Materiais que você pode mandar junto/.test(texto);
+        saida = JSON.stringify({ texto: `Oi! Ficou alguma dúvida sobre a maleta? Posso te mostrar como funciona 😊 (tentativa ${/tentativa nº (\d+)/.exec(texto)?.[1] ?? '?'})`, material: temMaterial ? 1 : null });
+      } else if (sistemaTxt.includes('ficha de memória de um cliente')) {
         saida = JSON.stringify({ memoria: `${/FICHA ATUAL:\n\(vazia\)/.test(texto) ? '' : 'Já tinha ficha. '}Perguntou sobre prazo de troca. Prefere falar com atendente.` });
       } else if (sistemaTxt.includes('revisa o atendimento de uma IA')) {
         saida = JSON.stringify({ licoes: /30 dias/.test(texto) ? [{ funcao: null, quando: 'O cliente pergunta qual é o prazo de troca', resposta: 'O prazo de troca é de 30 dias, com a nota.' }, { funcao: null, quando: 'x', resposta: 'curta demais' }] : [] });

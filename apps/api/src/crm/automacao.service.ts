@@ -12,6 +12,8 @@ import { CrmService, type EventoCrm } from './crm.service';
 import { normalizarTelefone } from './telefone';
 import { readFile } from 'node:fs/promises';
 import { ArquivosService } from '../arquivos/arquivos.service';
+import { ModuleRef } from '@nestjs/core';
+import { AgenteService } from './agente.service';
 
 type Acao = Record<string, unknown> & { tipo: string };
 const arr = (xs: string[], tipo = 'uuid') => sql`array[${sql.join(xs.map((x) => sql`${x}`), sql`, `)}]::${sql.raw(tipo)}[]`;
@@ -38,6 +40,7 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
     private readonly vendas: VendasService,
     private readonly tarefasMensagem: TarefasMensagemService,
     private readonly arquivos: ArquivosService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   onModuleInit() {
@@ -186,6 +189,37 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
         }
         await this.canais.enviar({ conversaId: cv.id, tipo: tpl ? 'template' : 'texto', templateId: tpl?.id, texto: tpl ? null : String(a.texto ?? ''), gatilhoId: g.id, leadId });
         return nota(tpl ? `template "${tpl.nome}" enviado.` : 'mensagem enviada.');
+      }
+      case 'retomar_ia': {
+        // Retomada pela IA: escreve a mensagem lendo a conversa e escolhe um material (vídeo, PDF) se ajudar.
+        const [contato] = await this.db.select().from(crmContatos).where(eq(crmContatos.id, lead.contatoId));
+        if (contato.descadastrado) return nota('retomada não enviada (contato pediu para não receber).');
+        const canalId = await this.canalPara(lead.contatoId, a.canalId as string | undefined);
+        const cv = await this.canais.garantirConversa(lead.contatoId, canalId, 'resolvida');
+        const materiais = ((a.materiais as { arquivo: string; mime: string; nome: string; descricao?: string }[] | undefined) ?? []).filter((m) => m?.arquivo);
+        const tentativa = (await this.db.execute<{ n: number }>(sql`select count(*)::int as n from crm_mensagens where conversa_id = ${cv.id} and gatilho_id = ${g.id} and direcao = 'saida'`)).rows[0]?.n ?? 0;
+        // Sem resposta → retomada → sem resposta de novo: para depois do limite de tentativas (padrão 3), para não insistir para sempre.
+        const maxTentativas = Math.min(10, Math.max(1, Number(a.maxTentativas ?? 3) || 3));
+        if (tentativa >= maxTentativas) return nota(`retomada não enviada: já foram ${tentativa} tentativa(s), o limite deste gatilho.`);
+        let r: { texto: string; material: number | null } | null = null;
+        try {
+          r = await this.moduleRef.get(AgenteService, { strict: false }).retomada(cv.id, { instrucao: a.instrucao ? String(a.instrucao) : undefined, tentativa: tentativa + 1, materiais });
+        } catch (e) {
+          await nota(`a IA não conseguiu escrever a retomada (${(e as Error).message.slice(0, 120)}).`);
+        }
+        const texto = r?.texto || String(a.texto ?? '').trim();
+        if (!texto) return nota('retomada não enviada: a IA não respondeu e não há mensagem reserva.');
+        const m = r && r.material !== null ? materiais[r.material] : undefined;
+        const caminho = m ? this.arquivos.caminhoMidia(m.arquivo) : null;
+        if (m && caminho) {
+          const conteudo = await readFile(caminho);
+          const tipo = m.mime.startsWith('image/') ? 'imagem' : m.mime.startsWith('audio/') ? 'audio' : m.mime.startsWith('video/') ? 'video' : 'documento';
+          // Documento: o WhatsApp mostra a legenda junto do arquivo; vídeo e imagem também.
+          await this.canais.enviar({ conversaId: cv.id, tipo, texto, midia: { conteudo, mime: m.mime, nome: m.nome }, gatilhoId: g.id, leadId, ia: true });
+          return nota(`retomada pela IA enviada com ${m.nome}.`);
+        }
+        await this.canais.enviar({ conversaId: cv.id, tipo: 'texto', texto, gatilhoId: g.id, leadId, ia: !!r?.texto });
+        return nota(r?.texto ? 'retomada pela IA enviada.' : 'mensagem reserva enviada (a IA não respondeu).');
       }
       case 'mover_etapa':
         await this.crm.moverLead(leadId, String(a.etapaId), { origem: 'gatilho', motivo: a.motivo ? String(a.motivo) : null });

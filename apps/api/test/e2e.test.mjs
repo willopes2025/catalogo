@@ -6757,3 +6757,29 @@ test('venda de outro dia: data da venda vale no financeiro e não entra no caixa
   const futuro = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
   assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }], dataVenda: futuro })).status, 400);
 });
+
+test('gatilho com "Retomar com IA": a IA escreve a retomada lendo a conversa e manda o material escolhido como legenda', async () => {
+  const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+  const c = await ok('POST', '/crm/canais', { nome: 'Retomada IA', tipo: 'evolution', funilEntradaId: funil.id });
+  await fetch(`${SIM}/__evo/conectar?i=${encodeURIComponent(c.config.instancia)}`);
+  const hook = (await recebidos()).filter((r) => r.caminho === '/evo/instance/create').pop().corpo.webhook.url.replace('http://localhost:3100', '');
+  await fetch(API.replace(/\/api$/, '') + hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'messages.upsert', instance: c.config.instancia, data: { key: { remoteJid: '5527944442222@s.whatsapp.net', fromMe: false, id: 'RT1' }, pushName: 'Lead Retomada', message: { conversation: 'Quero saber da maleta' }, messageTimestamp: Math.floor(Date.now() / 1000) } }) });
+  await new Promise((r) => setTimeout(r, 400));
+  const cv = (await ok('GET', `/crm/conversas?aba=todas&canalId=${c.id}`)).find((x) => x.telefone === '5527944442222');
+  await ok('POST', `/crm/conversas/${cv.id}/mensagens`, { texto: 'Oi! A maleta é consignada, sem investimento.' });
+  const pdf = await ok('POST', '/crm/gatilhos/midia', { nome: 'Como funciona a maleta.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 teste').toString('base64') });
+  assert.equal((await chamar('POST', '/crm/gatilhos', { nome: 'Ruim', evento: 'etiqueta_adicionada', parametro: 'x', acoes: [{ tipo: 'retomar_ia', materiais: [{ arquivo: '../etc/passwd', nome: 'x', mime: 'application/pdf' }] }] })).status, 400);
+  const g = await ok('POST', '/crm/gatilhos', { nome: 'Retomada com IA', funilId: funil.id, evento: 'etiqueta_adicionada', parametro: 'Retomar', acoes: [{ tipo: 'retomar_ia', instrucao: 'Convidar para a entrevista', texto: 'Oi, ainda tem interesse?', materiais: [{ ...pdf, descricao: 'Explica a maleta' }] }] });
+  const card = (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Lead Retomada`))[0];
+  const antes = (await recebidos()).length;
+  await ok('PATCH', `/crm/leads/${card.id}`, { etiquetas: [...(card.etiquetas ?? []), 'Retomar'] });
+  let envio;
+  for (let i = 0; i < 80 && !envio; i++) { await new Promise((r) => setTimeout(r, 150)); envio = (await recebidos()).slice(antes).find((r) => r.caminho.includes('/message/sendMedia')); }
+  assert.ok(envio, 'mandou o material');
+  assert.match(JSON.stringify(envio.corpo), /Ficou alguma dúvida sobre a maleta/);
+  assert.match(JSON.stringify(envio.corpo), /tentativa 1/);
+  const hist = await ok('GET', `/crm/leads/${card.id}`);
+  assert.ok(hist.eventos.some((e) => /retomada pela IA enviada com Como funciona a maleta\.pdf/.test(e.texto)));
+  await ok('DELETE', `/crm/gatilhos/${g.id}`);
+  await ok('DELETE', `/crm/canais/${c.id}`);
+});

@@ -60,6 +60,7 @@ const TIPOS_AGENDA: [string, string][] = [['', 'Qualquer compromisso'], ['entrev
 const ACOES: Record<string, string> = {
   enviar_template: 'Enviar template',
   enviar_mensagem: 'Enviar mensagem',
+  retomar_ia: 'Retomar com IA (lê a conversa)',
   esperar: 'Esperar',
   mover_etapa: 'Mover para a etapa',
   atribuir: 'Atribuir responsável (rodízio)',
@@ -217,7 +218,27 @@ function EditorGatilho({ inicial, fechar }: { inicial: Partial<Gatilho>; fechar:
             )}
             {a.tipo === 'enviar_mensagem' && <div style={{ flex: 1, minWidth: 220 }}><TextoComVariaveis umaLinha value={a.texto ?? ''} onChange={(t) => setAcao(i, { ...a, texto: t })} variaveis={variaveis} placeholder="Oi {{primeiro_nome}}… (digite { para as variáveis)" style={sel} /></div>}
             {a.tipo === 'enviar_mensagem' && <AnexoAcao midia={a.midia} mudar={(m) => setAcao(i, { ...a, midia: m ?? undefined })} />}
-            {(a.tipo === 'enviar_mensagem' || (a.tipo === 'enviar_template' && templates.data?.find((t) => t.id === a.templateId)?.tipo !== 'meta')) && (
+            {a.tipo === 'retomar_ia' && (
+              <div className="coluna" style={{ gap: 6, flexBasis: '100%', paddingLeft: 28 }}>
+                <input value={a.instrucao ?? ''} onChange={(e) => setAcao(i, { ...a, instrucao: e.target.value })} placeholder="Orientação para a IA nesta etapa (ex.: lembrar que a maleta é sem investimento e convidar para a entrevista)" style={{ ...sel, width: '100%' }} maxLength={1000} />
+                <div className="muted" style={{ fontSize: 12 }}>A IA do atendimento lê a conversa e escreve uma retomada curta, no tom dela. Se algum material abaixo ajudar, ela manda junto (no máximo um por vez).</div>
+                {(a.materiais ?? []).map((m: { arquivo: string; nome: string; mime: string; descricao?: string }, k: number) => (
+                  <span key={m.arquivo + k} className="flex" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="etiqueta neutra">📎 {m.nome}</span>
+                    <input value={m.descricao ?? ''} onChange={(e) => setAcao(i, { ...a, materiais: (a.materiais ?? []).map((x: object, j: number) => (j === k ? { ...x, descricao: e.target.value } : x)) })} placeholder="Do que se trata e quando mandar (ex.: vídeo de 1 min de como funciona a maleta)" style={{ ...sel, flex: 1, minWidth: 220 }} maxLength={300} />
+                    <button type="button" className="link" onClick={() => setAcao(i, { ...a, materiais: (a.materiais ?? []).filter((_: unknown, j: number) => j !== k) })}>tirar</button>
+                  </span>
+                ))}
+                {(a.materiais ?? []).length < 8 && <AnexoAcao key={(a.materiais ?? []).length} midia={null} mudar={(m) => m && setAcao(i, { ...a, materiais: [...(a.materiais ?? []), { ...m, descricao: '' }] })} />}
+                <div className="flex" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span className="muted" style={{ fontSize: 12 }}>No máximo</span>
+                  <input type="number" min={1} max={10} value={a.maxTentativas ?? 3} onChange={(e) => setAcao(i, { ...a, maxTentativas: Number(e.target.value) })} style={{ ...sel, width: 64 }} />
+                  <span className="muted" style={{ fontSize: 12 }}>tentativas por contato · Se a IA falhar, mandar:</span>
+                  <div style={{ flex: 1, minWidth: 220 }}><TextoComVariaveis umaLinha value={a.texto ?? ''} onChange={(t) => setAcao(i, { ...a, texto: t })} variaveis={variaveis} placeholder="Mensagem reserva (opcional)" style={sel} /></div>
+                </div>
+              </div>
+            )}
+            {(a.tipo === 'enviar_mensagem' || a.tipo === 'retomar_ia' || (a.tipo === 'enviar_template' && templates.data?.find((t) => t.id === a.templateId)?.tipo !== 'meta')) && (
               <select value={a.canalId ?? ''} onChange={(e) => setAcao(i, { ...a, canalId: e.target.value || undefined })} style={sel}>
                 <option value="">Número da última conversa</option>
                 {canais.data?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}

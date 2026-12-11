@@ -62,7 +62,7 @@ const etiquetas = z.array(z.string().trim().min(1).max(40)).max(30);
 export const TIPOS_CAMPO = ['texto', 'textao', 'numero', 'moeda', 'data', 'lista', 'multipla', 'telefone', 'email', 'url', 'sim_nao'] as const;
 const campos = z.record(z.string().max(60), z.string().max(4000));
 const acao = z
-  .object({ tipo: z.enum(['esperar', 'enviar_template', 'enviar_mensagem', 'mover_etapa', 'atribuir', 'adicionar_etiqueta', 'criar_tarefa']) })
+  .object({ tipo: z.enum(['esperar', 'enviar_template', 'enviar_mensagem', 'retomar_ia', 'mover_etapa', 'atribuir', 'adicionar_etiqueta', 'criar_tarefa']) })
   .catchall(z.unknown())
   .superRefine((a, ctx) => {
     const r = a as Record<string, unknown>;
@@ -72,6 +72,12 @@ const acao = z
     const midia = r.midia as { arquivo?: unknown } | null | undefined;
     if (a.tipo === 'enviar_mensagem' && !String(r.texto ?? '').trim() && !midia?.arquivo) falta('Escreva a mensagem ou anexe um arquivo');
     if (midia && !/^[0-9a-f]{40}\.[a-z0-9]{2,5}$/.test(String(midia.arquivo ?? ''))) falta('Arquivo anexado inválido');
+    if (a.tipo === 'retomar_ia') {
+      const ms = (r.materiais ?? []) as { arquivo?: unknown }[];
+      if (!Array.isArray(ms) || ms.length > 8) falta('No máximo 8 materiais');
+      else if (ms.some((m) => !/^[0-9a-f]{40}\.[a-z0-9]{2,5}$/.test(String(m?.arquivo ?? '')))) falta('Material anexado inválido');
+      if (String(r.instrucao ?? '').length > 1000) falta('Orientação muito longa (até 1000 letras)');
+    }
     if (a.tipo === 'mover_etapa' && !r.etapaId) falta('Escolha a etapa');
     if (a.tipo === 'atribuir' && !(Array.isArray(r.usuarios) && r.usuarios.length)) falta('Escolha quem recebe');
     if (a.tipo === 'adicionar_etiqueta' && !String(r.etiqueta ?? '').trim()) falta('Escreva a etiqueta');
