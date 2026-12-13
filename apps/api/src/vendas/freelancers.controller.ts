@@ -19,6 +19,7 @@ const schema = z.object({
   titularPix: opcional(150),
   banco: opcional(100),
   observacao: opcional(1000),
+  comissaoPb: z.number().int().min(0).max(10000).nullable().optional(),
   ativo: z.boolean().optional(),
 });
 

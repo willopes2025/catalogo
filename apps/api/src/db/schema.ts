@@ -599,6 +599,8 @@ export const freelancers = pgTable('freelancers', {
   titularPix: text('titular_pix'),
   banco: text('banco'),
   observacao: text('observacao'),
+  /** Comissão sobre as vendas dela (pontos-base); vazio = a comissão padrão da loja. */
+  comissaoPb: integer('comissao_pb'),
   ativo: boolean('ativo').notNull().default(true),
   criadoEm: criadoEm(),
 });
@@ -617,6 +619,8 @@ export const vendas = pgTable(
     vendedorId: uuid('vendedor_id').references(() => usuarios.id),
     /** Freelancer que fez a venda (quando não foi a pessoa logada). */
     freelancerId: uuid('freelancer_id').references(() => freelancers.id, { onDelete: 'set null' }),
+    /** Quem lançou a venda no sistema (o vendedor pode ser outra pessoa). */
+    cadastradoPor: uuid('cadastrado_por').references(() => usuarios.id, { onDelete: 'set null' }),
     subtotal: integer('subtotal').notNull(),
     desconto: integer('desconto').notNull().default(0),
     /** Frete cobrado da cliente (centavos), já somado no total. */
@@ -657,6 +661,10 @@ export const vendaPagamentos = pgTable('venda_pagamentos', {
   parcelas: integer('parcelas').notNull().default(1),
   maquininha: text('maquininha'),
   autorizacao: text('autorizacao'),
+  /** Conta do financeiro em que o Pix caiu (direto na conta ou pelo QR da maquininha). */
+  contaId: uuid('conta_id').references(() => contas.id, { onDelete: 'set null' }),
+  /** Bandeira do cartão (Visa, Mastercard, Elo…): as taxas mudam por bandeira. */
+  bandeira: text('bandeira'),
 });
 
 // ───────────────────────── Fiscal ─────────────────────────

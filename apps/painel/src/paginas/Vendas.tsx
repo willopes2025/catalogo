@@ -24,6 +24,7 @@ const COLUNAS_VENDAS: ColunaExport<any>[] = [
   { titulo: 'Cliente', valor: (v) => v.cliente },
   { titulo: 'Vendedor', valor: (v) => v.vendedor },
   { titulo: 'Freelancer', valor: (v) => v.freelancer ?? '' },
+  { titulo: 'Lançada por', valor: (v) => v.cadastradoPor ?? '' },
   { titulo: 'Subtotal', tipo: 'centavos', valor: (v) => v.subtotal },
   { titulo: 'Desconto', tipo: 'centavos', valor: (v) => v.desconto },
   { titulo: 'Total', tipo: 'centavos', valor: (v) => v.total },
@@ -72,12 +73,47 @@ export function Vendas() {
       </div>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhuma venda.</div> : (
         <table className="tabela">
-          <thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th>Local</th><th>Cliente</th><th>Vendedor</th><th className="num">Desconto</th><th className="num">Total</th></tr></thead>
-          <tbody>{q.data!.itens.map((v) => <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}><td><b>{v.numero}</b></td><td>{dataHora(v.criadoEm)}</td><td>{TIPO[v.tipo]}</td><td>{v.local}</td><td>{v.cliente ?? '—'}</td><td>{v.vendedor ?? '—'}{v.freelancer && <div className="muted" style={{ fontSize: 12 }}>Freelancer: {v.freelancer}</div>}</td><td className="num">{v.desconto ? reais(v.desconto) : '—'}</td><td className="num">{reais(v.total)}</td></tr>)}</tbody>
+          <thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th>Local</th><th>Cliente</th><th>Vendedor(a)</th><th>Lançada por</th><th className="num">Desconto</th><th className="num">Total</th></tr></thead>
+          <tbody>{q.data!.itens.map((v) => <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}><td><b>{v.numero}</b></td><td>{dataHora(v.criadoEm)}</td><td>{TIPO[v.tipo]}</td><td>{v.local}</td><td>{v.cliente ?? '—'}</td><td onClick={(e) => e.stopPropagation()}><TrocarVendedor venda={v} /></td><td className="muted">{v.cadastradoPor ?? '—'}</td><td className="num">{v.desconto ? reais(v.desconto) : '—'}</td><td className="num">{reais(v.total)}</td></tr>)}</tbody>
         </table>
       )}
       </>}
     </>
+  );
+}
+
+/** Vendedor(a) da venda, trocável na lista (equipe ou freelancer; dá para cadastrar uma nova ali mesmo). */
+function TrocarVendedor({ venda: v }: { venda: any }) {
+  const qc = useQueryClient();
+  const podeEditar = pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar');
+  const lista = useQuery({ queryKey: ['vendas', 'vendedores'], queryFn: () => api<{ equipe: { id: string; nome: string }[]; freelancers: { id: string; nome: string }[] }>('/vendas/vendedores'), staleTime: 60_000, enabled: podeEditar });
+  const trocar = useMutation({
+    mutationFn: (corpo: { vendedorId?: string; freelancerId?: string }) => api(`/vendas/${v.id}/vendedor`, { metodo: 'PATCH', corpo }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['vendas'] }),
+  });
+  const criar = useMutation({
+    mutationFn: (nome: string) => api<{ id: string }>('/vendas/vendedores', { corpo: { nome } }),
+    onSuccess: (f) => { qc.invalidateQueries({ queryKey: ['vendas', 'vendedores'] }); trocar.mutate({ freelancerId: f.id }); },
+  });
+  const [novo, setNovo] = useState<string | null>(null);
+  if (!podeEditar) return <>{v.vendedor ?? '—'}{v.freelancer && <div className="muted" style={{ fontSize: 12 }}>freelancer</div>}</>;
+  const atual = v.freelancerId ? `f:${v.freelancerId}` : v.vendedorId ? `u:${v.vendedorId}` : '';
+  if (novo !== null) {
+    return (
+      <span className="flex" style={{ gap: 4 }}>
+        <input autoFocus style={{ maxWidth: 140 }} placeholder="Nome" value={novo} onChange={(e) => setNovo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && novo.trim().length >= 2) { criar.mutate(novo.trim()); setNovo(null); } if (e.key === 'Escape') setNovo(null); }} />
+        <button className="botao pequeno" disabled={novo.trim().length < 2} onClick={() => { criar.mutate(novo.trim()); setNovo(null); }}>OK</button>
+      </span>
+    );
+  }
+  return (
+    <select style={{ maxWidth: 190 }} value={atual} disabled={trocar.isPending || criar.isPending} title={trocar.error ? (trocar.error as Error).message : 'Trocar quem fez a venda'} onChange={(e) => { const x = e.target.value; if (x === 'novo') setNovo(''); else if (x.startsWith('u:')) trocar.mutate({ vendedorId: x.slice(2) }); else if (x.startsWith('f:')) trocar.mutate({ freelancerId: x.slice(2) }); }}>
+      {!atual && <option value="">—</option>}
+      {atual && !lista.data && <option value={atual}>{v.vendedor ?? '—'}</option>}
+      {!!lista.data?.equipe.length && <optgroup label="Equipe">{lista.data.equipe.map((u) => <option key={u.id} value={`u:${u.id}`}>{u.nome}</option>)}</optgroup>}
+      {!!lista.data?.freelancers.length && <optgroup label="Freelancers">{lista.data.freelancers.map((f) => <option key={f.id} value={`f:${f.id}`}>{f.nome}</option>)}</optgroup>}
+      {(pode('vendas', 'criar') || pode('lojas', 'criar')) && <option value="novo">+ Cadastrar vendedor(a)…</option>}
+    </select>
   );
 }
 
@@ -118,7 +154,7 @@ export function DetalheVenda() {
       <Topo
         eb={`Vendas · ${TIPO[v.tipo]}`}
         titulo={`Venda nº ${v.numero}`}
-        sub={<>{dataHora(v.criadoEm)} · {v.local}{v.freelancer ? ` · freelancer ${v.freelancer}` : ''}{v.cliente ? ` · ${v.cliente}` : ''}{v.clienteDocumento ? ` (${documento(v.clienteDocumento)})` : ''} &nbsp; {ativa ? <span className="etiqueta ok">Concluída</span> : <span className="etiqueta neutra">Cancelada · {v.motivoCancelamento}</span>}</>}
+        sub={<>{dataHora(v.criadoEm)} · {v.local}{v.vendedor ? ` · vendedor(a) ${v.vendedor}` : ''}{v.cadastradoPor && v.cadastradoPor !== v.vendedor ? ` · lançada por ${v.cadastradoPor}` : ''}{v.cliente ? ` · ${v.cliente}` : ''}{v.clienteDocumento ? ` (${documento(v.clienteDocumento)})` : ''} &nbsp; {ativa ? <span className="etiqueta ok">Concluída</span> : <span className="etiqueta neutra">Cancelada · {v.motivoCancelamento}</span>}</>}
         acoes={<>
           <Link className="botao" to={v.tipo === 'balcao' ? '/lojas' : `/vendas/nova?tipo=${v.tipo}`}>+ Nova venda</Link>
           <a className="botao claro" href={`/imprimir/venda/${id}`} target="_blank" rel="noreferrer">Recibo</a>
@@ -180,6 +216,7 @@ export function DetalheVenda() {
           </div>
           {ativa && <EnviarParaCliente vendaId={id!} />}
           {ativa && !devolvendo && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && v.itens.some((i: any) => i.quantidade > i.devolvida) && <button className="botao claro" onClick={() => setDevolvendo(true)}>Devolver ou trocar peças</button>}
+          {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && <TrocarData vendaId={id!} dataAtual={v.criadoEm} />}
           {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && !v.itens.some((i: any) => i.devolvida > 0) && <TrocarLocal vendaId={id!} localAtual={v.localId} nomeAtual={v.local} />}
           {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && Object.values(dev).some((x) => x > 0) && (
             <div className="cartao coluna">
@@ -236,6 +273,31 @@ function EnviarParaCliente({ vendaId }: { vendaId: string }) {
 }
 
 /** Venda lançada no estoque errado: passa para o local certo (as peças voltam ao antigo e saem do novo). */
+/** Corrige a data de uma venda já lançada (a venda passa a contar no dia certo; recebimentos acompanham). */
+function TrocarData({ vendaId, dataAtual }: { vendaId: string; dataAtual: string }) {
+  const qc = useQueryClient();
+  const atual = new Date(new Date(dataAtual).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const [aberto, setAberto] = useState(false);
+  const [data, setData] = useState(atual);
+  const [motivo, setMotivo] = useState('Lançada em outro dia');
+  const trocar = useMutation({
+    mutationFn: () => api(`/vendas/${vendaId}/data`, { metodo: 'PATCH', corpo: { data, motivo } }),
+    onSuccess: () => { setAberto(false); qc.invalidateQueries({ queryKey: ['venda', vendaId] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
+  });
+  if (!aberto) return <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setAberto(true)}>Data errada? Corrigir a data da venda</button>;
+  return (
+    <div className="cartao coluna" style={{ gap: 8 }}>
+      <h3 style={{ margin: 0 }}>Corrigir a data da venda</h3>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>A venda passa a contar no dia escolhido nos relatórios e no resultado do evento. Pix e dinheiro ficam recebidos nesse dia; cartão e boleto têm o prazo contado a partir dele. O caixa não muda.</p>
+      <Campo rotulo="Data certa"><input type="date" value={data} max={hojeBR} onChange={(e) => setData(e.target.value)} style={{ fontSize: 16 }} /></Campo>
+      <Campo rotulo="Motivo"><input value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ fontSize: 16 }} /></Campo>
+      {trocar.error && <Erro erro={trocar.error} />}
+      <div className="flex"><button className="botao" disabled={!data || data === atual || motivo.trim().length < 3 || trocar.isPending} onClick={() => trocar.mutate()}>{trocar.isPending ? 'Corrigindo…' : 'Corrigir a data'}</button><button className="botao claro" onClick={() => setAberto(false)}>Cancelar</button></div>
+    </div>
+  );
+}
+
 function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; localAtual: string; nomeAtual: string }) {
   const qc = useQueryClient();
   const [aberto, setAberto] = useState(false);
@@ -255,6 +317,7 @@ function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; loca
       <Campo rotulo="Passar para">
         <select value={localId} onChange={(e) => setLocalId(e.target.value)} style={{ fontSize: 16 }}>
           <option value="">Escolha</option>
+          <option value="" disabled>{nomeAtual} (a venda já está aqui)</option>
           {opcoes.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
         </select>
       </Campo>

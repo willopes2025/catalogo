@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-13T17:10:00-03:00",
+  "atualizadoEm": "2026-12-13T17:50:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -32,6 +32,34 @@
         {
           "area": "Vendas e loja",
           "texto": "Na venda (loja, eventos e venda avulsa), campo \"Vendido por (freelancer)\"; em Vendas aparece a freelancer de cada venda e dá para filtrar as vendas dela."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda: campo \"Vendedor(a)\" para escolher quem vendeu (equipe ou freelancer), com \"+ Cadastrar vendedor(a)\" ali mesmo. Quem lançou a venda fica registrado à parte (\"Lançada por\")."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Vendas: o vendedor(a) pode ser trocado direto na lista, e a coluna \"Lançada por\" mostra quem registrou."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda já lançada: \"Corrigir a data da venda\" no detalhe da venda (até 90 dias atrás); recebimentos acompanham a nova data."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Pagamento: Pix com \"Como recebeu o Pix?\" (direto numa conta ou pelo QR Code da maquininha); cartão com maquininha e bandeira (Visa, Mastercard, Elo…). Maquininhas editáveis em Configurações › Regras de venda."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Botão maior \"+ Adicionar outra forma de pagamento\" para dividir a venda (parte em dinheiro, parte no débito, parte no crédito)."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Correção: a cliente de uma venda não passa mais para a venda seguinte."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Comissões: as freelancers entram no cálculo do mês (comissão própria ou a padrão da loja), com o Pix para pagar."
         }
       ]
     },

@@ -8,7 +8,7 @@ import { comissoes, empresas, fechamentosComissao, titulos } from '../db/schema'
 import { PlanoContasService } from '../financeiro/plano.service';
 
 export interface LinhaComissao {
-  tipo: 'loja' | 'rede' | 'link';
+  tipo: 'loja' | 'rede' | 'link' | 'freelancer';
   usuarioId: string | null;
   pessoaId: string | null;
   nome: string;
@@ -69,6 +69,37 @@ export class ComissoesService {
         valor: aplicarPercentual(base, pb),
         meta: r.meta_mensal,
         detalhes: { vendas: r.vendas, vendido: Number(r.vendido), devolvido: Number(r.devolvido), bateuMeta: r.meta_mensal ? base >= r.meta_mensal : null },
+      });
+    }
+
+    // Freelancers: vendas marcadas com elas (feiras, eventos, loja), com o Pix para o pagamento.
+    const free = await this.db.execute<{ id: string; nome: string; comissao_pb: number | null; chave_pix: string | null; tipo_chave_pix: string | null; titular_pix: string | null; vendas: number; vendido: string; devolvido: string; locais: string | null }>(sql`
+      with v as (
+        select v.id, v.freelancer_id, v.total, v.local_id,
+          coalesce((select sum(vi.devolvida::numeric * vi.total / vi.quantidade) from venda_itens vi where vi.venda_id = v.id), 0)
+            * case when (select sum(vi.total) from venda_itens vi where vi.venda_id = v.id) > 0
+                   then v.total::numeric / (select sum(vi.total) from venda_itens vi where vi.venda_id = v.id) else 1 end as devolvido
+        from vendas v
+        where v.status = 'concluida' and v.freelancer_id is not null
+          and v.criado_em >= (${ini}::date at time zone 'America/Sao_Paulo') and v.criado_em < (${fim}::date at time zone 'America/Sao_Paulo')
+      )
+      select f.id, f.nome, f.comissao_pb, f.chave_pix, f.tipo_chave_pix, f.titular_pix, count(v.id)::int as vendas, sum(v.total)::bigint as vendido, round(sum(v.devolvido))::bigint as devolvido,
+        (select string_agg(distinct l.nome, ', ') from v v2 join locais_estoque l on l.id = v2.local_id where v2.freelancer_id = f.id) as locais
+      from v join freelancers f on f.id = v.freelancer_id
+      group by f.id order by f.nome`);
+    for (const r of free.rows) {
+      const base = Number(r.vendido) - Number(r.devolvido);
+      const pb = r.comissao_pb ?? regras.lojaPadraoPb;
+      linhas.push({
+        tipo: 'freelancer',
+        usuarioId: null,
+        pessoaId: null,
+        nome: `${r.nome} (freelancer)`,
+        base,
+        percentualPb: pb,
+        valor: aplicarPercentual(base, pb),
+        meta: null,
+        detalhes: { freelancerId: r.id, vendas: r.vendas, vendido: Number(r.vendido), devolvido: Number(r.devolvido), locais: r.locais, pix: r.chave_pix ? `${r.chave_pix}${r.titular_pix ? ` (${r.titular_pix})` : ''}` : null },
       });
     }
 
@@ -139,7 +170,7 @@ export class ComissoesService {
       for (const l of aPagar) {
         const [t] = await tx
           .insert(titulos)
-          .values({ empresaId: matriz.id, tipo: 'pagar', pessoaId: l.pessoaId, descricao: `Comissão ${l.tipo === 'rede' ? 'da rede' : l.tipo === 'link' ? 'de vendas pelo link' : 'de vendas'} · ${l.nome} · ${mes.slice(5)}/${mes.slice(0, 4)}`, categoria: 'Comissões', ...(await this.plano.daChave('comissoes')), valor: l.valor, vencimento: venc, origemTipo: 'comissao', origemId: f.id })
+          .values({ empresaId: matriz.id, tipo: 'pagar', pessoaId: l.pessoaId, descricao: `Comissão ${l.tipo === 'rede' ? 'da rede' : l.tipo === 'link' ? 'de vendas pelo link' : 'de vendas'} · ${l.nome} · ${mes.slice(5)}/${mes.slice(0, 4)}`, observacao: l.tipo === 'freelancer' && l.detalhes.pix ? `Pix: ${String(l.detalhes.pix)}` : null, categoria: 'Comissões', ...(await this.plano.daChave('comissoes')), valor: l.valor, vencimento: venc, origemTipo: 'comissao', origemId: f.id })
           .returning();
         await tx.insert(comissoes).values({ fechamentoId: f.id, tipo: l.tipo, usuarioId: l.usuarioId, pessoaId: l.pessoaId, nome: l.nome, base: l.base, percentualPb: l.percentualPb, valor: l.valor, meta: l.meta, detalhes: l.detalhes, tituloId: t.id });
       }

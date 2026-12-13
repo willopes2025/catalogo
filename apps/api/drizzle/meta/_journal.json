@@ -568,6 +568,13 @@
       "when": 1797140000000,
       "tag": "0080_freelancers",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797150000000,
+      "tag": "0081_venda_cadastrado_por",
+      "breakpoints": true
     }
   ]
 }

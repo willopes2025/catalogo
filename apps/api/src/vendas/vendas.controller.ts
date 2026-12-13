@@ -1,11 +1,11 @@
-import { Body, Controller, ForbiddenException, Get, Inject, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { centavos, dataISO, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { caixas, configuracoes, freelancers, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
+import { caixas, configuracoes, contas, freelancers, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
 import { FORMAS, VendasService } from './vendas.service';
 import { exigirLocalDeVenda, locaisDeVenda } from '../comum/locais-usuario';
 import { EnviarVendaService } from './enviar-venda.service';
@@ -15,9 +15,10 @@ const vendaSchema = z.object({
   tipo: z.enum(['balcao', 'avulsa', 'revenda']).default('balcao'),
   clienteId: z.string().uuid().nullable().optional(),
   freelancerId: z.string().uuid().nullable().optional(),
+  vendedorId: z.string().uuid().nullable().optional(),
   itens: z.array(z.object({ codigoBarras: z.string().min(1), quantidade: z.number().int().positive(), desconto: centavos.optional() })).min(1, 'Inclua ao menos uma peça'),
   descontoTotal: centavos.optional(),
-  pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.refine((v) => v > 0, 'Valor do pagamento'), parcelas: z.number().int().min(1).max(12).optional(), maquininha: z.string().max(40).nullable().optional(), autorizacao: z.string().max(40).nullable().optional() })).min(1, 'Informe o pagamento'),
+  pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.refine((v) => v > 0, 'Valor do pagamento'), parcelas: z.number().int().min(1).max(12).optional(), maquininha: z.string().max(40).nullable().optional(), autorizacao: z.string().max(40).nullable().optional(), contaId: z.string().uuid().nullable().optional(), bandeira: z.string().trim().max(30).nullable().optional() })).min(1, 'Informe o pagamento'),
   observacao: z.string().max(500).nullable().optional(),
   /** Vender mesmo sem saldo no local: o estoque fica negativo e é acertado no inventário. */
   semEstoque: z.boolean().optional(),
@@ -107,7 +108,7 @@ export class VendasController {
     if (vendedorId && /^[0-9a-f-]{36}$/i.test(vendedorId)) f.push(eq(vendas.vendedorId, vendedorId));
     if (freelancerId && /^[0-9a-f-]{36}$/i.test(freelancerId)) f.push(eq(vendas.freelancerId, freelancerId));
     const itens = await this.db
-      .select({ id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, vendedor: usuarios.nome, freelancer: freelancers.nome, subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status })
+      .select({ id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, vendedorId: vendas.vendedorId, freelancerId: vendas.freelancerId, vendedor: sql<string | null>`coalesce(${freelancers.nome}, ${usuarios.nome})`, freelancer: freelancers.nome, cadastradoPor: sql<string | null>`(select uc.nome from usuarios uc where uc.id = ${vendas.cadastradoPor})`, subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status })
       .from(vendas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
       .leftJoin(pessoas, eq(pessoas.id, vendas.clienteId))
@@ -127,6 +128,62 @@ export class VendasController {
     const vendedores = await this.db.selectDistinct({ id: usuarios.id, nome: usuarios.nome }).from(vendas).innerJoin(usuarios, eq(usuarios.id, vendas.vendedorId)).orderBy(usuarios.nome);
     const free = await this.db.selectDistinct({ id: freelancers.id, nome: freelancers.nome }).from(vendas).innerJoin(freelancers, eq(freelancers.id, vendas.freelancerId)).orderBy(freelancers.nome);
     return { locais, vendedores, freelancers: free };
+  }
+
+  /** Quem pode ser vendedor(a): a equipe (usuários ativos) e as freelancers ativas. */
+  @Get('vendas/vendedores')
+  async vendedores(@Usuario() u: UsuarioLogado) {
+    if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
+    const equipe = await this.db.select({ id: usuarios.id, nome: usuarios.nome }).from(usuarios).where(eq(usuarios.ativo, true)).orderBy(usuarios.nome);
+    const free = await this.db.select({ id: freelancers.id, nome: freelancers.nome }).from(freelancers).where(eq(freelancers.ativo, true)).orderBy(freelancers.nome);
+    return { equipe, freelancers: free };
+  }
+
+  /** Cadastra um(a) vendedor(a) na hora da venda (vira freelancer; Pix e dados completos em Configurações › Freelancers). */
+  @Post('vendas/vendedores')
+  async novoVendedor(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    if (!temPermissao(u.permissoes, 'vendas', 'criar') && !temPermissao(u.permissoes, 'lojas', 'criar')) throw new ForbiddenException('Sem permissão.');
+    const d = validar(z.object({ nome: z.string().trim().min(2, 'Informe o nome').max(150), telefone: z.string().trim().max(30).nullable().optional() }), body);
+    const [f] = await this.db.insert(freelancers).values({ nome: d.nome, telefone: d.telefone ? d.telefone.replace(/\D/g, '') || null : null }).returning({ id: freelancers.id, nome: freelancers.nome });
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'freelancer', entidadeId: f.id, dados: { nome: f.nome, naVenda: true } });
+    return f;
+  }
+
+  /** Troca quem foi o(a) vendedor(a) de uma venda já lançada (quem lançou continua registrado). */
+  @Patch('vendas/:id/vendedor')
+  async trocarVendedor(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ vendedorId: z.string().uuid().nullable().optional(), freelancerId: z.string().uuid().nullable().optional() }).refine((x) => !!x.vendedorId !== !!x.freelancerId, 'Escolha um(a) vendedor(a) da equipe ou uma freelancer'), body);
+    const [v] = await this.db.select({ id: vendas.id, tipo: vendas.tipo, vendedorId: vendas.vendedorId, freelancerId: vendas.freelancerId }).from(vendas).where(eq(vendas.id, id));
+    if (!v) throw new NotFoundException('Venda não encontrada.');
+    this.exigir(u, v.tipo, 'editar');
+    if (d.vendedorId) {
+      const [x] = await this.db.select({ id: usuarios.id }).from(usuarios).where(and(eq(usuarios.id, d.vendedorId), eq(usuarios.ativo, true)));
+      if (!x) throw new BadRequestException('Vendedor(a) não encontrado(a).');
+    } else {
+      const [x] = await this.db.select({ id: freelancers.id }).from(freelancers).where(and(eq(freelancers.id, d.freelancerId!), eq(freelancers.ativo, true)));
+      if (!x) throw new BadRequestException('Freelancer não encontrada ou inativa.');
+    }
+    await this.db.update(vendas).set({ vendedorId: d.vendedorId ?? null, freelancerId: d.freelancerId ?? null }).where(eq(vendas.id, id));
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'trocar_vendedor', entidade: 'venda', entidadeId: id, dados: { de: { vendedorId: v.vendedorId, freelancerId: v.freelancerId }, para: d } });
+    return { ok: true };
+  }
+
+  /** Corrige a data de uma venda já lançada. */
+  @Patch('vendas/:id/data')
+  async trocarData(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida'), motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    return this.svc.trocarData(id, d.data, d.motivo, u.id);
+  }
+
+  /** Contas em que o Pix pode cair, na empresa do ponto de venda. */
+  @Get('vendas/contas-pix')
+  async contasPix(@Usuario() u: UsuarioLogado, @Query('localId', ParseUUIDPipe) localId: string) {
+    if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
+    const [l] = await this.db.select({ empresaId: locaisEstoque.empresaId }).from(locaisEstoque).where(eq(locaisEstoque.id, localId));
+    if (!l) throw new NotFoundException('Local não encontrado.');
+    return this.db.select({ id: contas.id, nome: contas.nome, tipo: contas.tipo }).from(contas).where(and(eq(contas.empresaId, l.empresaId), eq(contas.ativo, true))).orderBy(contas.nome);
   }
 
   @Get('vendas/:id')
@@ -195,7 +252,7 @@ export class VendasController {
   @Put('configuracoes/regras-venda')
   @Permissao('configuracoes', 'editar')
   async salvarRegras(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
-    const d = validar(z.object({ descontoMaximoPb: z.number().int().min(0).max(10000), prazoTrocaDias: z.number().int().min(0).max(365), prazoDebitoDias: z.number().int().min(0).max(60), prazoCreditoDias: z.number().int().min(0).max(60) }), body);
+    const d = validar(z.object({ descontoMaximoPb: z.number().int().min(0).max(10000), prazoTrocaDias: z.number().int().min(0).max(365), prazoDebitoDias: z.number().int().min(0).max(60), prazoCreditoDias: z.number().int().min(0).max(60), maquininhas: z.array(z.string().trim().min(1).max(40)).max(20).optional() }), body);
     await this.db.insert(configuracoes).values({ chave: 'regras_venda', valor: d }).onConflictDoUpdate({ target: configuracoes.chave, set: { valor: d, atualizadoEm: new Date() } });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'regras_venda', dados: d });
     return d;

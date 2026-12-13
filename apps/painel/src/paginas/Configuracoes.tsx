@@ -129,10 +129,10 @@ function Regras() {
 }
 
 function RegrasVenda() {
-  const q = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<Record<string, number>>('/configuracoes/regras-venda') });
+  const q = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<Record<string, any>>('/configuracoes/regras-venda') });
   const [t, setT] = useState<Record<string, string>>({});
-  useEffect(() => { if (q.data) setT({ descontoMaximoPb: String(q.data.descontoMaximoPb / 100).replace('.', ','), prazoTrocaDias: String(q.data.prazoTrocaDias), prazoDebitoDias: String(q.data.prazoDebitoDias), prazoCreditoDias: String(q.data.prazoCreditoDias) }); }, [q.data]);
-  const salvar = useMutation({ mutationFn: () => api('/configuracoes/regras-venda', { metodo: 'PUT', corpo: { descontoMaximoPb: Math.round(Number((t.descontoMaximoPb ?? '0').replace(',', '.')) * 100), prazoTrocaDias: Number(t.prazoTrocaDias), prazoDebitoDias: Number(t.prazoDebitoDias), prazoCreditoDias: Number(t.prazoCreditoDias) } }) });
+  useEffect(() => { if (q.data) setT({ descontoMaximoPb: String(q.data.descontoMaximoPb / 100).replace('.', ','), prazoTrocaDias: String(q.data.prazoTrocaDias), prazoDebitoDias: String(q.data.prazoDebitoDias), prazoCreditoDias: String(q.data.prazoCreditoDias), maquininhas: ((q.data as any).maquininhas ?? []).join(', ') }); }, [q.data]);
+  const salvar = useMutation({ mutationFn: () => api('/configuracoes/regras-venda', { metodo: 'PUT', corpo: { descontoMaximoPb: Math.round(Number((t.descontoMaximoPb ?? '0').replace(',', '.')) * 100), prazoTrocaDias: Number(t.prazoTrocaDias), prazoDebitoDias: Number(t.prazoDebitoDias), prazoCreditoDias: Number(t.prazoCreditoDias), maquininhas: (t.maquininhas ?? '').split(',').map((x) => x.trim()).filter(Boolean) } }) });
   const editavel = pode('configuracoes', 'editar');
   const campo = (k: string, r: string, a: string) => <Campo rotulo={r} ajuda={a}><input value={t[k] ?? ''} onChange={(e) => setT({ ...t, [k]: e.target.value })} inputMode="decimal" disabled={!editavel} /></Campo>;
   return (
@@ -142,6 +142,7 @@ function RegrasVenda() {
       {campo('prazoTrocaDias', 'Prazo de troca (dias)', 'Devolução depois da compra')}
       {campo('prazoDebitoDias', 'Débito cai em (dias)', 'Previsão no financeiro')}
       {campo('prazoCreditoDias', 'Crédito cai em (dias)', 'Por parcela')}
+      <Campo rotulo="Maquininhas (separadas por vírgula)" className="l4" ajuda="Aparecem na venda para cartão e para o Pix por QR Code. Ex.: PagBank, Stone, InfinitePay, Mercado Pago"><input value={t.maquininhas ?? ''} onChange={(e) => setT({ ...t, maquininhas: e.target.value })} disabled={!editavel} /></Campo>
       <div className="l4">{salvar.isSuccess && <span className="muted">Salvo. </span>}{salvar.error && <Erro erro={salvar.error} />}{editavel && <button className="botao claro" onClick={() => salvar.mutate()} disabled={salvar.isPending}>Salvar regras de venda</button>}</div>
     </div>
   );

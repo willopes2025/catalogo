@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
-import { caixaMovimentos, caixas, configuracoes, contas, creditos, freelancers, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
+import { caixaMovimentos, caixas, configuracoes, contas, creditos, freelancers, usuarios, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
@@ -21,8 +21,10 @@ export interface RegrasVenda {
   /** Dias até o dinheiro do cartão cair, para previsão no financeiro. */
   prazoDebitoDias: number;
   prazoCreditoDias: number;
+  /** Maquininhas usadas nas vendas (cartão e QR do Pix). */
+  maquininhas: string[];
 }
-export const REGRAS_VENDA_PADRAO: RegrasVenda = { descontoMaximoPb: 1000, prazoTrocaDias: 30, prazoDebitoDias: 1, prazoCreditoDias: 30 };
+export const REGRAS_VENDA_PADRAO: RegrasVenda = { descontoMaximoPb: 1000, prazoTrocaDias: 30, prazoDebitoDias: 1, prazoCreditoDias: 30, maquininhas: ['PagBank', 'Stone', 'InfinitePay'] };
 
 export interface DadosVenda {
   localId: string;
@@ -33,13 +35,15 @@ export interface DadosVenda {
   clienteId?: string | null;
   /** Freelancer que fez a venda. */
   freelancerId?: string | null;
+  /** Vendedor(a) da equipe (padrão: quem lança). */
+  vendedorId?: string | null;
   itens: { codigoBarras: string; quantidade: number; desconto?: number }[];
   descontoTotal?: number;
   /** Frete cobrado da cliente (pedido enviado); quem retira na loja fica sem frete. */
   frete?: number;
   /** Acréscimo no fechamento (ex.: arredondar o total). */
   acrescimo?: number;
-  pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null }[];
+  pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null; contaId?: string | null; bandeira?: string | null }[];
   observacao?: string | null;
   semEstoque?: boolean;
 }
@@ -199,7 +203,7 @@ export class VendasService {
 
       const [venda] = await tx
         .insert(vendas)
-        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, freelancerId: await freelancerValido(tx, d.freelancerId), subtotal, desconto, frete, acrescimo, total, troco, observacao: [d.observacao, dataVenda ? `Venda de ${dataVenda.split('-').reverse().join('/')} lançada em ${hoje().split('-').reverse().join('/')}.` : null].filter(Boolean).join(' ') || null, ...(dataVenda ? { criadoEm: new Date(`${dataVenda}T12:00:00-03:00`) } : {}) })
+        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: d.freelancerId ? null : await vendedorValido(tx, d.vendedorId, usuarioId), cadastradoPor: usuarioId, freelancerId: await freelancerValido(tx, d.freelancerId), subtotal, desconto, frete, acrescimo, total, troco, observacao: [d.observacao, dataVenda ? `Venda de ${dataVenda.split('-').reverse().join('/')} lançada em ${hoje().split('-').reverse().join('/')}.` : null].filter(Boolean).join(' ') || null, ...(dataVenda ? { criadoEm: new Date(`${dataVenda}T12:00:00-03:00`) } : {}) })
         .returning();
 
       for (const l of linhas) {
@@ -210,14 +214,15 @@ export class VendasService {
       const h = dataVenda ?? hoje();
       for (const p of d.pagamentos) {
         const liquido = p.forma === 'dinheiro' ? p.valor - Math.min(troco, p.valor) : p.valor;
-        await tx.insert(vendaPagamentos).values({ vendaId: venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null });
+        const contaPix = p.forma === 'pix' ? await contaDoPix(tx, local.empresaId, p.contaId, p.maquininha) : null;
+        await tx.insert(vendaPagamentos).values({ vendaId: venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null, contaId: contaPix, bandeira: p.forma === 'debito' || p.forma === 'credito' ? p.bandeira || null : null });
         if (caixaId) await tx.insert(caixaMovimentos).values({ caixaId, tipo: 'venda', forma: p.forma, valor: liquido, descricao: `Venda nº ${venda.numero}`, vendaId: venda.id, usuarioId });
         if (p.forma === 'credito_loja') {
           await tx.insert(creditos).values({ pessoaId: cliente!.id, valor: -liquido, descricao: `Usado na venda nº ${venda.numero}`, origemTipo: 'venda', origemId: venda.id, usuarioId });
           continue;
         }
         // Títulos: dinheiro e Pix entram pagos (na conta configurada para cada um); cartão vira previsão de recebimento da maquininha; boleto fica com a cliente.
-        const contaRecebe = p.forma === 'dinheiro' || p.forma === 'pix' ? await contaDaVenda(tx, local.empresaId, p.forma) : null;
+        const contaRecebe = p.forma === 'pix' ? contaPix ?? (await contaDaVenda(tx, local.empresaId, 'pix')) : p.forma === 'dinheiro' ? await contaDaVenda(tx, local.empresaId, 'dinheiro') : null;
         const n = p.forma === 'boleto' || p.forma === 'credito' ? Math.max(1, p.parcelas ?? 1) : 1;
         const base = Math.floor(liquido / n);
         for (let i = 0; i < n; i++) {
@@ -230,7 +235,7 @@ export class VendasService {
             tipo: 'receber',
             // Cartão: quem paga é a operadora da maquininha, não a cliente.
             pessoaId: p.forma === 'debito' || p.forma === 'credito' ? null : cliente?.id ?? null,
-            descricao: `Venda nº ${venda.numero} · ${NOME_FORMA[p.forma]}${n > 1 ? ` (${i + 1}/${n})` : ''}${p.maquininha ? ` · ${p.maquininha}` : ''}`,
+            descricao: `Venda nº ${venda.numero} · ${NOME_FORMA[p.forma]}${n > 1 ? ` (${i + 1}/${n})` : ''}${p.maquininha ? ` · ${p.maquininha}` : ''}${p.bandeira && (p.forma === 'debito' || p.forma === 'credito') ? ` · ${p.bandeira}` : ''}`,
             categoria: d.tipo === 'revenda' ? 'Revenda' : 'Venda loja',
             ...(await this.plano.daChave('recebimentos')),
             valor,
@@ -254,7 +259,7 @@ export class VendasService {
 
   async obter(id: string) {
     const [v] = await this.db
-      .select({ v: vendas, cliente: pessoas.nome, clienteDocumento: pessoas.documento, local: locaisEstoque.nome, freelancer: freelancers.nome })
+      .select({ v: vendas, cliente: pessoas.nome, clienteDocumento: pessoas.documento, local: locaisEstoque.nome, freelancer: freelancers.nome, vendedor: sql<string | null>`(select nome from usuarios where id = ${vendas.vendedorId})`, cadastradoPor: sql<string | null>`(select nome from usuarios where id = ${vendas.cadastradoPor})` })
       .from(vendas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
       .leftJoin(pessoas, eq(pessoas.id, vendas.clienteId))
@@ -267,7 +272,37 @@ export class VendasService {
       .innerJoin(produtos, eq(produtos.id, vendaItens.produtoId))
       .where(eq(vendaItens.vendaId, id));
     const pagamentos = await this.db.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
-    return { ...v.v, cliente: v.cliente, clienteDocumento: v.clienteDocumento, local: v.local, freelancer: v.freelancer, itens, pagamentos };
+    return { ...v.v, cliente: v.cliente, clienteDocumento: v.clienteDocumento, local: v.local, freelancer: v.freelancer, vendedor: v.freelancer ?? v.vendedor, cadastradoPor: v.cadastradoPor, itens, pagamentos };
+  }
+
+  /**
+   * Corrige a data de uma venda já lançada (ex.: venda da feira lançada no dia seguinte). A venda passa a contar no dia
+   * certo nos relatórios; os recebimentos acompanham (Pix/dinheiro pagos no novo dia, cartão e boleto com o prazo
+   * contado do novo dia). O caixa em que foi registrada não muda.
+   */
+  async trocarData(id: string, data: string, motivo: string, usuarioId: string) {
+    const hojeS = hoje();
+    if (data > hojeS) throw new BadRequestException('A data da venda não pode ser no futuro.');
+    if (data < somarDias(hojeS, -90)) throw new BadRequestException('Só dá para corrigir para até 90 dias atrás.');
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
+      if (!v || v.status !== 'concluida') throw new BadRequestException('Venda não encontrada ou cancelada.');
+      const antes = new Date(v.criadoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+      if (antes === data) throw new BadRequestException('A venda já está nesta data.');
+      const dias = Math.round((Date.parse(`${data}T12:00:00Z`) - Date.parse(`${antes}T12:00:00Z`)) / 86400_000);
+      const hora = new Date(v.criadoEm.getTime() - 3 * 3600_000).toISOString().slice(11, 19);
+      await tx.update(vendas).set({ criadoEm: new Date(`${data}T${hora}-03:00`), observacao: [v.observacao, `Data corrigida de ${antes.split('-').reverse().join('/')} para ${data.split('-').reverse().join('/')}: ${motivo}`].filter(Boolean).join(' ') }).where(eq(vendas.id, id));
+      const ts = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id)));
+      for (const t of ts) {
+        const pagoNaHora = t.formaPagamento === 'dinheiro' || t.formaPagamento === 'pix';
+        await tx.update(titulos).set({
+          vencimento: somarDias(t.vencimento, dias),
+          ...(pagoNaHora && t.status === 'pago' && t.pagoEm ? { pagoEm: somarDias(t.pagoEm, dias) } : {}),
+        }).where(eq(titulos.id, t.id));
+      }
+      await this.auditoria.registrar({ usuarioId, acao: 'trocar_data_venda', entidade: 'venda', entidadeId: id, dados: { de: antes, para: data, motivo, titulos: ts.length } }, tx);
+      return { ok: true, de: antes, para: data };
+    });
   }
 
   /**
@@ -425,4 +460,25 @@ async function freelancerValido(db: Db | Tx, id?: string | null): Promise<string
   const [f] = await db.select({ id: freelancers.id, ativo: freelancers.ativo }).from(freelancers).where(eq(freelancers.id, id));
   if (!f || !f.ativo) throw new BadRequestException('Freelancer não encontrado ou inativo.');
   return f.id;
+}
+
+async function vendedorValido(db: Db | Tx, id: string | null | undefined, padrao: string): Promise<string> {
+  if (!id || id === padrao) return padrao;
+  const [u] = await db.select({ id: usuarios.id, ativo: usuarios.ativo }).from(usuarios).where(eq(usuarios.id, id));
+  if (!u || !u.ativo) throw new BadRequestException('Vendedor(a) não encontrado(a) ou inativo(a).');
+  return u.id;
+}
+
+/** Onde caiu o Pix: a conta escolhida na venda; ou, pelo QR da maquininha, a conta com o nome dela (ex.: "PagBank"). */
+async function contaDoPix(db: Db | Tx, empresaId: string, contaId?: string | null, maquininha?: string | null): Promise<string | null> {
+  if (contaId) {
+    const [c] = await db.select({ id: contas.id }).from(contas).where(and(eq(contas.id, contaId), eq(contas.empresaId, empresaId), eq(contas.ativo, true)));
+    if (!c) throw new BadRequestException('A conta do Pix precisa ser uma conta ativa da empresa da venda.');
+    return c.id;
+  }
+  if (maquininha) {
+    const [c] = await db.select({ id: contas.id }).from(contas).where(and(eq(contas.empresaId, empresaId), eq(contas.ativo, true), sql`${contas.nome} ilike ${'%' + maquininha.replace(/[%_]/g, '') + '%'}`)).limit(1);
+    return c?.id ?? null;
+  }
+  return null;
 }

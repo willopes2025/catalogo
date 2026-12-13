@@ -4,9 +4,9 @@ import { api, pode } from '../api';
 import { documento, telefone } from '../formato';
 import { Campo, Carregando, Erro } from '../componentes/ui';
 
-interface Freelancer { id: string; nome: string; cpf: string | null; telefone: string | null; email: string | null; cidade: string | null; tipoChavePix: string | null; chavePix: string | null; titularPix: string | null; banco: string | null; observacao: string | null; ativo: boolean }
+interface Freelancer { id: string; nome: string; cpf: string | null; telefone: string | null; email: string | null; cidade: string | null; tipoChavePix: string | null; chavePix: string | null; titularPix: string | null; banco: string | null; observacao: string | null; comissaoPb: number | null; ativo: boolean }
 const TIPOS_PIX: Record<string, string> = { cpf: 'CPF', cnpj: 'CNPJ', telefone: 'Telefone', email: 'E-mail', aleatoria: 'Chave aleatória' };
-const VAZIO = { nome: '', cpf: '', telefone: '', email: '', cidade: '', tipoChavePix: 'cpf', chavePix: '', titularPix: '', banco: '', observacao: '', ativo: true };
+const VAZIO = { nome: '', cpf: '', telefone: '', email: '', cidade: '', tipoChavePix: 'cpf', chavePix: '', titularPix: '', banco: '', observacao: '', comissao: '', ativo: true };
 
 /** Configurações › Freelancers: quem vende por diária, com os dados do Pix para o pagamento. */
 export function ConfiguracoesFreelancers() {
@@ -17,7 +17,8 @@ export function ConfiguracoesFreelancers() {
   const editavel = pode('configuracoes', 'editar');
   const salvar = useMutation({
     mutationFn: () => {
-      const { id, ...corpo } = f!;
+      const { id, comissao, ...resto } = f!;
+      const corpo = { ...resto, comissaoPb: comissao.trim() ? Math.round(Number(comissao.replace(',', '.')) * 100) : null };
       return id ? api(`/freelancers/${id}`, { metodo: 'PATCH', corpo }) : api('/freelancers', { corpo });
     },
     onSuccess: () => { setF(null); qc.invalidateQueries({ queryKey: ['freelancers'] }); },
@@ -29,7 +30,7 @@ export function ConfiguracoesFreelancers() {
         <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div>
             <h3 style={{ margin: 0 }}>Freelancers</h3>
-            <p className="muted" style={{ margin: '4px 0 0' }}>Quem vende por diária em feiras, eventos ou na loja. Na venda, escolha "Vendido por (freelancer)"; em Vendas dá para filtrar as vendas de cada uma.</p>
+            <p className="muted" style={{ margin: '4px 0 0' }}>Quem vende por diária em feiras, eventos ou na loja. Na venda, escolha a pessoa em "Vendedor(a)" (ou cadastre ali mesmo). As vendas dela entram em Comissões, com o Pix para pagar.</p>
           </div>
           {editavel && <button className="botao" onClick={() => setF({ ...VAZIO })}>+ Nova freelancer</button>}
         </div>
@@ -47,6 +48,7 @@ export function ConfiguracoesFreelancers() {
           <Campo rotulo="Chave Pix"><input value={f.chavePix} onChange={(e) => setF({ ...f, chavePix: e.target.value })} /></Campo>
           <Campo rotulo="Nome do titular da conta"><input value={f.titularPix} onChange={(e) => setF({ ...f, titularPix: e.target.value })} placeholder="Se a conta for de outra pessoa" /></Campo>
           <Campo rotulo="Banco"><input value={f.banco} onChange={(e) => setF({ ...f, banco: e.target.value })} /></Campo>
+          <Campo rotulo="Comissão sobre as vendas (%)" ajuda="Vazio = a comissão padrão da loja (Comissões)"><input inputMode="decimal" value={f.comissao} onChange={(e) => setF({ ...f, comissao: e.target.value })} placeholder="Ex.: 10" /></Campo>
           <Campo rotulo="Observação (diária, comissão combinada…)" className="l2"><textarea rows={2} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} /></Campo>
           {f.id && <label className="check l2"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ativa (aparece na venda)</label>}
           {salvar.error && <div className="l2"><Erro erro={salvar.error} /></div>}
@@ -63,7 +65,7 @@ export function ConfiguracoesFreelancers() {
             <tbody>
               {q.data.map((x) => (
                 <tr key={x.id}>
-                  <td><b>{x.nome}</b>{x.cidade && <div className="muted" style={{ fontSize: 12 }}>{x.cidade}</div>}{x.observacao && <div className="muted" style={{ fontSize: 12 }}>{x.observacao}</div>}</td>
+                  <td><b>{x.nome}</b>{x.cidade && <div className="muted" style={{ fontSize: 12 }}>{x.cidade}</div>}{x.comissaoPb != null && <div className="muted" style={{ fontSize: 12 }}>Comissão {String(x.comissaoPb / 100).replace('.', ',')}%</div>}{x.observacao && <div className="muted" style={{ fontSize: 12 }}>{x.observacao}</div>}</td>
                   <td>{x.cpf ? documento(x.cpf) : '—'}</td>
                   <td>{x.telefone ? telefone(x.telefone) : '—'}{x.email && <div className="muted" style={{ fontSize: 12 }}>{x.email}</div>}</td>
                   <td>
@@ -74,7 +76,7 @@ export function ConfiguracoesFreelancers() {
                     </> : '—'}
                   </td>
                   <td>{x.ativo ? <span className="etiqueta ok">Ativa</span> : <span className="etiqueta neutra">Inativa</span>}</td>
-                  <td>{editavel && <button className="botao claro pequeno" onClick={() => setF({ ...VAZIO, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v ?? ''])), ativo: x.ativo, tipoChavePix: x.tipoChavePix ?? 'cpf' } as any)}>Editar</button>}</td>
+                  <td>{editavel && <button className="botao claro pequeno" onClick={() => setF({ ...VAZIO, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v ?? ''])), ativo: x.ativo, tipoChavePix: x.tipoChavePix ?? 'cpf', comissao: x.comissaoPb != null ? String(x.comissaoPb / 100).replace('.', ',') : '' } as any)}>Editar</button>}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, pode } from '../api';
+import { api, lerSessao, pode } from '../api';
 import { centavosParaTexto, paraCentavos, reais } from '../formato';
 import { Campo, Erro } from './ui';
 import { Leitor, type ItemLido } from './Leitor';
-import { AvisoRascunho, usarRascunho } from './rascunho';
+import { apagarRascunho, AvisoRascunho, usarRascunho } from './rascunho';
 
 export const FORMAS: [string, string][] = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito'], ['credito_loja', 'Crédito da cliente'], ['boleto', 'Boleto / crediário']];
 const MAQUININHAS = ['PagBank', 'Stone', 'InfinitePay'];
+const BANDEIRAS = ['Visa', 'Mastercard', 'Elo', 'Hipercard', 'American Express', 'Outra'];
 
-interface Pag { forma: string; valor: string; parcelas: number; maquininha: string }
+interface Pag { forma: string; valor: string; parcelas: number; maquininha: string; bandeira?: string; contaId?: string }
 
 /**
  * Tela de venda: leitor, cliente, desconto e pagamentos (podem ser várias formas).
@@ -26,12 +27,25 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const minData = new Date(Date.now() - (3 + 24 * 90) * 3600_000).toISOString().slice(0, 10);
   const [dataVenda, setDataVenda] = useState(hojeBR);
-  const [freelancerId, setFreelancerId] = useState('');
-  const freelas = useQuery({ queryKey: ['freelancers', 'ativos'], queryFn: () => api<{ id: string; nome: string }[]>('/freelancers?ativos=1'), staleTime: 60_000 });
+  // Vendedor(a): da equipe (u:id) ou freelancer (f:id). Quem lança fica registrado à parte.
+  const eu = lerSessao()?.usuario?.id ?? '';
+  const [vendedor, setVendedor] = useState(eu ? `u:${eu}` : '');
+  const setFreelancerId = (_: string) => setVendedor(eu ? `u:${eu}` : '');
+  const setVendedorId = setFreelancerId;
+  const freelancerId = vendedor.startsWith('f:') ? vendedor.slice(2) : '';
+  const vendedorId = vendedor.startsWith('u:') ? vendedor.slice(2) : '';
+  const vendedores = useQuery({ queryKey: ['vendas', 'vendedores'], queryFn: () => api<{ equipe: { id: string; nome: string }[]; freelancers: { id: string; nome: string }[] }>('/vendas/vendedores'), staleTime: 60_000 });
+  const [novoVend, setNovoVend] = useState<{ nome: string; telefone: string } | null>(null);
+  const criarVend = useMutation({
+    mutationFn: () => api<{ id: string; nome: string }>('/vendas/vendedores', { corpo: { nome: novoVend!.nome.trim(), telefone: novoVend!.telefone.trim() || null } }),
+    onSuccess: (f) => { setNovoVend(null); setVendedor(`f:${f.id}`); qc.invalidateQueries({ queryKey: ['vendas', 'vendedores'] }); },
+  });
+  const contasPix = useQuery({ queryKey: ['vendas', 'contas-pix', localId], queryFn: () => api<{ id: string; nome: string }[]>(`/vendas/contas-pix?localId=${localId}`), staleTime: 60_000, enabled: !!localId });
   const retroativa = !!dataVenda && dataVenda < hojeBR;
   const [acrescTexto, setAcrescTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
   const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda') });
+  const maquininhas: string[] = regras.data?.maquininhas?.length ? regras.data.maquininhas : MAQUININHAS;
   // Na loja e na venda avulsa, a compradora pode ser cliente ou revendedora; na revenda, só revendedora.
   const tipos: ('cliente' | 'representante')[] = tipo === 'revenda' ? ['representante'] : ['cliente', 'representante'];
   const clientes = useQuery({
@@ -87,18 +101,24 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           tipo,
           clienteId: cliente?.id ?? null,
           freelancerId: freelancerId || null,
+          vendedorId: vendedorId || null,
           itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })),
           descontoTotal: desconto || undefined,
           frete: frete || undefined,
           acrescimo: acrescimo || undefined,
-          pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null })),
+          pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null, bandeira: p.bandeira || null, contaId: p.forma === 'pix' ? p.contaId || null : null })),
           semEstoque: semEstoque === true || undefined,
           dataVenda: retroativa ? dataVenda : undefined,
         },
       }),
     onSuccess: (v) => {
+      // Apaga já do aparelho: a tela pode fechar antes de o rascunho ser regravado, e a cliente iria para a próxima venda.
+      apagarRascunho(`venda.${tipo}.${localId}`);
+      apagarRascunho(`venda.${tipo}.${localId}.cliente`);
       setItens([]);
       setCliente(null);
+      setFreelancerId('');
+      setVendedorId('');
       setDescTexto('');
       setFreteTexto('');
       setAcrescTexto('');
@@ -150,13 +170,23 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
               </>
             )}
           </Campo>
-          {!!freelas.data?.length && (
-            <div className="flex entre">
-              <span title="Quem vendeu, quando foi uma freelancer (cadastro em Configurações › Freelancers)">Vendido por (freelancer)</span>
-              <select style={{ maxWidth: 200 }} value={freelancerId} onChange={(e) => setFreelancerId(e.target.value)}>
-                <option value="">Ninguém (eu mesma)</option>
-                {freelas.data.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
-              </select>
+          <div className="flex entre" style={{ gap: 6 }}>
+            <span title="Quem fez a venda (para a comissão). Quem está lançando fica registrado à parte.">Vendedor(a)</span>
+            <select style={{ maxWidth: 220 }} value={vendedor} onChange={(e) => { if (e.target.value === 'novo') setNovoVend({ nome: '', telefone: '' }); else setVendedor(e.target.value); }}>
+              {!vendedores.data?.equipe.some((u) => `u:${u.id}` === vendedor) && !vendedores.data?.freelancers.some((f) => `f:${f.id}` === vendedor) && <option value={vendedor}>Eu</option>}
+              {!!vendedores.data?.equipe.length && <optgroup label="Equipe">{vendedores.data.equipe.map((u) => <option key={u.id} value={`u:${u.id}`}>{u.nome}{u.id === eu ? ' (eu)' : ''}</option>)}</optgroup>}
+              {!!vendedores.data?.freelancers.length && <optgroup label="Freelancers">{vendedores.data.freelancers.map((f) => <option key={f.id} value={`f:${f.id}`}>{f.nome}</option>)}</optgroup>}
+              {(pode('vendas', 'criar') || pode('lojas', 'criar')) && <option value="novo">+ Cadastrar vendedor(a)…</option>}
+            </select>
+          </div>
+          {novoVend && (
+            <div className="coluna" style={{ gap: 6, padding: 8, border: '1px dashed var(--linha)', borderRadius: 8 }}>
+              <b>Novo(a) vendedor(a)</b>
+              <input autoFocus placeholder="Nome" value={novoVend.nome} onChange={(e) => setNovoVend({ ...novoVend, nome: e.target.value })} />
+              <input placeholder="Telefone (opcional)" inputMode="tel" value={novoVend.telefone} onChange={(e) => setNovoVend({ ...novoVend, telefone: e.target.value })} />
+              <span className="muted" style={{ fontSize: 12 }}>Fica em Configurações › Freelancers, onde dá para completar CPF e Pix.</span>
+              {criarVend.error && <Erro erro={criarVend.error} />}
+              <div className="flex"><button className="botao pequeno" disabled={novoVend.nome.trim().length < 2 || criarVend.isPending} onClick={() => criarVend.mutate()}>Cadastrar e escolher</button><button className="botao claro pequeno" onClick={() => setNovoVend(null)}>Cancelar</button></div>
             </div>
           )}
           <div className="flex entre">
@@ -197,14 +227,22 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
               </div>
               {['debito', 'credito'].includes(p.forma) && (
                 <div className="flex">
-                  <select value={p.maquininha} onChange={(e) => setPag(i, { maquininha: e.target.value })}><option value="">Maquininha</option>{MAQUININHAS.map((m) => <option key={m}>{m}</option>)}</select>
+                  <select value={p.maquininha} onChange={(e) => setPag(i, { maquininha: e.target.value })}><option value="">Maquininha</option>{maquininhas.map((m) => <option key={m}>{m}</option>)}</select>
+                  <select value={p.bandeira ?? ''} onChange={(e) => setPag(i, { bandeira: e.target.value })} title="A taxa muda por bandeira"><option value="">Bandeira</option>{BANDEIRAS.map((b) => <option key={b}>{b}</option>)}</select>
                   {p.forma === 'credito' && <select value={p.parcelas} onChange={(e) => setPag(i, { parcelas: Number(e.target.value) })}>{Array.from({ length: 12 }, (_, k) => <option key={k} value={k + 1}>{k + 1}x</option>)}</select>}
                 </div>
+              )}
+              {p.forma === 'pix' && (
+                <select value={p.contaId ? `c:${p.contaId}` : p.maquininha ? `m:${p.maquininha}` : ''} onChange={(e) => { const v = e.target.value; setPag(i, v.startsWith('c:') ? { contaId: v.slice(2), maquininha: '' } : v.startsWith('m:') ? { maquininha: v.slice(2), contaId: '' } : { contaId: '', maquininha: '' }); }} title="Onde o Pix caiu">
+                  <option value="">Como recebeu o Pix?</option>
+                  {!!contasPix.data?.length && <optgroup label="Direto na conta">{contasPix.data.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.nome}</option>)}</optgroup>}
+                  <optgroup label="QR Code da maquininha">{maquininhas.map((m) => <option key={m} value={`m:${m}`}>{m}</option>)}</optgroup>
+                </select>
               )}
               {p.forma === 'boleto' && <select value={p.parcelas} onChange={(e) => setPag(i, { parcelas: Number(e.target.value) })}>{Array.from({ length: 6 }, (_, k) => <option key={k} value={k + 1}>{k + 1}x de 30 dias</option>)}</select>}
             </div>
           ))}
-          <button className="botao claro pequeno" onClick={() => setPags([...pags, { forma: 'dinheiro', valor: falta ? centavosParaTexto(falta) : '', parcelas: 1, maquininha: '' }])}>Outra forma de pagamento</button>
+          <button className="botao claro" onClick={() => setPags([...pags, { forma: pags.some((x) => x.forma === 'dinheiro') ? 'debito' : 'dinheiro', valor: falta ? centavosParaTexto(falta) : '', parcelas: 1, maquininha: '' }])}>+ Adicionar outra forma de pagamento (dividir: parte em dinheiro, parte no cartão…)</button>
           {falta > 0 && <div className="resumo-linha"><span>Falta</span><b style={{ color: 'var(--erro)' }}>{reais(falta)}</b></div>}
           {troco > 0 && <div className="resumo-linha total"><span>Troco</span><span>{reais(troco)}</span></div>}
         </div>

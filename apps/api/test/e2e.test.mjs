@@ -553,6 +553,34 @@ test('freelancer: cadastro com Pix, venda marcada com ela e filtros por vendedor
   await ok('PATCH', `/freelancers/${fr.id}`, { ativo: false });
   assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, freelancerId: fr.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }] })).status, 400, 'inativa não entra na venda');
   assert.ok(!(await ok('GET', '/freelancers?ativos=1')).some((x) => x.id === fr.id));
+  // Vendedor(a) escolhido(a) na venda e quem lançou; cadastro rápido; troca depois; data corrigida; Pix com conta e bandeira.
+  const vs = await ok('GET', '/vendas/vendedores');
+  assert.ok(vs.equipe.length >= 1);
+  const rapida = await ok('POST', '/vendas/vendedores', { nome: 'Vendedora da Feira', telefone: '(27) 99111-2222' });
+  const conta = await ok('POST', '/financeiro/contas', { empresaId: ctx.loja.empresaId, nome: 'Conta Pix teste', tipo: 'carteira' });
+  const v2 = await ok('POST', '/vendas', { localId: ctx.loja.id, freelancerId: rapida.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: 1000, contaId: conta.id }, { forma: 'credito', valor: a.preco - 1000, maquininha: 'Stone', bandeira: 'Elo', parcelas: 2 }] });
+  const d2 = await ok('GET', `/vendas/${v2.id}`);
+  assert.equal(d2.vendedor, 'Vendedora da Feira');
+  assert.ok(d2.cadastradoPor, 'quem lançou fica registrado');
+  assert.equal(d2.pagamentos.find((p) => p.forma === 'pix').contaId, conta.id);
+  assert.equal(d2.pagamentos.find((p) => p.forma === 'credito').bandeira, 'Elo');
+  const pv = (await ok('GET', '/financeiro/vendas-por-forma')).locais.find((l) => l.id === ctx.loja.id);
+  assert.ok(pv.destinos.some((x) => x.forma === 'pix' && x.texto.includes('Conta Pix teste')), 'Pix caiu na conta escolhida');
+  await ok('PATCH', `/vendas/${v2.id}/vendedor`, { vendedorId: vs.equipe[0].id });
+  const lista = (await ok('GET', `/vendas?vendedorId=${vs.equipe[0].id}`)).itens.find((x) => x.id === v2.id);
+  assert.ok(lista && lista.cadastradoPor && !lista.freelancerId);
+  assert.equal((await chamar('PATCH', `/vendas/${v2.id}/vendedor`, {})).status, 400);
+  const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+  const td = await ok('PATCH', `/vendas/${v2.id}/data`, { data: ontem, motivo: 'venda da feira de ontem' });
+  assert.equal(td.para, ontem);
+  assert.equal(new Date(new Date((await ok('GET', `/vendas/${v2.id}`)).criadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10), ontem);
+  assert.equal((await chamar('PATCH', `/vendas/${v2.id}/data`, { data: '2999-01-01', motivo: 'futuro' })).status, 400);
+  await ok('PATCH', `/vendas/${v2.id}/vendedor`, { freelancerId: rapida.id });
+  const mes = ontem.slice(0, 7);
+  const com = await ok('GET', `/comissoes?mes=${mes}`);
+  assert.ok(com.linhas.some((l) => l.tipo === 'freelancer' && l.detalhes.freelancerId === rapida.id && l.valor > 0), 'comissão da freelancer');
+  await ok('PATCH', `/vendas/${v2.id}/data`, { data: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10), motivo: 'volta para hoje' });
+  await ok('POST', `/vendas/${v2.id}/cancelar`, { motivo: 'teste de vendedor' });
   await ok('POST', `/vendas/${v.id}/cancelar`, { motivo: 'teste de freelancer' });
 });
 
