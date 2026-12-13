@@ -99,6 +99,14 @@ fi
 
 passo "Montando e subindo os containers (a primeira vez demora alguns minutos)"
 docker compose -f docker-compose.vps.yml --env-file .env up -d --build
+# Containers recriados saem da rede do Caddy em container: religa já, para o site não ficar fora do ar durante a limpeza.
+for CX in $(docker ps --format '{{.Names}}' | grep -E 'proxy|caddy' || true); do
+  if [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$CX")" != "host" ]; then
+    R="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$CX" | awk '{print $1}')"
+    docker network connect "$R" aritana-api 2>/dev/null || true
+    docker network connect "$R" aritana-painel 2>/dev/null || true
+  fi
+done
 
 passo "Limpando versões antigas das imagens (libera disco)"
 # Cada atualização monta imagens novas; as antigas e o cache de montagem com mais de 3 dias só ocupam espaço.
