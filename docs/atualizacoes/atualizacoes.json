@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-13T17:50:00-03:00",
+  "atualizadoEm": "2026-12-13T19:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -60,6 +60,14 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Comissões: as freelancers entram no cálculo do mês (comissão própria ou a padrão da loja), com o Pix para pagar."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Catálogo: navegação por páginas (anterior/próxima) e escolha de 50, 100, 200, 500 produtos por página ou Todas."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Catálogo: os filtros do cabeçalho (código, referência, descrição, categoria) agora procuram em todos os produtos, não só nos da página, sem ligar para acento; e há filtro por faixa de preço (Preço de R$ … até R$ …)."
         }
       ]
     },

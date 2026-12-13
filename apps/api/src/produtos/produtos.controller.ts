@@ -1,4 +1,4 @@
-import { filtroBuscaProduto } from './busca';
+import { contemSemAcento, filtroBuscaProduto } from './busca';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -54,15 +54,26 @@ export class ProdutosController {
 
   @Get()
   @Permissao('produtos', 'ver')
-  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string, @Query('todos') todos?: string) {
+  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string, @Query('todos') todos?: string, @Query('porPagina') porPaginaQ?: string, @Query('fCodigo') fCodigo?: string, @Query('fRef') fRef?: string, @Query('fDescricao') fDescricao?: string, @Query('fCategoria') fCategoria?: string, @Query('precoMin') precoMin?: string, @Query('precoMax') precoMax?: string) {
     const pagina = todos === '1' ? 1 : Math.max(1, Number(paginaQ) || 1);
-    const porPagina = todos === '1' ? 50000 : 50; // todos=1: exportação
+    const porPagina = todos === '1' || porPaginaQ === 'todas' ? 50000 : [50, 100, 200, 500].includes(Number(porPaginaQ)) ? Number(porPaginaQ) : 50; // todos=1: exportação
     const f: SQL[] = [];
     // situacao: ativos (padrão), inativos ou todos; "inativos=1" (antigo) = todos.
     if (situacao === 'inativos') f.push(eq(produtos.ativo, false));
     else if (situacao !== 'todos' && !inativos) f.push(eq(produtos.ativo, true));
     if (categoriaId) f.push(eq(produtos.categoriaId, categoriaId));
     if (busca?.trim()) f.push(filtroBuscaProduto(busca)!);
+    // Filtros das colunas (valem para todas as páginas, não só a que está na tela).
+    const contem = (v?: string) => `%${(v ?? '').trim().replace(/[%_\\]/g, '')}%`;
+    if (fCodigo?.trim()) f.push(ilike(produtos.codigoBarras, contem(fCodigo)));
+    if (fRef?.trim()) f.push(ilike(produtos.referencia, contem(fRef)));
+    if (fDescricao?.trim()) for (const palavra of fDescricao.trim().split(/\s+/).slice(0, 6)) f.push(contemSemAcento(produtos.descricao, palavra));
+    if (fCategoria?.trim()) f.push(sql`exists (select 1 from categorias c where c.id = ${produtos.categoriaId} and ${contemSemAcento(sql`c.nome`, fCategoria)})`);
+    const reaisParaCentavos = (v?: string) => { const n = Number(String(v ?? '').replace(/\./g, '').replace(',', '.')); return v && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
+    const pMin = reaisParaCentavos(precoMin);
+    const pMax = reaisParaCentavos(precoMax);
+    if (pMin !== null) f.push(sql`${produtos.preco} >= ${pMin}`);
+    if (pMax !== null) f.push(sql`${produtos.preco} <= ${pMax}`);
     // Só o que tem no local (ex.: caixa do evento, depósito de onde sai a maleta).
     const local = localId && /^[0-9a-f-]{36}$/i.test(localId) ? localId : null;
     const saldoLocal = local ? sql<number>`coalesce((select s.quantidade from ${saldos} s where s.produto_id = ${produtos.id} and s.local_id = ${local}::uuid), 0)::int` : null;

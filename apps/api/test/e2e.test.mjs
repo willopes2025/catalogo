@@ -584,6 +584,22 @@ test('freelancer: cadastro com Pix, venda marcada com ela e filtros por vendedor
   await ok('POST', `/vendas/${v.id}/cancelar`, { motivo: 'teste de freelancer' });
 });
 
+test('catálogo: páginas de 50 a todas, filtros das colunas no servidor e faixa de preço', async () => {
+  const [a] = ctx.pv;
+  const todos = await ok('GET', '/produtos?porPagina=todas');
+  assert.equal(todos.itens.length, todos.total, 'todas: vem a lista inteira');
+  assert.equal((await ok('GET', '/produtos?porPagina=100')).porPagina, 100);
+  assert.equal((await ok('GET', '/produtos?porPagina=999')).porPagina, 50, 'valor estranho volta para 50');
+  const porRef = await ok('GET', `/produtos?fRef=${encodeURIComponent(a.referencia ?? a.codigoBarras)}`);
+  assert.ok(porRef.itens.some((x) => x.id === a.id));
+  const porCod = await ok('GET', `/produtos?fCodigo=${a.codigoBarras}`);
+  assert.ok(porCod.itens.every((x) => x.codigoBarras.includes(a.codigoBarras)) && porCod.total >= 1);
+  const reais = (c) => String(c / 100).replace('.', ',');
+  const faixa = await ok('GET', `/produtos?precoMin=${reais(a.preco)}&precoMax=${reais(a.preco)}&porPagina=todas`);
+  assert.ok(faixa.itens.length >= 1 && faixa.itens.every((x) => x.preco === a.preco), 'faixa de preço');
+  assert.ok((await ok('GET', `/produtos?precoMin=${reais(a.preco + 1)}&porPagina=todas`)).itens.every((x) => x.preco > a.preco));
+});
+
 test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do limite', async () => {
   const [a] = ctx.pv;
   const falta = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco - 1 }] });

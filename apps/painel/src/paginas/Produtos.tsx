@@ -5,11 +5,10 @@ import { api, ErroApi, pode } from '../api';
 import { centavosParaTexto, paraCentavos, pct, reais } from '../formato';
 import { Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { BuscaPorFoto, FotosProduto, usarIa } from '../componentes/ia';
-import { FotoPeca, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
+import { FotoPeca, LinhaFiltro } from '../componentes/Peca';
 import { BotaoExportar } from '../componentes/BotaoExportar';
 import type { ColunaExport } from '../componentes/Exportar';
 
-const COLUNAS_PRODUTO = { codigo: (p: any) => p.codigoBarras, ref: (p: any) => p.referencia, descricao: (p: any) => p.descricao, categoria: (p: any) => p.categoria };
 
 const COLUNAS_EXPORT_PRODUTO: ColunaExport<any>[] = [
   { titulo: 'Código de barras', valor: (p) => p.codigoBarras },
@@ -33,36 +32,73 @@ export function Produtos() {
   const [busca, setBusca] = useState(params.get('busca') ?? '');
   const navegar = useNavigate();
   const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; nome: string; caminho: string }[]>('/produtos/categorias') });
-  const q = useQuery({ queryKey: ['produtos', params.toString()], queryFn: () => api<{ itens: Linha[]; total: number }>(`/produtos?${params.toString()}`) });
-  const tabela = useFiltroColunas<Linha>(q.data?.itens ?? [], COLUNAS_PRODUTO);
+  const q = useQuery({ queryKey: ['produtos', params.toString()], queryFn: () => api<{ itens: Linha[]; total: number; pagina: number; porPagina: number }>(`/produtos?${params.toString()}`), placeholderData: (anterior) => anterior });
+  // Filtros das colunas vão para o servidor (valem para todos os produtos, não só a página da tela).
+  const CAMPOS_FILTRO: Record<string, string> = { codigo: 'fCodigo', ref: 'fRef', descricao: 'fDescricao', categoria: 'fCategoria' };
+  const [filtroCol, setFiltroCol] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(CAMPOS_FILTRO).map(([k, v]) => [k, params.get(v) ?? ''])));
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const p = new URLSearchParams(params);
+      let mudou = false;
+      for (const [k, v] of Object.entries(CAMPOS_FILTRO)) {
+        const novo = (filtroCol[k] ?? '').trim();
+        if ((p.get(v) ?? '') !== novo) { mudou = true; novo ? p.set(v, novo) : p.delete(v); }
+      }
+      if (mudou) { p.delete('pagina'); setParams(p, { replace: true }); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [filtroCol]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [precoMin, setPrecoMin] = useState(params.get('precoMin') ?? '');
+  const [precoMax, setPrecoMax] = useState(params.get('precoMax') ?? '');
   const ia = usarIa();
   const [porFoto, setPorFoto] = useState(false);
+  const pagina = q.data?.pagina ?? 1;
+  const porPagina = q.data?.porPagina ?? 50;
+  const paginas = Math.max(1, Math.ceil((q.data?.total ?? 0) / porPagina));
+  const todas = params.get('porPagina') === 'todas';
+  const irPara = (n: number, pp?: number | 'todas') => { const p = new URLSearchParams(params); if (pp) { p.set('porPagina', String(pp)); n = 1; } n > 1 ? p.set('pagina', String(n)) : p.delete('pagina'); setParams(p); window.scrollTo({ top: 0 }); };
+  const navegacao = q.data && q.data.total > 0 && (
+    <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+      <span className="muted">Mostrando {(pagina - 1) * porPagina + 1}–{Math.min(pagina * porPagina, q.data.total)} de {q.data.total}</span>
+      <span className="flex" style={{ gap: 6, alignItems: 'center' }}>
+        <select value={todas ? 'todas' : porPagina} onChange={(e) => irPara(1, e.target.value === 'todas' ? 'todas' : Number(e.target.value))} aria-label="Produtos por página">{[50, 100, 200, 500].map((n) => <option key={n} value={n}>{n} por página</option>)}<option value="todas">Todas</option></select>
+        <button className="botao claro pequeno" disabled={pagina <= 1} onClick={() => irPara(1)}>«</button>
+        <button className="botao claro pequeno" disabled={pagina <= 1} onClick={() => irPara(pagina - 1)}>‹ Anterior</button>
+        <span>Página {pagina} de {paginas}</span>
+        <button className="botao claro pequeno" disabled={pagina >= paginas} onClick={() => irPara(pagina + 1)}>Próxima ›</button>
+        <button className="botao claro pequeno" disabled={pagina >= paginas} onClick={() => irPara(paginas)}>»</button>
+      </span>
+    </div>
+  );
   return (
     <>
       <Topo eb="Produtos" titulo="Catálogo" sub={q.data ? `${q.data.total} produto(s) ${params.get('situacao') === 'inativos' ? 'inativos' : params.get('situacao') === 'todos' ? 'ativos e inativos' : 'ativos'}` : undefined} acoes={<><Link className="botao claro" to="/produtos/precificacao">Precificação</Link>{pode('produtos', 'criar') && <Link className="botao" to="/produtos/novo">Novo produto</Link>}</>} />
-      <form className="busca" onSubmit={(e) => { e.preventDefault(); const p = new URLSearchParams(params); busca ? p.set('busca', busca) : p.delete('busca'); setParams(p); }}>
+      <form className="busca" onSubmit={(e) => { e.preventDefault(); const p = new URLSearchParams(params); p.delete('pagina'); busca ? p.set('busca', busca) : p.delete('busca'); precoMin.trim() ? p.set('precoMin', precoMin.trim()) : p.delete('precoMin'); precoMax.trim() ? p.set('precoMax', precoMax.trim()) : p.delete('precoMax'); setParams(p); }}>
         <input placeholder="Descrição, referência ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus />
-        <select value={params.get('categoriaId') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); e.target.value ? p.set('categoriaId', e.target.value) : p.delete('categoriaId'); setParams(p); }}>
+        <select value={params.get('categoriaId') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); p.delete('pagina'); e.target.value ? p.set('categoriaId', e.target.value) : p.delete('categoriaId'); setParams(p); }}>
           <option value="">Todas as categorias</option>
           {cats.data?.map((c) => <option key={c.id} value={c.id}>{c.caminho}</option>)}
         </select>
-        <select value={params.get('situacao') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); e.target.value ? p.set('situacao', e.target.value) : p.delete('situacao'); setParams(p); }} aria-label="Situação">
+        <select value={params.get('situacao') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); p.delete('pagina'); e.target.value ? p.set('situacao', e.target.value) : p.delete('situacao'); setParams(p); }} aria-label="Situação">
           <option value="">Só ativos</option>
           <option value="inativos">Só inativos</option>
           <option value="todos">Ativos e inativos</option>
         </select>
+        <input style={{ maxWidth: 110 }} inputMode="decimal" placeholder="Preço de R$" aria-label="Preço mínimo" value={precoMin} onChange={(e) => setPrecoMin(e.target.value)} />
+        <input style={{ maxWidth: 110 }} inputMode="decimal" placeholder="até R$" aria-label="Preço máximo" value={precoMax} onChange={(e) => setPrecoMax(e.target.value)} />
         <button className="botao claro">Buscar</button>
         {ia.data?.texto && <button type="button" className="botao claro" aria-expanded={porFoto} onClick={() => setPorFoto((v) => !v)}>📷 Buscar por foto</button>}
         <BotaoExportar nome="produtos" titulo="Produtos" colunas={COLUNAS_EXPORT_PRODUTO} colunasPdf={COLUNAS_EXPORT_PRODUTO.filter((c) => !['Cor', 'Tamanho', 'Situação'].includes(c.titulo))} obter={async () => (await api<{ itens: any[] }>(`/produtos?${params.toString()}&todos=1`)).itens} tituloTxt={(p) => `${p.referencia} · ${p.descricao}`} />
       </form>
       {porFoto && <BuscaPorFoto fechar={() => setPorFoto(false)} />}
+      {navegacao}
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead><tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th>Categoria</th><th className="num">Custo</th><th className="num">Preço</th><th className="num">Margem</th><th className="num">Estoque</th><th className="num">Em maletas</th></tr>
-            <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'categoria', null, null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />
+            <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'categoria', null, null, null, null, null]} filtro={filtroCol} setFiltro={setFiltroCol} />
           </thead>
           <tbody>
-            {tabela.filtrados.map((p) => (
+            {(q.data?.itens ?? []).map((p) => (
               <tr key={p.id} className="clicavel" onClick={() => navegar(`/produtos/${p.id}`)}>
                 <td><FotoPeca src={p.foto} alt={p.descricao} /></td>
                 <td className="muted">{p.codigoBarras}</td>
@@ -79,6 +115,7 @@ export function Produtos() {
           </tbody>
         </table>
       )}
+      {navegacao}
     </>
   );
 }
