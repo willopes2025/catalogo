@@ -1,7 +1,28 @@
 {
-  "atualizadoEm": "2026-12-11T19:10:00-03:00",
+  "atualizadoEm": "2026-12-13T16:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-13",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Financeiro › Contas a receber › nova aba \"Vendas por forma\": quanto cada loja e cada evento vendeu em dinheiro, Pix, débito, crédito, crédito da cliente e boleto, para onde foi cada valor (conta, maquininha a receber, com a cliente) e a situação do caixa (dinheiro na gaveta, sangrias, contado no fechamento e diferença)."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Dinheiro e Pix das vendas agora entram numa conta do financeiro (escolhida por empresa na aba \"Vendas por forma\"; sem escolha, o dinheiro vai para a conta tipo caixa). Um botão coloca na conta as vendas antigas que tinham entrado sem conta."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Eventos: o custo das peças avisa quando há peças vendidas sem custo cadastrado (entram com custo zero e deixam a margem maior que a real)."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Novo lançamento: ao escolher o evento (centro de custo), a empresa do lançamento passa a ser a do evento; a lista de eventos mostra a data de início."
+        }
+      ]
+    },
     {
       "data": "2026-12-11",
       "itens": [

@@ -8,7 +8,7 @@ import { Lancamento } from './Financeiro';
 import { usarVisao } from '../visao';
 
 interface Evento { id: string; nome: string; empresaId: string; empresa: string; inicio: string | null; fim: string | null; cidade: string | null; observacao: string | null; ativo: boolean; latitude?: number | null; longitude?: number | null; raioM?: number | null }
-interface Resultado { id: string; nome: string; vendas: number; qtdVendas: number; descontos: number; devolvido: number; cmv: number; despesas: number; despesasAbertas: number; outrasReceitas: number; resultado: number; margemPb: number | null; primeiraVenda: string | null; ultimaVenda: string | null }
+interface Resultado { id: string; nome: string; vendas: number; qtdVendas: number; descontos: number; devolvido: number; cmv: number; pecasSemCusto?: number; vendaSemCusto?: number; despesas: number; despesasAbertas: number; outrasReceitas: number; resultado: number; margemPb: number | null; primeiraVenda: string | null; ultimaVenda: string | null }
 
 const pct = (pb: number | null) => (pb === null ? '—' : `${(pb / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 const periodoTexto = (e: Evento) => (e.inicio ? (e.fim && e.fim !== e.inicio ? `${data(e.inicio)} a ${data(e.fim)}` : data(e.inicio)) : 'sem data');
@@ -93,7 +93,7 @@ export function Eventos() {
                     {verResultado && (
                       <>
                         <td className="num">{reais(r?.vendas ?? 0)}<div className="muted" style={{ fontSize: 12 }}>{r?.qtdVendas ?? 0} vendas</div></td>
-                        <td className="num">{reais(r?.cmv ?? 0)}</td>
+                        <td className="num">{reais(r?.cmv ?? 0)}{r?.pecasSemCusto ? <div style={{ fontSize: 12, color: 'var(--erro)' }} title="Peças vendidas sem custo cadastrado entram com custo zero: o resultado e a margem ficam maiores do que o real.">{r.pecasSemCusto} peça(s) sem custo ({reais(r.vendaSemCusto ?? 0)} vendidos)</div> : null}</td>
                         <td className="num">{reais(r?.despesas ?? 0)}{r?.despesasAbertas ? <div className="muted" style={{ fontSize: 12 }}>{reais(r.despesasAbertas)} a pagar</div> : null}</td>
                         <td className="num"><b style={{ color: (r?.resultado ?? 0) < 0 ? 'var(--erro)' : undefined }}>{reais(r?.resultado ?? 0)}</b></td>
                         <td className="num">{pct(r?.margemPb ?? null)}</td>

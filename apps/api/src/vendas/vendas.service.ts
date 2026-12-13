@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
-import { caixaMovimentos, caixas, configuracoes, creditos, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
+import { caixaMovimentos, caixas, configuracoes, contas, creditos, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
@@ -214,7 +214,8 @@ export class VendasService {
           await tx.insert(creditos).values({ pessoaId: cliente!.id, valor: -liquido, descricao: `Usado na venda nº ${venda.numero}`, origemTipo: 'venda', origemId: venda.id, usuarioId });
           continue;
         }
-        // Títulos: dinheiro e Pix entram pagos; cartão vira previsão de recebimento da maquininha; boleto fica com a cliente.
+        // Títulos: dinheiro e Pix entram pagos (na conta configurada para cada um); cartão vira previsão de recebimento da maquininha; boleto fica com a cliente.
+        const contaRecebe = p.forma === 'dinheiro' || p.forma === 'pix' ? await contaDaVenda(tx, local.empresaId, p.forma) : null;
         const n = p.forma === 'boleto' || p.forma === 'credito' ? Math.max(1, p.parcelas ?? 1) : 1;
         const base = Math.floor(liquido / n);
         for (let i = 0; i < n; i++) {
@@ -238,6 +239,7 @@ export class VendasService {
             status: pago ? 'pago' : 'aberto',
             pagoEm: pago ? h : null,
             valorPago: pago ? valor : null,
+            contaId: pago ? contaRecebe : null,
             origemTipo: 'venda',
             origemId: venda.id,
           });
@@ -397,4 +399,20 @@ export class VendasService {
       return { ok: true, valor: total, abatidoEmParcelas: abatido, destino };
     });
   }
+}
+
+/**
+ * Conta do financeiro que recebe o dinheiro e o Pix das vendas da empresa (Financeiro › Vendas por forma).
+ * Sem escolha: o dinheiro vai para a primeira conta do tipo "caixa" da empresa; o Pix fica sem conta.
+ */
+export async function contaDaVenda(db: Db | Tx, empresaId: string, forma: 'dinheiro' | 'pix'): Promise<string | null> {
+  const [c] = await db.select({ valor: configuracoes.valor }).from(configuracoes).where(eq(configuracoes.chave, 'contas_venda'));
+  const escolhida = (c?.valor as Record<string, { dinheiro?: string | null; pix?: string | null }> | undefined)?.[empresaId]?.[forma];
+  if (escolhida) {
+    const [ok] = await db.select({ id: contas.id }).from(contas).where(and(eq(contas.id, escolhida), eq(contas.empresaId, empresaId), eq(contas.ativo, true)));
+    if (ok) return ok.id;
+  }
+  if (forma !== 'dinheiro') return null;
+  const [cx] = await db.select({ id: contas.id }).from(contas).where(and(eq(contas.empresaId, empresaId), eq(contas.tipo, 'caixa'), eq(contas.ativo, true))).orderBy(contas.nome).limit(1);
+  return cx?.id ?? null;
 }

@@ -520,6 +520,23 @@ test('venda no balcão com desconto, dinheiro com troco e Pix', async () => {
   assert.equal(caixa.porForma.pix, pix);
 });
 
+test('financeiro: vendas por forma de pagamento, para onde foi cada valor e conta do dinheiro/Pix', async () => {
+  const r = await ok('GET', '/financeiro/vendas-por-forma');
+  const loja = r.locais.find((l) => l.id === ctx.loja.id);
+  assert.ok(loja, 'a loja aparece com as vendas de hoje');
+  assert.ok(loja.formas.dinheiro > 0 && loja.formas.pix > 0, 'separa dinheiro e Pix');
+  assert.ok(loja.caixas.some((c) => c.status === 'aberto' && c.dinheiroNaGaveta > 0), 'mostra o dinheiro na gaveta do caixa aberto');
+  // Escolhe a conta do Pix e coloca as vendas antigas sem conta nela.
+  const daEmpresa = [await ok('POST', '/financeiro/contas', { empresaId: ctx.loja.empresaId, nome: 'Conta das vendas (teste)', tipo: 'banco' })];
+  await ok('PUT', '/financeiro/contas-venda', { [ctx.loja.empresaId]: { pix: daEmpresa[0].id, dinheiro: daEmpresa[0].id } });
+  const ap = await ok('POST', '/financeiro/contas-venda/aplicar', {});
+  assert.ok(ap.feitos >= 1);
+  const depois = (await ok('GET', '/financeiro/vendas-por-forma')).locais.find((l) => l.id === ctx.loja.id);
+  assert.ok(depois.destinos.filter((x) => x.forma === 'pix').every((x) => x.texto.includes(daEmpresa[0].nome)), 'Pix na conta escolhida');
+  assert.equal((await chamar('PUT', '/financeiro/contas-venda', { [ctx.loja.empresaId]: { pix: '00000000-0000-4000-8000-000000000000' } })).status, 400);
+  await ok('PUT', '/financeiro/contas-venda', {});
+});
+
 test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do limite', async () => {
   const [a] = ctx.pv;
   const falta = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco - 1 }] });

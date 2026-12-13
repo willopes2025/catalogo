@@ -15,12 +15,13 @@ import './financeiro/financeiro.css';
 import { comVisao, usarVisao } from '../visao';
 import { ConversaCobranca, EmitirCobranca } from '../componentes/CobrancaPessoa';
 import { PixRecebidos } from './financeiro/PixRecebidos';
+import { VendasPorForma } from './financeiro/VendasPorForma';
 import { ComprovantePagamento } from '../componentes/Comprovante';
 import { LinhaFiltro, filtrarPorColunas, useFiltroColunas } from '../componentes/Peca';
 import { exportarCsv, exportarPdf, exportarXlsx, type ColunaExport } from '../componentes/Exportar';
 
 /** Eventos cadastrados (cada um é um centro de custo). */
-export const usarEventos = () => useQuery({ queryKey: ['eventos'], queryFn: () => api<{ id: string; nome: string; ativo: boolean; inicio: string | null }[]>('/eventos'), staleTime: 60_000 });
+export const usarEventos = () => useQuery({ queryKey: ['eventos'], queryFn: () => api<{ id: string; nome: string; ativo: boolean; inicio: string | null; empresaId?: string }[]>('/eventos'), staleTime: 60_000 });
 
 type Secao = 'lancamentos' | 'dre' | 'plano' | 'contas' | 'asaas';
 
@@ -37,7 +38,7 @@ export function Financeiro() {
   return <Titulos secoes={secoes} />;
 }
 
-type Aba = 'abertos' | 'vencidos' | 'renegociados' | 'pagos' | 'protestados' | 'cartoes' | 'pix';
+type Aba = 'abertos' | 'vencidos' | 'renegociados' | 'pagos' | 'protestados' | 'cartoes' | 'pix' | 'vendas';
 
 /** Datas (AAAA-MM-DD) de um período rápido, no horário de Brasília. */
 function periodoRapido(p: string): [string, string] | null {
@@ -165,16 +166,16 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
   };
   return (
     <>
-      <Topo eb="Financeiro" titulo={tipo === 'receber' ? 'Contas a receber' : 'Contas a pagar'} acoes={<div className="flex">{pode('financeiro', 'criar') && <button className="botao" onClick={() => setNovo(true)}>+ Novo lançamento</button>}<button className={`botao ${tipo === 'receber' ? '' : 'claro'}`} onClick={() => setTipo('receber')}>A receber</button><button className={`botao ${tipo === 'pagar' ? '' : 'claro'}`} onClick={() => { setTipo('pagar'); if (['cartoes', 'renegociados', 'protestados', 'pix'].includes(aba)) setAba('abertos'); }}>A pagar</button></div>} />
+      <Topo eb="Financeiro" titulo={tipo === 'receber' ? 'Contas a receber' : 'Contas a pagar'} acoes={<div className="flex">{pode('financeiro', 'criar') && <button className="botao" onClick={() => setNovo(true)}>+ Novo lançamento</button>}<button className={`botao ${tipo === 'receber' ? '' : 'claro'}`} onClick={() => setTipo('receber')}>A receber</button><button className={`botao ${tipo === 'pagar' ? '' : 'claro'}`} onClick={() => { setTipo('pagar'); if (['cartoes', 'renegociados', 'protestados', 'pix', 'vendas'].includes(aba)) setAba('abertos'); }}>A pagar</button></div>} />
       {secoes}
       {contas.data && (
         <div className="grade g4" style={{ marginBottom: 14 }}>
           {contas.data.slice(0, 4).map((c) => <Indicador key={c.id} rotulo={c.nome} valor={reais(c.saldo)} detalhe={c.empresa} />)}
         </div>
       )}
-      {tipo === 'receber' && aba !== 'cartoes' && <ResumoReceber visao={visao} irPara={(a, sit) => { setAba(a); if (a === 'renegociados') { setOriginais(sit === 'originais'); setSituacaoReneg(sit && sit !== 'originais' ? sit : ''); } }} />}
-      <Abas ativa={aba} mudar={setAba} abas={[['abertos', tipo === 'receber' ? 'A receber' : 'Em aberto'], ['vencidos', 'Vencidos'], ...(tipo === 'receber' ? ([['renegociados', 'Renegociado']] as [Aba, string][]) : []), ['pagos', 'Pagos'], ...(tipo === 'receber' ? ([['protestados', 'Protestados'], ['cartoes', 'Cartões (conciliar)'], ['pix', 'Pix recebidos']] as [Aba, string][]) : [])]} />
-      {aba === 'cartoes' ? <ConciliarCartao contas={contas.data ?? []} /> : aba === 'pix' ? <PixRecebidos contas={contas.data ?? []} /> : <>
+      {tipo === 'receber' && aba !== 'cartoes' && aba !== 'vendas' && <ResumoReceber visao={visao} irPara={(a, sit) => { setAba(a); if (a === 'renegociados') { setOriginais(sit === 'originais'); setSituacaoReneg(sit && sit !== 'originais' ? sit : ''); } }} />}
+      <Abas ativa={aba} mudar={setAba} abas={[['abertos', tipo === 'receber' ? 'A receber' : 'Em aberto'], ['vencidos', 'Vencidos'], ...(tipo === 'receber' ? ([['renegociados', 'Renegociado']] as [Aba, string][]) : []), ['pagos', 'Pagos'], ...(tipo === 'receber' ? ([['protestados', 'Protestados'], ['vendas', 'Vendas por forma'], ['cartoes', 'Cartões (conciliar)'], ['pix', 'Pix recebidos']] as [Aba, string][]) : [])]} />
+      {aba === 'vendas' ? <VendasPorForma contas={contas.data ?? []} /> : aba === 'cartoes' ? <ConciliarCartao contas={contas.data ?? []} /> : aba === 'pix' ? <PixRecebidos contas={contas.data ?? []} /> : <>
       <div className="busca">
         <input placeholder="Buscar por descrição ou nome…" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <label className="check" style={{ alignSelf: 'center' }}><input type="checkbox" checked={semPessoa} onChange={(e) => setSemPessoa(e.target.checked)} /> Só sem pessoa ligada</label>
@@ -347,7 +348,7 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
   const salvar = useMutation({
     mutationFn: () => titulo
       ? api(`/financeiro/titulos/${titulo.id}`, { metodo: 'PATCH', corpo: { descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, formaPagamento: f.formaEdit || null, observacao: f.observacao, ...(podeTrocarPessoa && f.pessoaId !== (titulo.pessoaId ?? '') ? { pessoaId: f.pessoaId || null } : {}), ...(titulo.status === 'pago' ? { contaId: f.contaPaga || null, ...(f.pagoEmEdit ? { pagoEm: f.pagoEmEdit } : {}) } : {}), ...(travado ? {} : { vencimento: f.vencimento, ...(titulo.origemTipo && !String(titulo.origemTipo).startsWith('jueri') ? {} : { valor: paraCentavos(f.valor) }) }) } })
-      : api('/financeiro/titulos', { corpo: { empresaId: f.empresaId || empresas.data?.[0]?.id, tipo: f.tipo, descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, valor: paraCentavos(f.valor), vencimento: f.pago ? f.pagoEm : f.vencimento, parcelas: f.pago || f.repetir ? 1 : Number(f.parcelas) || 1, repetirMeses: !f.pago && f.repetir ? Number(f.meses) || 12 : null, pessoaId: f.pessoaId || null, formaPagamento: f.formaPagamento || null, ...(f.pago ? { pagoEm: f.pagoEm, contaId: f.contaId || null } : {}) } }),
+      : api('/financeiro/titulos', { corpo: { empresaId: eventos.data?.find((e) => e.id === f.centroCustoId)?.empresaId || f.empresaId || empresas.data?.[0]?.id, tipo: f.tipo, descricao: f.descricao, planoContaId: f.planoContaId || null, centroCustoId: f.centroCustoId || null, valor: paraCentavos(f.valor), vencimento: f.pago ? f.pagoEm : f.vencimento, parcelas: f.pago || f.repetir ? 1 : Number(f.parcelas) || 1, repetirMeses: !f.pago && f.repetir ? Number(f.meses) || 12 : null, pessoaId: f.pessoaId || null, formaPagamento: f.formaPagamento || null, ...(f.pago ? { pagoEm: f.pagoEm, contaId: f.contaId || null } : {}) } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['titulos'] }); qc.invalidateQueries({ queryKey: ['contas'] }); qc.invalidateQueries({ queryKey: ['dre'] }); qc.invalidateQueries({ queryKey: ['plano-contas'] }); qc.invalidateQueries({ queryKey: ['eventos-resultado'] }); fechar(); },
   });
   const erros = camposComErro(salvar.error);
@@ -377,9 +378,9 @@ export function Lancamento({ titulo, tipoInicial, contas, fechar, centroCustoIni
           <Campo rotulo="Conta do plano de contas" erro={erros.planoContaId} className="l2" ajuda="É o que define em que linha da DRE o lançamento aparece."><SeletorPlano valor={f.planoContaId} mudar={(id) => setF({ ...f, planoContaId: id })} tipo={titulo ? titulo.tipo ?? tipoInicial : f.tipo} /></Campo>
           {(eventos.data?.length ?? 0) > 0 && (
             <Campo rotulo="Evento (centro de custo)" erro={erros.centroCustoId} className="l2" ajuda="Despesa ou receita de um evento entra no resultado dele (Lojas e eventos › Eventos).">
-              <select value={f.centroCustoId} onChange={(e) => setF({ ...f, centroCustoId: e.target.value })}>
+              <select value={f.centroCustoId} onChange={(e) => { const ev = eventos.data?.find((x) => x.id === e.target.value); setF({ ...f, centroCustoId: e.target.value, ...(ev?.empresaId && !titulo ? { empresaId: ev.empresaId } : {}) }); }}>
                 <option value="">Nenhum (operação normal)</option>
-                {eventos.data!.filter((e) => e.ativo || e.id === f.centroCustoId).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                {eventos.data!.filter((e) => e.ativo || e.id === f.centroCustoId).map((e) => <option key={e.id} value={e.id}>{e.nome}{e.inicio ? ` · ${e.inicio.slice(8, 10)}/${e.inicio.slice(5, 7)}` : ''}</option>)}
               </select>
             </Campo>
           )}

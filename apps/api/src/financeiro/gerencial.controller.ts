@@ -241,7 +241,7 @@ export class GerencialController {
     const dia = sql`(v.criado_em at time zone 'America/Sao_Paulo')::date`;
     const periodoV = sql`${ini ? sql` and ${dia} >= ${ini}::date` : sql``}${fim ? sql` and ${dia} <= ${fim}::date` : sql``}`;
     const periodoT = sql`${ini ? sql` and t.vencimento >= ${ini}::date` : sql``}${fim ? sql` and t.vencimento <= ${fim}::date` : sql``}`;
-    const eventos = numeros<{ id: string; nome: string; empresa: string; ativo: boolean; vendas: number; qtd: number; descontos: number; devolvido: number; cmv: number; despesas: number; despesas_abertas: number; receitas: number; primeira: string | null; ultima: string | null }>(
+    const eventos = numeros<{ id: string; nome: string; empresa: string; ativo: boolean; vendas: number; qtd: number; descontos: number; devolvido: number; cmv: number; sem_custo: number; venda_sem_custo: number; despesas: number; despesas_abertas: number; receitas: number; primeira: string | null; ultima: string | null }>(
       await this.db.execute(sql`
         select l.id, l.nome, e.nome as empresa, l.ativo,
           coalesce((select sum(v.total - v.devolvido) from vendas v where v.local_id = l.id and v.status = 'concluida'${periodoV}), 0) as vendas,
@@ -249,6 +249,8 @@ export class GerencialController {
           coalesce((select sum(v.desconto) from vendas v where v.local_id = l.id and v.status = 'concluida'${periodoV}), 0) as descontos,
           coalesce((select sum(v.devolvido) from vendas v where v.local_id = l.id and v.status = 'concluida'${periodoV}), 0) as devolvido,
           coalesce((select sum(vi.custo * (vi.quantidade - vi.devolvida)) from venda_itens vi join vendas v on v.id = vi.venda_id where v.local_id = l.id and v.status = 'concluida'${periodoV}), 0) as cmv,
+          coalesce((select sum(vi.quantidade - vi.devolvida) from venda_itens vi join vendas v on v.id = vi.venda_id where v.local_id = l.id and v.status = 'concluida' and coalesce(vi.custo, 0) = 0${periodoV}), 0)::int as sem_custo,
+          coalesce((select sum(vi.total) from venda_itens vi join vendas v on v.id = vi.venda_id where v.local_id = l.id and v.status = 'concluida' and coalesce(vi.custo, 0) = 0${periodoV}), 0) as venda_sem_custo,
           coalesce((select sum(t.valor) from titulos t where t.centro_custo_id = l.id and t.tipo = 'pagar' and t.status not in ('cancelado')${periodoT}), 0) as despesas,
           coalesce((select sum(t.valor) from titulos t where t.centro_custo_id = l.id and t.tipo = 'pagar' and t.status = 'aberto'${periodoT}), 0) as despesas_abertas,
           coalesce((select sum(t.valor) from titulos t where t.centro_custo_id = l.id and t.tipo = 'receber' and t.status not in ('cancelado')${periodoT}), 0) as receitas,
@@ -259,7 +261,7 @@ export class GerencialController {
         order by (select max(v.criado_em) from vendas v where v.local_id = l.id) desc nulls last, l.nome`),
     ).map((x) => {
       const resultado = x.vendas - x.cmv - x.despesas + x.receitas;
-      return { id: x.id, nome: x.nome, empresa: x.empresa, ativo: x.ativo, vendas: x.vendas, qtdVendas: x.qtd, descontos: x.descontos, devolvido: x.devolvido, cmv: x.cmv, despesas: x.despesas, despesasAbertas: x.despesas_abertas, outrasReceitas: x.receitas, resultado, margemPb: x.vendas ? Math.round((resultado * 10000) / x.vendas) : null, primeiraVenda: x.primeira, ultimaVenda: x.ultima };
+      return { id: x.id, nome: x.nome, empresa: x.empresa, ativo: x.ativo, vendas: x.vendas, qtdVendas: x.qtd, descontos: x.descontos, devolvido: x.devolvido, cmv: x.cmv, pecasSemCusto: x.sem_custo, vendaSemCusto: x.venda_sem_custo, despesas: x.despesas, despesasAbertas: x.despesas_abertas, outrasReceitas: x.receitas, resultado, margemPb: x.vendas ? Math.round((resultado * 10000) / x.vendas) : null, primeiraVenda: x.primeira, ultimaVenda: x.ultima };
     });
     if (!um) return { de: ini, ate: fim, eventos };
     // Um evento: despesas por conta e os lançamentos.
