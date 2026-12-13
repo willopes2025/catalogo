@@ -23,6 +23,7 @@ const COLUNAS_VENDAS: ColunaExport<any>[] = [
   { titulo: 'Local', valor: (v) => v.local },
   { titulo: 'Cliente', valor: (v) => v.cliente },
   { titulo: 'Vendedor', valor: (v) => v.vendedor },
+  { titulo: 'Freelancer', valor: (v) => v.freelancer ?? '' },
   { titulo: 'Subtotal', tipo: 'centavos', valor: (v) => v.subtotal },
   { titulo: 'Desconto', tipo: 'centavos', valor: (v) => v.desconto },
   { titulo: 'Total', tipo: 'centavos', valor: (v) => v.total },
@@ -36,8 +37,13 @@ export function Vendas() {
   const navegar = useNavigate();
   const [params, setParams] = useSearchParams();
   const localId = params.get('localId') ?? '';
+  const vendedorId = params.get('vendedorId') ?? '';
+  const freelancerId = params.get('freelancerId') ?? '';
+  const mudarParam = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p); };
   const visao = usarVisao();
-  const q = useQuery({ enabled: aba !== 'link', queryKey: ['vendas', aba, tipo, de, ate, localId, visao], queryFn: () => api<{ itens: any[]; total: number }>(`/vendas?${new URLSearchParams({ aba, ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(visao && { empresaId: visao }) })}`) });
+  const filtros = useQuery({ queryKey: ['vendas', 'filtros'], queryFn: () => api<{ locais: { id: string; nome: string }[]; vendedores: { id: string; nome: string }[]; freelancers: { id: string; nome: string }[] }>('/vendas/filtros'), staleTime: 60_000 });
+  const qs = (extra: Record<string, string> = {}) => new URLSearchParams({ aba, ...extra, ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(vendedorId && { vendedorId }), ...(freelancerId && { freelancerId }), ...(visao && { empresaId: visao }) });
+  const q = useQuery({ enabled: aba !== 'link', queryKey: ['vendas', aba, tipo, de, ate, localId, vendedorId, freelancerId, visao], queryFn: () => api<{ itens: any[]; total: number }>(`/vendas?${qs()}`) });
   return (
     <>
       <Topo eb="Vendas" titulo="Vendas" sub={q.data && `${q.data.itens.length} vendas · ${reais(q.data.total)}`} acoes={<>{pode('lojas', 'ver') && <Link className="botao claro" to="/lojas" title="Venda da loja com caixa: abrir, sangria, reforço e fechamento">Frente de caixa (loja)</Link>}{pode('vendas', 'criar') && <><Link className="botao claro" to="/vendas/nova?tipo=revenda">Venda de revenda</Link><Link className="botao" to="/vendas/nova?tipo=avulsa">Venda avulsa</Link></>}</>} />
@@ -47,13 +53,27 @@ export function Vendas() {
         <select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input type="date" value={de} onChange={(e) => setDe(e.target.value)} style={{ maxWidth: 170 }} />
         <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} style={{ maxWidth: 170 }} />
-        {localId && <span className="etiqueta neutra" style={{ alignSelf: 'center' }}>Só um local · <button className="link" onClick={() => setParams({})}>ver todos</button></span>}
-        <BotaoExportar nome={`vendas-${aba}`} titulo={aba === 'canceladas' ? 'Vendas canceladas' : 'Vendas'} colunas={COLUNAS_VENDAS} obter={async () => (await api<{ itens: any[] }>(`/vendas?${new URLSearchParams({ aba, todos: '1', ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(visao && { empresaId: visao }) })}`)).itens} tituloTxt={(v) => `Venda nº ${v.numero}`} rodape={(ls) => `${ls.length} venda(s) · ${reais(ls.reduce((a, v) => a + v.total, 0))}`} />
+        <select value={localId} onChange={(e) => mudarParam('localId', e.target.value)} aria-label="Loja ou evento" style={{ maxWidth: 220 }}>
+          <option value="">Todas as lojas e eventos</option>
+          {(filtros.data?.locais ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+          {localId && !filtros.data?.locais.some((l) => l.id === localId) && <option value={localId}>Local escolhido</option>}
+        </select>
+        <select value={vendedorId} onChange={(e) => mudarParam('vendedorId', e.target.value)} aria-label="Vendedor" style={{ maxWidth: 200 }}>
+          <option value="">Todos os vendedores</option>
+          {(filtros.data?.vendedores ?? []).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+        </select>
+        {!!filtros.data?.freelancers.length && (
+          <select value={freelancerId} onChange={(e) => mudarParam('freelancerId', e.target.value)} aria-label="Freelancer" style={{ maxWidth: 200 }}>
+            <option value="">Todas as freelancers</option>
+            {filtros.data.freelancers.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+          </select>
+        )}
+        <BotaoExportar nome={`vendas-${aba}`} titulo={aba === 'canceladas' ? 'Vendas canceladas' : 'Vendas'} colunas={COLUNAS_VENDAS} obter={async () => (await api<{ itens: any[] }>(`/vendas?${qs({ todos: '1' })}`)).itens} tituloTxt={(v) => `Venda nº ${v.numero}`} rodape={(ls) => `${ls.length} venda(s) · ${reais(ls.reduce((a, v) => a + v.total, 0))}`} />
       </div>
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhuma venda.</div> : (
         <table className="tabela">
           <thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th>Local</th><th>Cliente</th><th>Vendedor</th><th className="num">Desconto</th><th className="num">Total</th></tr></thead>
-          <tbody>{q.data!.itens.map((v) => <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}><td><b>{v.numero}</b></td><td>{dataHora(v.criadoEm)}</td><td>{TIPO[v.tipo]}</td><td>{v.local}</td><td>{v.cliente ?? '—'}</td><td>{v.vendedor ?? '—'}</td><td className="num">{v.desconto ? reais(v.desconto) : '—'}</td><td className="num">{reais(v.total)}</td></tr>)}</tbody>
+          <tbody>{q.data!.itens.map((v) => <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}><td><b>{v.numero}</b></td><td>{dataHora(v.criadoEm)}</td><td>{TIPO[v.tipo]}</td><td>{v.local}</td><td>{v.cliente ?? '—'}</td><td>{v.vendedor ?? '—'}{v.freelancer && <div className="muted" style={{ fontSize: 12 }}>Freelancer: {v.freelancer}</div>}</td><td className="num">{v.desconto ? reais(v.desconto) : '—'}</td><td className="num">{reais(v.total)}</td></tr>)}</tbody>
         </table>
       )}
       </>}
@@ -98,7 +118,7 @@ export function DetalheVenda() {
       <Topo
         eb={`Vendas · ${TIPO[v.tipo]}`}
         titulo={`Venda nº ${v.numero}`}
-        sub={<>{dataHora(v.criadoEm)} · {v.local}{v.cliente ? ` · ${v.cliente}` : ''}{v.clienteDocumento ? ` (${documento(v.clienteDocumento)})` : ''} &nbsp; {ativa ? <span className="etiqueta ok">Concluída</span> : <span className="etiqueta neutra">Cancelada · {v.motivoCancelamento}</span>}</>}
+        sub={<>{dataHora(v.criadoEm)} · {v.local}{v.freelancer ? ` · freelancer ${v.freelancer}` : ''}{v.cliente ? ` · ${v.cliente}` : ''}{v.clienteDocumento ? ` (${documento(v.clienteDocumento)})` : ''} &nbsp; {ativa ? <span className="etiqueta ok">Concluída</span> : <span className="etiqueta neutra">Cancelada · {v.motivoCancelamento}</span>}</>}
         acoes={<>
           <Link className="botao" to={v.tipo === 'balcao' ? '/lojas' : `/vendas/nova?tipo=${v.tipo}`}>+ Nova venda</Link>
           <a className="botao claro" href={`/imprimir/venda/${id}`} target="_blank" rel="noreferrer">Recibo</a>

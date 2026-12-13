@@ -26,6 +26,8 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
   const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const minData = new Date(Date.now() - (3 + 24 * 90) * 3600_000).toISOString().slice(0, 10);
   const [dataVenda, setDataVenda] = useState(hojeBR);
+  const [freelancerId, setFreelancerId] = useState('');
+  const freelas = useQuery({ queryKey: ['freelancers', 'ativos'], queryFn: () => api<{ id: string; nome: string }[]>('/freelancers?ativos=1'), staleTime: 60_000 });
   const retroativa = !!dataVenda && dataVenda < hojeBR;
   const [acrescTexto, setAcrescTexto] = useState('');
   const [pags, setPags] = useState<Pag[]>([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
@@ -84,6 +86,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           localId,
           tipo,
           clienteId: cliente?.id ?? null,
+          freelancerId: freelancerId || null,
           itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })),
           descontoTotal: desconto || undefined,
           frete: frete || undefined,
@@ -147,6 +150,15 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
               </>
             )}
           </Campo>
+          {!!freelas.data?.length && (
+            <div className="flex entre">
+              <span title="Quem vendeu, quando foi uma freelancer (cadastro em Configurações › Freelancers)">Vendido por (freelancer)</span>
+              <select style={{ maxWidth: 200 }} value={freelancerId} onChange={(e) => setFreelancerId(e.target.value)}>
+                <option value="">Ninguém (eu mesma)</option>
+                {freelas.data.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+              </select>
+            </div>
+          )}
           <div className="flex entre">
             <span title="Para lançar hoje uma venda feita em outro dia">Data da venda</span>
             <input type="date" style={{ maxWidth: 170 }} value={dataVenda} min={minData} max={hojeBR} onChange={(e) => setDataVenda(e.target.value || hojeBR)} />

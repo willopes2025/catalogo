@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
-import { caixaMovimentos, caixas, configuracoes, contas, creditos, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
+import { caixaMovimentos, caixas, configuracoes, contas, creditos, freelancers, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
 
@@ -31,6 +31,8 @@ export interface DadosVenda {
   dataVenda?: string;
   tipo: 'balcao' | 'avulsa' | 'revenda';
   clienteId?: string | null;
+  /** Freelancer que fez a venda. */
+  freelancerId?: string | null;
   itens: { codigoBarras: string; quantidade: number; desconto?: number }[];
   descontoTotal?: number;
   /** Frete cobrado da cliente (pedido enviado); quem retira na loja fica sem frete. */
@@ -197,7 +199,7 @@ export class VendasService {
 
       const [venda] = await tx
         .insert(vendas)
-        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, subtotal, desconto, frete, acrescimo, total, troco, observacao: [d.observacao, dataVenda ? `Venda de ${dataVenda.split('-').reverse().join('/')} lançada em ${hoje().split('-').reverse().join('/')}.` : null].filter(Boolean).join(' ') || null, ...(dataVenda ? { criadoEm: new Date(`${dataVenda}T12:00:00-03:00`) } : {}) })
+        .values({ empresaId: local.empresaId, localId: local.id, caixaId, tipo: d.tipo, clienteId: cliente?.id ?? null, vendedorId: usuarioId, freelancerId: await freelancerValido(tx, d.freelancerId), subtotal, desconto, frete, acrescimo, total, troco, observacao: [d.observacao, dataVenda ? `Venda de ${dataVenda.split('-').reverse().join('/')} lançada em ${hoje().split('-').reverse().join('/')}.` : null].filter(Boolean).join(' ') || null, ...(dataVenda ? { criadoEm: new Date(`${dataVenda}T12:00:00-03:00`) } : {}) })
         .returning();
 
       for (const l of linhas) {
@@ -252,10 +254,11 @@ export class VendasService {
 
   async obter(id: string) {
     const [v] = await this.db
-      .select({ v: vendas, cliente: pessoas.nome, clienteDocumento: pessoas.documento, local: locaisEstoque.nome })
+      .select({ v: vendas, cliente: pessoas.nome, clienteDocumento: pessoas.documento, local: locaisEstoque.nome, freelancer: freelancers.nome })
       .from(vendas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
       .leftJoin(pessoas, eq(pessoas.id, vendas.clienteId))
+      .leftJoin(freelancers, eq(freelancers.id, vendas.freelancerId))
       .where(eq(vendas.id, id));
     if (!v) throw new NotFoundException('Venda não encontrada.');
     const itens = await this.db
@@ -264,7 +267,7 @@ export class VendasService {
       .innerJoin(produtos, eq(produtos.id, vendaItens.produtoId))
       .where(eq(vendaItens.vendaId, id));
     const pagamentos = await this.db.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
-    return { ...v.v, cliente: v.cliente, clienteDocumento: v.clienteDocumento, local: v.local, itens, pagamentos };
+    return { ...v.v, cliente: v.cliente, clienteDocumento: v.clienteDocumento, local: v.local, freelancer: v.freelancer, itens, pagamentos };
   }
 
   /**
@@ -415,4 +418,11 @@ export async function contaDaVenda(db: Db | Tx, empresaId: string, forma: 'dinhe
   if (forma !== 'dinheiro') return null;
   const [cx] = await db.select({ id: contas.id }).from(contas).where(and(eq(contas.empresaId, empresaId), eq(contas.tipo, 'caixa'), eq(contas.ativo, true))).orderBy(contas.nome).limit(1);
   return cx?.id ?? null;
+}
+
+async function freelancerValido(db: Db | Tx, id?: string | null): Promise<string | null> {
+  if (!id) return null;
+  const [f] = await db.select({ id: freelancers.id, ativo: freelancers.ativo }).from(freelancers).where(eq(freelancers.id, id));
+  if (!f || !f.ativo) throw new BadRequestException('Freelancer não encontrado ou inativo.');
+  return f.id;
 }

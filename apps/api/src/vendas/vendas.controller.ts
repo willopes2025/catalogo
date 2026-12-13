@@ -5,7 +5,7 @@ import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { centavos, dataISO, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { caixas, configuracoes, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
+import { caixas, configuracoes, freelancers, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
 import { FORMAS, VendasService } from './vendas.service';
 import { exigirLocalDeVenda, locaisDeVenda } from '../comum/locais-usuario';
 import { EnviarVendaService } from './enviar-venda.service';
@@ -14,6 +14,7 @@ const vendaSchema = z.object({
   localId: z.string().uuid('Escolha o ponto de venda'),
   tipo: z.enum(['balcao', 'avulsa', 'revenda']).default('balcao'),
   clienteId: z.string().uuid().nullable().optional(),
+  freelancerId: z.string().uuid().nullable().optional(),
   itens: z.array(z.object({ codigoBarras: z.string().min(1), quantidade: z.number().int().positive(), desconto: centavos.optional() })).min(1, 'Inclua ao menos uma peça'),
   descontoTotal: centavos.optional(),
   pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.refine((v) => v > 0, 'Valor do pagamento'), parcelas: z.number().int().min(1).max(12).optional(), maquininha: z.string().max(40).nullable().optional(), autorizacao: z.string().max(40).nullable().optional() })).min(1, 'Informe o pagamento'),
@@ -94,7 +95,7 @@ export class VendasController {
   // ───── Vendas ─────
 
   @Get('vendas')
-  async listar(@Usuario() u: UsuarioLogado, @Query('tipo') tipo?: string, @Query('aba') aba = 'concluidas', @Query('de') de?: string, @Query('ate') ate?: string, @Query('caixaId') caixaId?: string, @Query('localId') localId?: string, @Query('empresaId') empresaId?: string, @Query('todos') todos?: string) {
+  async listar(@Usuario() u: UsuarioLogado, @Query('tipo') tipo?: string, @Query('aba') aba = 'concluidas', @Query('de') de?: string, @Query('ate') ate?: string, @Query('caixaId') caixaId?: string, @Query('localId') localId?: string, @Query('empresaId') empresaId?: string, @Query('todos') todos?: string, @Query('vendedorId') vendedorId?: string, @Query('freelancerId') freelancerId?: string) {
     if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
     const f: SQL[] = [eq(vendas.status, aba === 'canceladas' ? 'cancelada' : 'concluida')];
     if (tipo) f.push(eq(vendas.tipo, tipo));
@@ -103,16 +104,29 @@ export class VendasController {
     if (caixaId) f.push(eq(vendas.caixaId, caixaId));
     if (localId && /^[0-9a-f-]{36}$/i.test(localId)) f.push(eq(vendas.localId, localId));
     if (empresaId && /^[0-9a-f-]{36}$/i.test(empresaId)) f.push(eq(vendas.empresaId, empresaId));
+    if (vendedorId && /^[0-9a-f-]{36}$/i.test(vendedorId)) f.push(eq(vendas.vendedorId, vendedorId));
+    if (freelancerId && /^[0-9a-f-]{36}$/i.test(freelancerId)) f.push(eq(vendas.freelancerId, freelancerId));
     const itens = await this.db
-      .select({ id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, vendedor: usuarios.nome, subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status })
+      .select({ id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, vendedor: usuarios.nome, freelancer: freelancers.nome, subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status })
       .from(vendas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
       .leftJoin(pessoas, eq(pessoas.id, vendas.clienteId))
       .leftJoin(usuarios, eq(usuarios.id, vendas.vendedorId))
+      .leftJoin(freelancers, eq(freelancers.id, vendas.freelancerId))
       .where(and(...f))
       .orderBy(desc(vendas.criadoEm))
       .limit(todos === '1' ? 50000 : 300);
     return { itens, total: itens.reduce((a, v) => a + v.total, 0) };
+  }
+
+  /** Filtros da lista: locais e vendedores que têm venda. */
+  @Get('vendas/filtros')
+  async filtros(@Usuario() u: UsuarioLogado) {
+    if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
+    const locais = await this.db.selectDistinct({ id: locaisEstoque.id, nome: locaisEstoque.nome, tipo: locaisEstoque.tipo }).from(vendas).innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId)).orderBy(locaisEstoque.nome);
+    const vendedores = await this.db.selectDistinct({ id: usuarios.id, nome: usuarios.nome }).from(vendas).innerJoin(usuarios, eq(usuarios.id, vendas.vendedorId)).orderBy(usuarios.nome);
+    const free = await this.db.selectDistinct({ id: freelancers.id, nome: freelancers.nome }).from(vendas).innerJoin(freelancers, eq(freelancers.id, vendas.freelancerId)).orderBy(freelancers.nome);
+    return { locais, vendedores, freelancers: free };
   }
 
   @Get('vendas/:id')

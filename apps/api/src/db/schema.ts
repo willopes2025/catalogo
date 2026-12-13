@@ -585,6 +585,24 @@ export const caixaMovimentos = pgTable('caixa_movimentos', {
 
 export const statusVenda = pgEnum('status_venda', ['concluida', 'cancelada']);
 
+/** Freelancers: quem vende por diária (feiras, eventos, loja) sem login no sistema. Pix para o pagamento. */
+export const freelancers = pgTable('freelancers', {
+  id: id(),
+  nome: text('nome').notNull(),
+  cpf: text('cpf'),
+  telefone: text('telefone'),
+  email: text('email'),
+  cidade: text('cidade'),
+  /** cpf | telefone | email | aleatoria | cnpj */
+  tipoChavePix: text('tipo_chave_pix'),
+  chavePix: text('chave_pix'),
+  titularPix: text('titular_pix'),
+  banco: text('banco'),
+  observacao: text('observacao'),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: criadoEm(),
+});
+
 export const vendas = pgTable(
   'vendas',
   {
@@ -597,6 +615,8 @@ export const vendas = pgTable(
     tipo: text('tipo').notNull().default('balcao'),
     clienteId: uuid('cliente_id').references(() => pessoas.id),
     vendedorId: uuid('vendedor_id').references(() => usuarios.id),
+    /** Freelancer que fez a venda (quando não foi a pessoa logada). */
+    freelancerId: uuid('freelancer_id').references(() => freelancers.id, { onDelete: 'set null' }),
     subtotal: integer('subtotal').notNull(),
     desconto: integer('desconto').notNull().default(0),
     /** Frete cobrado da cliente (centavos), já somado no total. */

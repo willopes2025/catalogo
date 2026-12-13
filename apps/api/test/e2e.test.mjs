@@ -537,6 +537,25 @@ test('financeiro: vendas por forma de pagamento, para onde foi cada valor e cont
   await ok('PUT', '/financeiro/contas-venda', {});
 });
 
+test('freelancer: cadastro com Pix, venda marcada com ela e filtros por vendedor, loja e freelancer', async () => {
+  assert.equal((await chamar('POST', '/freelancers', { nome: 'X' })).status, 400);
+  const fr = await ok('POST', '/freelancers', { nome: 'Freelancer Feira Teste', cpf: '123.456.789-09', telefone: '(27) 99888-7766', tipoChavePix: 'cpf', chavePix: '12345678909', banco: 'Nubank' });
+  assert.equal(fr.cpf, '12345678909');
+  const [a] = ctx.pv;
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, freelancerId: fr.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }] });
+  assert.equal((await ok('GET', `/vendas/${v.id}`)).freelancer, 'Freelancer Feira Teste');
+  const filtros = await ok('GET', '/vendas/filtros');
+  assert.ok(filtros.freelancers.some((x) => x.id === fr.id) && filtros.locais.some((l) => l.id === ctx.loja.id) && filtros.vendedores.length);
+  const daFree = await ok('GET', `/vendas?freelancerId=${fr.id}`);
+  assert.deepEqual(daFree.itens.map((x) => x.id), [v.id]);
+  const eu = filtros.vendedores[0].id;
+  assert.ok((await ok('GET', `/vendas?vendedorId=${eu}&localId=${ctx.loja.id}`)).itens.every((x) => x.local));
+  await ok('PATCH', `/freelancers/${fr.id}`, { ativo: false });
+  assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, freelancerId: fr.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco }] })).status, 400, 'inativa não entra na venda');
+  assert.ok(!(await ok('GET', '/freelancers?ativos=1')).some((x) => x.id === fr.id));
+  await ok('POST', `/vendas/${v.id}/cancelar`, { motivo: 'teste de freelancer' });
+});
+
 test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do limite', async () => {
   const [a] = ctx.pv;
   const falta = await chamar('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor: a.preco - 1 }] });

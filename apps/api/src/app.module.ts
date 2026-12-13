@@ -23,6 +23,7 @@ import { PagBankService } from './integracoes/pagbank.service';
 import { DreService } from './financeiro/dre.service';
 import { GerencialController } from './financeiro/gerencial.controller';
 import { VendasFormasController } from './financeiro/vendas-formas.controller';
+import { FreelancersController } from './vendas/freelancers.controller';
 import { AsaasModuloController } from './asaas/asaas-modulo.controller';
 import { CobrancaConfigService } from './cobranca/cobranca-config.service';
 import { CobrancaService } from './cobranca/cobranca.service';
@@ -189,6 +190,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     CobrancaController,
     GerencialController,
     VendasFormasController,
+    FreelancersController,
     AsaasModuloController,
     AssistenteController,
     HabilitacaoController,

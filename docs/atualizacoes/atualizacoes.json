@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-13T16:40:00-03:00",
+  "atualizadoEm": "2026-12-13T17:10:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -20,6 +20,18 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Novo lançamento: ao escolher o evento (centro de custo), a empresa do lançamento passa a ser a do evento; a lista de eventos mostra a data de início."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Vendas: filtros por loja/evento e por vendedor (além do tipo e da data); a exportação segue os mesmos filtros."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Configurações › Freelancers: cadastro de quem vende por diária (nome, CPF, telefone, e-mail, cidade, observação) com os dados do Pix para o pagamento e botão para copiar a chave."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Na venda (loja, eventos e venda avulsa), campo \"Vendido por (freelancer)\"; em Vendas aparece a freelancer de cada venda e dá para filtrar as vendas dela."
         }
       ]
     },
