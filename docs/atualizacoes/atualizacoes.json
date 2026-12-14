@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-14T13:20:00-03:00",
+  "atualizadoEm": "2026-12-14T15:20:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -8,6 +8,18 @@
         {
           "area": "Maletas",
           "texto": "Solicitações das representantes: botão \"Excluir pedido\" (aguardando, atendido ou recusado). Não mexe no estoque; o pedido some da lista e do aplicativo da representante."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Gatilhos não voltam mais o card no funil: \"conversa respondida → Primeiro contato\" puxava de volta quem já estava em Contrato assinado ou Aprovação final."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Contrato: o endereço da Aritana (da Receita) foi preenchido em Configurações › Empresas. Contrato não é mais gerado com dados da Aritana em branco, e há o botão \"Atualizar contratos não assinados\" para refazer os já enviados sem trocar o link. A busca do CNPJ também preenche endereço, telefone e e-mail."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Assertiva: o erro de login agora mostra o código e a causa provável (chave errada ou vencida, conta bloqueada ou Assertiva fora do ar)."
         }
       ]
     },

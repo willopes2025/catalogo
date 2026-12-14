@@ -389,14 +389,15 @@ export function Empresas() {
   const editavel = pode('configuracoes', 'editar');
   return (
     <div className="coluna">
-      <p className="muted">Razão social, CNPJ, inscrição estadual e cidade entram nos contratos, nas promissórias e nas notas fiscais.</p>
+      <p className="muted">Razão social, CNPJ, inscrição estadual, cidade, endereço, telefone e e-mail da <b>matriz</b> entram nos contratos e nas promissórias; sem eles o contrato não é gerado.</p>
+      {editavel && <AtualizarContratos />}
       {salvar.error && <Erro erro={salvar.error} />}
       {q.data!.map((e0) => {
         const e = edit[e0.id] ?? e0;
         const set = (k: string) => (ev: { target: { value: string } }) => {
           setEdit({ ...edit, [e0.id]: { ...e, [k]: ev.target.value } });
           // CNPJ completo traz razão social, inscrição estadual, cidade e UF (só o que estiver vazio).
-          if (k === 'cnpj') cnpj.buscar(ev.target.value, (d) => setEdit((x) => ({ ...x, [e0.id]: soVazios(x[e0.id] ?? e0, { razaoSocial: d.razaoSocial, nome: d.nomeFantasia ?? d.razaoSocial, inscricaoEstadual: d.inscricaoEstadual, cidade: d.cidade, uf: d.uf }) })), e0.id);
+          if (k === 'cnpj') cnpj.buscar(ev.target.value, (d) => setEdit((x) => ({ ...x, [e0.id]: soVazios(x[e0.id] ?? e0, { razaoSocial: d.razaoSocial, nome: d.nomeFantasia ?? d.razaoSocial, inscricaoEstadual: d.inscricaoEstadual, cidade: d.cidade, uf: d.uf, endereco: [d.logradouro, d.numero, d.complemento, d.bairro, d.cidade && d.uf ? `${d.cidade}/${d.uf}` : d.cidade, d.cep ? `CEP ${d.cep.replace(/(\d{5})(\d{3})/, '$1-$2')}` : null].filter(Boolean).join(', ') || null, telefone: d.telefone, email: d.email }) })), e0.id);
         };
         const avisoCnpj = cnpj.aviso?.alvo === e0.id ? cnpj.aviso : null;
         return (
@@ -423,6 +424,19 @@ export function Empresas() {
 interface LojaLinha { id: string; nome: string; cidade: string | null; ativo: boolean; empresaId: string; empresa: string; empresaCnpj: string | null }
 
 /** Lojas (pontos de venda fixos): cada uma tem estoque, caixa e relatórios próprios; vende pelo CNPJ próprio ou de outra empresa. */
+/** Depois de completar os dados da Aritana: refaz o texto dos contratos ainda não assinados (o link continua o mesmo). */
+function AtualizarContratos() {
+  const ir = useMutation({ mutationFn: () => api<{ pendentes: number; atualizados: number }>('/documentos/atualizar-pendentes', { corpo: { tipo: 'contrato' } }) });
+  return (
+    <div className="aviso" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span>Mudou os dados da Aritana? Os contratos já enviados e ainda não assinados podem ser refeitos com os dados novos, sem trocar o link.</span>
+      <button className="botao claro pequeno" disabled={ir.isPending} onClick={() => ir.mutate()}>{ir.isPending ? 'Atualizando…' : 'Atualizar contratos não assinados'}</button>
+      {ir.data && <b>{ir.data.atualizados} de {ir.data.pendentes} contrato(s) atualizado(s).</b>}
+      {ir.error && <Erro erro={ir.error} />}
+    </div>
+  );
+}
+
 function Lojas({ empresasLista, editavel }: { empresasLista: any[]; editavel: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['lojas-cadastro'], queryFn: () => api<LojaLinha[]>('/empresas/lojas') });

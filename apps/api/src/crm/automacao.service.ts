@@ -231,9 +231,16 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
         await this.canais.enviar({ conversaId: cv.id, tipo: 'texto', texto, gatilhoId: g.id, leadId, ia: !!r?.texto });
         return nota(r?.texto ? 'retomada pela IA enviada.' : 'mensagem reserva enviada (a IA não respondeu).');
       }
-      case 'mover_etapa':
+      case 'mover_etapa': {
+        // Gatilho nunca volta o card no funil (ex.: "conversa respondida → Primeiro contato" puxando de volta quem já está
+        // em Contrato assinado ou Aprovação final). Só avança, ou muda de funil.
+        const [alvo] = await this.db.select({ funilId: crmEtapas.funilId, ordem: crmEtapas.ordem, nome: crmEtapas.nome }).from(crmEtapas).where(eq(crmEtapas.id, String(a.etapaId)));
+        const [atual] = await this.db.select({ funilId: crmEtapas.funilId, ordem: crmEtapas.ordem, nome: crmEtapas.nome }).from(crmEtapas).where(eq(crmEtapas.id, lead.etapaId));
+        if (alvo && atual && alvo.funilId === atual.funilId && alvo.ordem < atual.ordem && g.evento !== 'entrou_etapa')
+          return nota(`não voltou o card para "${alvo.nome}": ele já está mais à frente ("${atual.nome}").`);
         await this.crm.moverLead(leadId, String(a.etapaId), { origem: 'gatilho', motivo: a.motivo ? String(a.motivo) : null });
         return;
+      }
       case 'atribuir': {
         const lista = ((a.usuarios as string[]) ?? []).filter(Boolean);
         if (!lista.length) return;

@@ -383,7 +383,15 @@ test('promissória da maleta traz valor por extenso e dados da representante', a
 });
 
 test('contrato: geração, código por e-mail e assinatura com evidências', async () => {
+  // Sem endereço, telefone e e-mail da Aritana o contrato não sai com buraco.
+  const matriz = (await ok('GET', '/empresas')).find((e) => e.tipo === 'matriz');
+  await ok('PATCH', `/empresas/${matriz.id}`, { endereco: null, telefone: null, email: null });
+  const semEmpresa = await chamar('POST', '/documentos', { pessoaId: ctx.rep.id, tipo: 'contrato' });
+  assert.equal(semEmpresa.status, 400);
+  assert.match(semEmpresa.dados.mensagem, /Configurações › Empresas/);
+  await ok('PATCH', `/empresas/${matriz.id}`, { cnpj: matriz.cnpj ?? '58577837000188', endereco: 'Avenida Beira Mar, 1566, Praia do Morro, Guarapari/ES, CEP 29216-010', telefone: '(27) 99999-0000', email: 'contato@aritana.com.br' });
   const doc = await ok('POST', '/documentos', { pessoaId: ctx.rep.id, tipo: 'contrato' });
+  assert.ok(doc.conteudo.includes('Avenida Beira Mar, 1566') && !doc.conteudo.includes('__________'), 'endereço da Aritana no contrato');
   assert.match(doc.conteudo, /^CONTRATO ESTIMATÓRIO PARA VENDAS EM CONSIGNAÇÃO/, 'o contrato instalado é o da Aritana');
   assert.match(doc.conteudo, /Cláusula 20ª/);
   assert.ok(!doc.conteudo.includes('{{'), 'nenhuma variável sobrando');

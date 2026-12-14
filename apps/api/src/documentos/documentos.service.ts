@@ -152,6 +152,9 @@ export class DocumentosService {
     const exigir = new Set(['nome', 'cpf', ...doCadastro.filter((v) => usadas.has(v))]);
     const rotulo = new Map<string, string>(VARIAVEIS.map(([k, r]) => [k, r]));
     const falta = [...exigir].filter((k) => !valores[k]?.toString().trim()).map((k) => rotulo.get(k) ?? k);
+    // Dados da própria Aritana usados no modelo (endereço, telefone, e-mail): vêm de Configurações › Empresas (a matriz).
+    const daEmpresa = ['empresa_nome', 'empresa_cnpj', 'empresa_cidade', 'empresa_endereco', 'empresa_telefone', 'empresa_email'].filter((k) => usadas.has(k) && !valores[k]?.toString().trim());
+    if (daEmpresa.length) falta.push(`dados da Aritana em Configurações › Empresas (${daEmpresa.map((k) => rotulo.get(k) ?? k).join(', ')})`);
     if (!valores.email && !valores.telefone) falta.push('E-mail ou telefone (para mandar o link)');
     return falta;
   }
@@ -194,6 +197,30 @@ export class DocumentosService {
       .returning();
     await this.auditoria.registrar({ usuarioId, acao: 'gerar_documento', entidade: 'documento', entidadeId: doc.id, dados: { tipo: d.tipo, modelo: modelo.id, versao: modelo.versao } }, tx as Tx);
     return doc;
+  }
+
+  /**
+   * Refaz o texto dos documentos ainda não assinados com os dados de agora (ex.: depois de completar o endereço da
+   * Aritana ou o cadastro da revendedora). O link continua o mesmo; o texto e o hash mudam.
+   */
+  async atualizarPendentes(usuarioId: string, tipo: TipoDoc = 'contrato') {
+    const pend = await this.db.select().from(documentos).where(and(eq(documentos.status, 'pendente'), eq(documentos.tipo, tipo)));
+    let feitos = 0;
+    for (const d of pend) {
+      if (!d.modeloId) continue;
+      const [modelo] = await this.db.select().from(modelosDocumento).where(eq(modelosDocumento.id, d.modeloId));
+      if (!modelo) continue;
+      const regras = await this.config.regrasDaRepresentante(d.pessoaId, this.db as unknown as Tx);
+      const { valores } = await this.valores(this.db, d.pessoaId, d.maletaId ?? null, regras);
+      let conteudo = preencherModelo(modelo.conteudo, valores);
+      if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nRELAÇÃO DAS PEÇAS RECEBIDAS (parte integrante desta nota promissória)\n\n${valores.pedido}`;
+      const titulo = preencherModelo(modelo.titulo, valores);
+      if (conteudo === d.conteudo && titulo === d.titulo) continue;
+      await this.db.update(documentos).set({ conteudo, titulo, hash: sha256(`${titulo}\n\n${conteudo}`) }).where(and(eq(documentos.id, d.id), eq(documentos.status, 'pendente')));
+      feitos++;
+    }
+    await this.auditoria.registrar({ usuarioId, acao: 'atualizar_documentos_pendentes', entidade: 'documento', dados: { tipo, pendentes: pend.length, feitos } });
+    return { pendentes: pend.length, atualizados: feitos };
   }
 
   private async porToken(token: string) {

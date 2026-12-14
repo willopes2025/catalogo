@@ -69,6 +69,14 @@ export class DocumentosController {
     return m;
   }
 
+  /** Refaz o texto dos contratos/promissórias ainda não assinados com os dados atuais (mesmo link). */
+  @Post('atualizar-pendentes')
+  @Permissao('configuracoes', 'editar')
+  atualizarPendentes(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(z.object({ tipo: z.enum(['contrato', 'promissoria', 'aditivo']).default('contrato') }), body ?? {});
+    return this.svc.atualizarPendentes(u.id, d.tipo);
+  }
+
   @Post()
   @Permissao('rede', 'editar')
   gerar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
