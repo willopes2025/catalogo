@@ -70,8 +70,14 @@ export class AssertivaService {
       signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) {
-      this.log.error(`Token recusado: ${r.status}`);
-      throw new ServiceUnavailableException('A Assertiva recusou as credenciais. Confira a chave em Configurações › Integrações.');
+      const corpo = (await r.text().catch(() => '')).slice(0, 300);
+      this.log.error(`Token recusado: ${r.status} ${corpo}`);
+      if (r.status >= 500 || r.status === 429)
+        throw new ServiceUnavailableException(`A Assertiva está fora do ar ou ocupada agora (erro ${r.status}). Tente de novo em alguns minutos.`);
+      throw new ServiceUnavailableException(
+        `A Assertiva recusou o login (erro ${r.status}${/expir|inativ|bloque|suspen/i.test(corpo) ? `: ${corpo.replace(/[{}"]/g, ' ').trim().slice(0, 120)}` : ''}). ` +
+          'O Client ID ou o Client Secret em Configurações › Integrações › Assertiva estão errados, vencidos ou a conta da Assertiva está bloqueada (ex.: falta de pagamento). Confira no painel da Assertiva e cole a chave de novo.',
+      );
     }
     const j = (await r.json()) as { access_token: string; expires_in?: number };
     this.token = { valor: j.access_token, expira: Date.now() + (j.expires_in ?? 3600) * 1000, versao: this.segredos.versao };
