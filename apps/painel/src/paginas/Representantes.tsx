@@ -61,7 +61,8 @@ export function Representantes() {
   const navegar = useNavigate();
   const q = useQuery({
     queryKey: ['representantes', params.toString()],
-    queryFn: () => api<{ itens: Linha[]; total: number }>(`/pessoas?tipo=representante&${params.toString()}`),
+    queryFn: () => api<{ itens: Linha[]; total: number; pagina: number; porPagina: number }>(`/pessoas?tipo=representante&${params.toString()}`),
+    placeholderData: (anterior) => anterior,
   });
   // Seleção para exportar: marcadas uma a uma, ou "todas" as do filtro (inclui as outras páginas).
   const [marcadas, setMarcadas] = useState<string[]>([]);
@@ -70,6 +71,24 @@ export function Representantes() {
   const [erroExp, setErroExp] = useState<unknown>(null);
   useEffect(() => { setMarcadas([]); setTodas(false); }, [params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
   const pagina = q.data?.itens ?? [];
+  const numPagina = q.data?.pagina ?? 1;
+  const porPagina = q.data?.porPagina ?? 50;
+  const totalPaginas = Math.max(1, Math.ceil((q.data?.total ?? 0) / porPagina));
+  const verTodas = params.get('porPagina') === 'todas';
+  const irPara = (n: number, pp?: number | 'todas') => { const p = new URLSearchParams(params); if (pp) { p.set('porPagina', String(pp)); n = 1; } n > 1 ? p.set('pagina', String(n)) : p.delete('pagina'); setParams(p); window.scrollTo({ top: 0 }); };
+  const navegacao = q.data && q.data.total > 0 && (
+    <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+      <span className="muted">Mostrando {(numPagina - 1) * porPagina + 1}–{Math.min(numPagina * porPagina, q.data.total)} de {q.data.total}</span>
+      <span className="flex" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select value={verTodas ? 'todas' : porPagina} onChange={(e) => irPara(1, e.target.value === 'todas' ? 'todas' : Number(e.target.value))} aria-label="Representantes por página" style={{ width: 'auto' }}>{[50, 100, 200, 500].map((n) => <option key={n} value={n}>{n} por página</option>)}<option value="todas">Todas</option></select>
+        <button className="botao claro pequeno" disabled={numPagina <= 1} onClick={() => irPara(1)}>«</button>
+        <button className="botao claro pequeno" disabled={numPagina <= 1} onClick={() => irPara(numPagina - 1)}>‹ Anterior</button>
+        <span>Página {numPagina} de {totalPaginas}</span>
+        <button className="botao claro pequeno" disabled={numPagina >= totalPaginas} onClick={() => irPara(numPagina + 1)}>Próxima ›</button>
+        <button className="botao claro pequeno" disabled={numPagina >= totalPaginas} onClick={() => irPara(totalPaginas)}>»</button>
+      </span>
+    </div>
+  );
   const paginaToda = pagina.length > 0 && pagina.every((r) => marcadas.includes(r.id));
   const qtd = todas ? q.data?.total ?? 0 : marcadas.length;
   const exportar = async (formato: 'xlsx' | 'csv' | 'txt' | 'pdf') => {
@@ -98,6 +117,7 @@ export function Representantes() {
           e.preventDefault();
           const p = new URLSearchParams(params);
           busca ? p.set('busca', busca) : p.delete('busca');
+          p.delete('pagina');
           setParams(p);
         }}
       >
@@ -107,6 +127,7 @@ export function Representantes() {
           onChange={(e) => {
             const p = new URLSearchParams(params);
             e.target.value ? p.set('status', e.target.value) : p.delete('status');
+            p.delete('pagina');
             setParams(p);
           }}
         >
@@ -151,6 +172,7 @@ export function Representantes() {
             {erroExp != null && <Erro erro={erroExp} />}
           </div>
         )}
+        {navegacao}
         <table className="tabela">
           <thead>
             <tr><th style={{ width: 32 }}><input type="checkbox" aria-label="Selecionar todas desta página" style={{ width: 'auto' }} checked={todas || paginaToda} onChange={() => { if (todas || paginaToda) { setMarcadas([]); setTodas(false); } else setMarcadas([...new Set([...marcadas, ...pagina.map((r) => r.id)])]); }} /></th><th>Nome</th><th>Cidade</th><th>Telefone</th><th>Modelo</th><th>Nível</th><th>Líder</th><th className="num">Limite</th><th>Maleta</th><th>Financeiro</th><th>Situação</th><th>Cadastro</th></tr>
@@ -174,6 +196,7 @@ export function Representantes() {
             ))}
           </tbody>
         </table>
+        {navegacao}
         </>
       )}
     </>

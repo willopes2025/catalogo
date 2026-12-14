@@ -100,11 +100,12 @@ export class PessoasController {
     @Query('liderId') liderId?: string,
     @Query('pagina') paginaQ = '1',
     @Query('ordem') ordem?: string,
+    @Query('porPagina') porPaginaQ?: string,
   ) {
     const tipo = (TIPOS as readonly string[]).includes(tipoQ) ? (tipoQ as TipoPessoa) : 'representante';
     this.exigir(u, tipo, 'ver');
     const pagina = Math.max(1, Number(paginaQ) || 1);
-    const porPagina = 50;
+    const porPagina = porPaginaQ === 'todas' ? 5000 : [50, 100, 200, 500].includes(Number(porPaginaQ)) ? Number(porPaginaQ) : 50;
     const lider = alias(pessoas, 'lider');
     const filtros: SQL[] = [eq(pessoas.tipo, tipo)];
     if (status) filtros.push(eq(pessoas.status, status as 'ativo'));
