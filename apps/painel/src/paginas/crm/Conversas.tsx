@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, pode } from '../../api';
 import { Carregando, Erro } from '../../componentes/ui';
 import { Chat } from './Chat';
+import { Aprovar, AutorizarMovimento, mensagemErro, Motivo, travaDeDados } from './Funil';
 import { ha, iniciais, telefoneBonito, usarAtendentes, usarCampos, usarCanais, usarContadores, usarFunis, useRelogio, ValorCampo } from './comum';
 
 interface Conversa { id: string; status: string; naoLidas: number; fixada: boolean; iaAtiva: boolean | null; ultimaMensagem: string | null; ultimaMensagemEm: string | null; filaDesde: string | null; atendente: string | null; canal: string; canalTipo: string; contatoId: string; contato: string; telefone: string; lead: { id: string; titulo: string; etapa: string; funil: string } | null }
@@ -247,7 +248,10 @@ function Lado({ conversa }: { conversa?: Conversa }) {
   const qc = useQueryClient();
   const funis = usarFunis();
   const lead = useQuery({ queryKey: ['crm', 'lead', conversa?.lead?.id], queryFn: () => api<any>(`/crm/leads/${conversa!.lead!.id}`), enabled: !!conversa?.lead?.id });
-  const mover = useMutation({ mutationFn: (etapaId: string) => api(`/crm/leads/${conversa!.lead!.id}`, { metodo: 'PATCH', corpo: { etapaId } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm'] }) });
+  const mover = useMutation({ mutationFn: ({ etapaId, motivoPerda }: { etapaId: string; motivoPerda?: string }) => api(`/crm/leads/${conversa!.lead!.id}`, { metodo: 'PATCH', corpo: { etapaId, ...(motivoPerda ? { motivoPerda } : {}) } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm'] }) });
+  const [perda, setPerda] = useState<{ id: string; nome: string } | null>(null);
+  const [aprovar, setAprovar] = useState(false);
+  const [travado, setTravado] = useState<{ etapa: { id: string; nome: string }; erro: string } | null>(null);
   const campos = usarCampos();
   const salvarLead = useMutation({ mutationFn: (camposExtras: Record<string, string>) => api(`/crm/leads/${conversa!.lead!.id}`, { metodo: 'PATCH', corpo: { camposExtras } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm', 'lead'] }) });
   const salvarContato = useMutation({ mutationFn: (camposExtras: Record<string, string>) => api(`/crm/contatos/${conversa!.contatoId}`, { metodo: 'PATCH', corpo: { camposExtras } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm', 'lead'] }) });
@@ -262,11 +266,22 @@ function Lado({ conversa }: { conversa?: Conversa }) {
         <div style={{ fontWeight: 700 }}>{conversa.lead.titulo}</div>
         <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{conversa.lead.funil}</div>
         {funil && l && (
-          <select value={l.etapaId} disabled={!pode('crm', 'editar') || mover.isPending} onChange={(e) => mover.mutate(e.target.value)} style={{ width: '100%', padding: 6, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }}>
-            {funil.etapas.filter((e) => e.tipo !== 'perdido' && e.chave !== 'aprovada').map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+          <select value={l.etapaId} disabled={!pode('crm', 'editar') || mover.isPending} style={{ width: '100%', padding: 6, borderRadius: 8, border: '1px solid var(--linha)', font: 'inherit' }}
+            onChange={(ev) => {
+              const etapa = funil.etapas.find((e) => e.id === ev.target.value);
+              if (!etapa || etapa.id === l.etapaId) return;
+              // Mesmas regras do quadro do funil: "Aprovada" abre a aprovação, "Perdido" pede o motivo, trava por falta de dados pode ser autorizada.
+              if (etapa.chave === 'aprovada' && funil.tipo === 'recrutamento') return setAprovar(true);
+              if (etapa.tipo === 'perdido') return setPerda({ id: etapa.id, nome: etapa.nome });
+              mover.mutate({ etapaId: etapa.id }, { onError: (e) => { if (funil.tipo === 'recrutamento' && /aprovação comercial/.test(mensagemErro(e))) setAprovar(true); else if (funil.tipo === 'recrutamento' && travaDeDados(e)) setTravado({ etapa: { id: etapa.id, nome: etapa.nome }, erro: mensagemErro(e) }); } });
+            }}>
+            {funil.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
           </select>
         )}
-        {mover.error && <Erro erro={mover.error} />}
+        {mover.error && !travado && <Erro erro={mover.error} />}
+        {perda && <Motivo titulo={`Mover "${conversa.lead.titulo}" para ${perda.nome}`} fechar={() => setPerda(null)} confirmar={(motivo) => { mover.mutate({ etapaId: perda.id, motivoPerda: motivo }); setPerda(null); }} />}
+        {aprovar && <Aprovar leadId={conversa.lead.id} nome={conversa.lead.titulo} fechar={() => { setAprovar(false); qc.invalidateQueries({ queryKey: ['crm'] }); }} />}
+        {travado && <AutorizarMovimento leadId={conversa.lead.id} etapa={travado.etapa} erro={travado.erro} fechar={(ok) => { setTravado(null); mover.reset(); if (ok) qc.invalidateQueries({ queryKey: ['crm'] }); }} />}
         <Link to={`/crm/lead/${conversa.lead.id}`} className="botao claro pequeno" style={{ marginTop: 8, width: '100%' }}>Abrir card completo</Link>
       </div>
       {l && (

@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-14T15:50:00-03:00",
+  "atualizadoEm": "2026-12-14T17:05:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -24,6 +24,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Permissões por setor: \"Minha mesa (chat interno e tarefas)\" agora tem linha própria em Configurações › Grupos. Quem já via pelo \"Início\" continua vendo; desmarcar a linha tira o acesso."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "No card ao lado da conversa (Atendimento), a lista de etapas agora mostra todas as etapas do funil, inclusive \"Aprovada · liberada para pedido\" e as de perda. Escolher \"Aprovada\" abre a aprovação final; perda pede o motivo; e etapa travada por falta de dados pode ser autorizada pela gestão, igual ao quadro do funil."
         }
       ]
     },
