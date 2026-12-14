@@ -84,7 +84,7 @@ function Protegido({ children }: { children: React.ReactNode }) {
 function PaginaInicial() {
   if (pode('inicio', 'ver')) return <Inicio />;
   // Sem o Início: abre o primeiro módulo que o setor pode ver (antes ia sempre para Cobrança ou Meu ponto).
-  const primeiro = MODULOS.find((m) => !['inicio', 'suporte', 'assistente'].includes(m.chave) && pode(m.chave, 'ver'));
+  const primeiro = MODULOS.find((m) => !['inicio', 'mesa', 'suporte', 'assistente'].includes(m.chave) && pode(m.chave, 'ver'));
   return <Navigate to={primeiro ? `/${primeiro.chave}` : '/meu-ponto'} replace />;
 }
 

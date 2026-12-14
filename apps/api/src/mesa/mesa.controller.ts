@@ -73,7 +73,7 @@ export class MesaController {
 
   /** Para o aviso na tela: quantas mensagens não lidas, tarefas abertas e o que chegou depois de `desde`. */
   @Get('resumo')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async resumo(@Usuario() u: UsuarioLogado, @Query('desde') desde?: string) {
     const d = desde && !Number.isNaN(Date.parse(desde)) ? new Date(desde) : new Date();
     const [{ n: naoLidas }] = (await this.db.execute<{ n: number }>(sql`
@@ -93,7 +93,7 @@ export class MesaController {
 
   /** Quem está na equipe, para escolher com quem falar e para quem passar tarefa. */
   @Get('equipe')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async equipe() {
     return this.db
       .select({ id: usuarios.id, nome: usuarios.nome, setor: grupos.nome, online: sql<boolean>`coalesce(${usuarios.ultimaAtividadeEm} > now() - interval '5 minutes', false)` })
@@ -106,7 +106,7 @@ export class MesaController {
   // ───────── Conversa interna ─────────
 
   @Get('conversas')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async conversas(@Usuario() u: UsuarioLogado) {
     return (await this.db.execute(sql`
       select c.id, c.direta, c.ultima_em as "ultimaEm",
@@ -121,7 +121,7 @@ export class MesaController {
 
   /** Abre a conversa com uma pessoa (reaproveita a que já existe) ou cria um grupo. */
   @Post('conversas')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async abrir(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(z.object({ usuarioIds: z.array(uuid).min(1, 'Escolha com quem falar').max(40), nome: z.string().trim().max(60).nullable().optional() }), body);
     const outros = [...new Set(d.usuarioIds)].filter((id) => id !== u.id);
@@ -149,7 +149,7 @@ export class MesaController {
 
   /** Mensagens da conversa (as 80 mais recentes, ou as anteriores a `antes`). Abrir marca como lida. */
   @Get('conversas/:id/mensagens')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async mensagens(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Query('antes') antes?: string) {
     await this.participa(id, u.id);
     const f = [eq(mesaMensagens.conversaId, id)];
@@ -169,7 +169,7 @@ export class MesaController {
 
   /** Apaga a conversa só para quem pediu (como no WhatsApp): some da lista; volta se chegar mensagem nova. */
   @Delete('conversas/:id')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async apagar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
     await this.participa(id, u.id);
     const agora = new Date();
@@ -179,7 +179,7 @@ export class MesaController {
 
   /** Mensagem com texto, anexo (foto, PDF, planilha, áudio, até 10 MB) ou os dois. */
   @Post('conversas/:id/mensagens')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async enviar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(
       z.object({
@@ -208,7 +208,7 @@ export class MesaController {
 
   /** O anexo de uma mensagem: só para quem participa da conversa. */
   @Get('anexos/:mensagemId')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async anexo(@Usuario() u: UsuarioLogado, @Param('mensagemId', ParseUUIDPipe) mensagemId: string, @Res() res: Response) {
     const [m] = await this.db.select().from(mesaMensagens).where(eq(mesaMensagens.id, mensagemId));
     if (!m?.anexo) throw new NotFoundException('Arquivo não encontrado.');
@@ -231,7 +231,7 @@ export class MesaController {
    * Junta as tarefas da mesa e as tarefas dos cards do CRM (com o card e o tema), para a pessoa ver tudo num lugar só.
    */
   @Get('tarefas')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async tarefas(@Usuario() u: UsuarioLogado, @Query('filtro') filtro = 'minhas', @Query('feitas') feitas?: string) {
     if (filtro === 'equipe' && !this.gestao(u)) throw new ForbiddenException('Só a gestão vê as tarefas de toda a equipe.');
     const quem = (t: string) => (filtro === 'equipe' ? sql`true` : filtro === 'criadas' ? sql`${sql.raw(t)}.criado_por = ${u.id} and ${sql.raw(t)}.responsavel_id is distinct from ${u.id}` : sql`${sql.raw(t)}.responsavel_id = ${u.id}`);
@@ -256,7 +256,7 @@ export class MesaController {
   }
 
   @Post('tarefas')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async criarTarefa(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
     const d = validar(tarefaSchema, body);
     const responsavelId = d.responsavelId ?? u.id;
@@ -269,7 +269,7 @@ export class MesaController {
 
   /** Concluir, reabrir ou mudar a tarefa. Só o responsável, quem criou ou a gestão. */
   @Patch('tarefas/:id')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async mudarTarefa(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(tarefaSchema.partial().extend({ feita: z.boolean().optional() }), body);
     const [t] = await this.db.select().from(mesaTarefas).where(eq(mesaTarefas.id, id));
@@ -310,7 +310,7 @@ export class MesaController {
    * senão os dos módulos que a pessoa pode ver. A gestão recebe também o catálogo, os setores e as pessoas, para configurar.
    */
   @Get('painel')
-  @Permissao('inicio', 'ver')
+  @Permissao('mesa', 'ver')
   async painel(@Usuario() u: UsuarioLogado) {
     const [eu] = await this.db.select({ grupoId: usuarios.grupoId, setor: grupos.nome }).from(usuarios).innerJoin(grupos, eq(grupos.id, usuarios.grupoId)).where(eq(usuarios.id, u.id));
     const paineis = await this.paineis();

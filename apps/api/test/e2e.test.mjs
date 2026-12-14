@@ -6965,3 +6965,23 @@ test('gatilho com "Retomar com IA": a IA escreve a retomada lendo a conversa e m
   await ok('DELETE', `/crm/gatilhos/${g.id}`);
   await ok('DELETE', `/crm/canais/${c.id}`);
 });
+
+test('permissões: "Minha mesa" é módulo próprio; grupo antigo segue o Início; desmarcar tira o acesso', async () => {
+  const g = await ok('POST', '/grupos', { nome: 'Grupo mesa teste', permissoes: { inicio: ['ver'] } });
+  const u = await ok('POST', '/usuarios', { nome: 'Mesa Teste', email: 'mesa.teste@aritana.local', grupoId: g.id });
+  const salvo = token;
+  token = (await ok('POST', '/auth/login', { email: 'mesa.teste@aritana.local', senha: u.senhaProvisoria })).token;
+  await ok('POST', '/auth/trocar-senha', { atual: u.senhaProvisoria, nova: 'SenhaMesaTeste2026' });
+  const entrar = async () => (await ok('POST', '/auth/login', { email: 'mesa.teste@aritana.local', senha: 'SenhaMesaTeste2026' })).token;
+  token = await entrar();
+  const r1 = await chamar('GET', '/mesa/equipe');
+  token = salvo;
+  assert.equal(r1.status, 200, 'sem a linha da mesa, segue o Início');
+  await ok('PATCH', `/grupos/${g.id}`, { permissoes: { inicio: ['ver'], mesa: [] } });
+  const grupo = (await ok('GET', '/grupos')).find((x) => x.id === g.id);
+  assert.deepEqual(grupo.permissoes.mesa, [], 'mesa desmarcada fica gravada');
+  token = await entrar();
+  const r2 = await chamar('GET', '/mesa/equipe');
+  token = salvo;
+  assert.equal(r2.status, 403, 'mesa desmarcada: sem acesso');
+});

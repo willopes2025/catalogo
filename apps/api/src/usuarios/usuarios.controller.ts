@@ -21,7 +21,8 @@ const permissoesSchema = z.record(z.string(), z.array(z.string())).transform((p)
   for (const [mod, acoes] of Object.entries(p)) {
     if (!chavesModulo.has(mod)) continue;
     const v = [...new Set(acoes.filter((a) => acoesValidas.has(a)))];
-    if (!v.length) continue;
+    // "Minha mesa" vazia fica gravada vazia (sem ela, o grupo seguiria o "Início").
+    if (!v.length) { if (mod === 'mesa') out.mesa = []; continue; }
     if (!v.includes('*') && !v.includes('ver')) v.unshift('ver');
     out[mod] = v.includes('*') ? ['*'] : v;
   }

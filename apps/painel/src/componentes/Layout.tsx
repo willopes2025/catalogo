@@ -75,10 +75,9 @@ export function Layout() {
   const ponto = useQuery({ queryKey: ['ponto', 'eu'], queryFn: () => api<{ eFuncionario: boolean; espelhosParaConfirmar?: string[]; documentosNovos?: number }>('/ponto/eu'), staleTime: 60_000 });
   const avisoPonto = (ponto.data?.espelhosParaConfirmar?.length ?? 0) + (ponto.data?.documentosNovos ?? 0);
   // O que esta pessoa pode ver, separado por assunto e filtrado pela busca.
-  const visiveis: { chave: string; nome: string; versao: number }[] = MODULOS.filter((m) => m.chave === 'suporte' || pode(m.chave, 'ver')).map((m) => ({ chave: m.chave, nome: m.nome, versao: m.versao as number }));
+  const visiveis: { chave: string; nome: string; versao: number }[] = MODULOS.filter((m) => m.chave === 'suporte' || pode(m.chave, 'ver')).map((m) => ({ chave: m.chave, nome: m.chave === 'mesa' ? 'Minha mesa' : m.nome, versao: m.versao as number }));
   // Minha mesa (conversa interna, tarefas e painel do setor) é de todo mundo que usa o painel.
   const mesa = usarAvisosDaMesa();
-  if (pode('inicio', 'ver')) visiveis.push({ chave: 'mesa', nome: 'Minha mesa', versao: 1 });
   if (pode('rede', 'ver')) visiveis.push({ chave: 'indicacoes', nome: 'Indique e ganhe', versao: 1 });
   if (pode('rede', 'ver') || pode('cadastros', 'ver')) visiveis.push({ chave: 'consultas-cpf', nome: 'Consultas de CPF', versao: 1 });
   if (pode('produtos', 'ver')) visiveis.push({ chave: 'catalogo', nome: 'Catálogo', versao: 1 });

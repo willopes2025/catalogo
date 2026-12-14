@@ -127,10 +127,10 @@ export function Grupos() {
   }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = !!perm['*']?.includes('*');
   const salvar = useMutation({
-    mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'PATCH', corpo: { permissoes: perm, ...(nome.trim() && nome.trim() !== sel.nome ? { nome: nome.trim() } : {}) } }),
+    mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'PATCH', corpo: { permissoes: perm['*'] ? perm : { mesa: [], ...perm }, ...(nome.trim() && nome.trim() !== sel.nome ? { nome: nome.trim() } : {}) } }),
     onSuccess: () => { setAlterado(false); qc.invalidateQueries({ queryKey: ['grupos'] }); qc.invalidateQueries({ queryKey: ['eu'] }); },
   });
-  const criar = useMutation({ mutationFn: () => api<any>('/grupos', { corpo: { nome: novoNome.trim(), permissoes: { inicio: ['ver'] } } }), onSuccess: (g) => { setNovoNome(''); setSelId(g.id); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
+  const criar = useMutation({ mutationFn: () => api<any>('/grupos', { corpo: { nome: novoNome.trim(), permissoes: { inicio: ['ver'], mesa: ['ver'] } } }), onSuccess: (g) => { setNovoNome(''); setSelId(g.id); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
   const excluir = useMutation({ mutationFn: () => api(`/grupos/${sel.id}`, { metodo: 'DELETE' }), onSuccess: () => { setSelId(''); qc.invalidateQueries({ queryKey: ['grupos'] }); } });
   if (q.isLoading) return <Carregando />;
   if (q.error) return <Erro erro={q.error} />;
@@ -220,6 +220,8 @@ function expandir(p: Record<string, string[]>): Record<string, string[]> {
     if (!chaves.has(mod) || !acoes?.length) continue;
     out[mod] = acoes.includes('*') ? [...ACOES] : ACOES.filter((a) => acoes.includes(a));
   }
+  // Grupo de antes da "Minha mesa" virar módulo: ela segue o "Início".
+  if (!('mesa' in p) && out.inicio?.length) out.mesa = ['ver'];
   return out;
 }
 

@@ -575,6 +575,13 @@
       "when": 1797150000000,
       "tag": "0081_venda_cadastrado_por",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0082_permissao_mesa",
+      "breakpoints": true
     }
   ]
 }

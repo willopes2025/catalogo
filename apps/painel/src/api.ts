@@ -73,6 +73,6 @@ export function atualizarUsuario(u: Sessao['usuario']) {
 export function pode(modulo: string, acao: string): boolean {
   const p = memoria?.usuario.permissoes ?? {};
   const t = p['*'] ?? [];
-  const m = p[modulo] ?? [];
+  const m = p[modulo] ?? (modulo === 'mesa' ? p.inicio : undefined) ?? [];
   return t.includes('*') || t.includes(acao) || m.includes('*') || m.includes(acao);
 }

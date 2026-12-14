@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-14T15:20:00-03:00",
+  "atualizadoEm": "2026-12-14T15:50:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -20,6 +20,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Assertiva: o erro de login agora mostra o código e a causa provável (chave errada ou vencida, conta bloqueada ou Assertiva fora do ar)."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Permissões por setor: \"Minha mesa (chat interno e tarefas)\" agora tem linha própria em Configurações › Grupos. Quem já via pelo \"Início\" continua vendo; desmarcar a linha tira o acesso."
         }
       ]
     },

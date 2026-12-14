@@ -51,7 +51,8 @@ export const Usuario = createParamDecorator((_: unknown, ctx: ExecutionContext):
 
 export function temPermissao(p: Record<string, string[]>, modulo: string, acao: string): boolean {
   const todos = p['*'] ?? [];
-  const doModulo = p[modulo] ?? [];
+  // "Minha mesa" virou módulo próprio: grupo que ainda não tem a linha dela segue o "Início", como antes.
+  const doModulo = p[modulo] ?? (modulo === 'mesa' ? p.inicio : undefined) ?? [];
   return todos.includes('*') || todos.includes(acao) || doModulo.includes('*') || doModulo.includes(acao);
 }
 

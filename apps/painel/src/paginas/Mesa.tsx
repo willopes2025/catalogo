@@ -415,7 +415,7 @@ export function usarAvisosDaMesa() {
   const desde = useRef(new Date().toISOString());
   const vistos = useRef(new Set<string>());
   const [avisos, setAvisos] = useState<Aviso[]>([]);
-  const q = useQuery({ queryKey: ['mesa', 'resumo'], queryFn: () => api<Resumo>(`/mesa/resumo?desde=${encodeURIComponent(desde.current)}`), refetchInterval: 15_000, enabled: pode('inicio', 'ver') });
+  const q = useQuery({ queryKey: ['mesa', 'resumo'], queryFn: () => api<Resumo>(`/mesa/resumo?desde=${encodeURIComponent(desde.current)}`), refetchInterval: 15_000, enabled: pode('mesa', 'ver') });
   useEffect(() => {
     const r = q.data;
     if (!r) return;
