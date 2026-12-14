@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-13T19:40:00-03:00",
+  "atualizadoEm": "2026-12-14T13:20:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-14",
+      "itens": [
+        {
+          "area": "Maletas",
+          "texto": "Solicitações das representantes: botão \"Excluir pedido\" (aguardando, atendido ou recusado). Não mexe no estoque; o pedido some da lista e do aplicativo da representante."
+        }
+      ]
+    },
     {
       "data": "2026-12-13",
       "itens": [

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
@@ -679,6 +679,18 @@ export class PortalController {
     if (!p) throw new BadRequestException('Pedido não encontrado ou já respondido.');
     await this.auditoria.registrar({ usuarioId: u.id, acao: d.status, entidade: 'pedido_pecas', entidadeId: id });
     return p;
+  }
+
+  /** Exclui o pedido de peças (depois de montar a maleta, por exemplo). Não mexe no estoque: o pedido nunca reservou peças. */
+  @Delete('admin/pedidos/:id')
+  @Permissao('maletas', 'excluir')
+  async excluirPedido(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const [p] = await this.db.select().from(pedidosPecas).where(eq(pedidosPecas.id, id));
+    if (!p) throw new NotFoundException('Pedido não encontrado.');
+    if (p.tipo === 'venda' && p.status === 'atendido') throw new BadRequestException('Este pedido é de uma venda já lançada na maleta: não dá para excluir.');
+    await this.db.delete(pedidosPecas).where(eq(pedidosPecas.id, id));
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'excluir', entidade: 'pedido_pecas', entidadeId: id, dados: { numero: p.numero, pessoaId: p.pessoaId, status: p.status, itens: p.itens.length } });
+    return { ok: true };
   }
 
   /** Volta o pedido para "Aguardando" (marcado como atendido ou recusado por engano). As peças separadas continuam marcadas. */

@@ -1243,6 +1243,10 @@ test('portal da representante: entra por CPF e código, vê só o que é dela', 
     const av = (await ok('GET', '/portal/admin/pedidos')).find((p) => p.numero === certo.numero);
     assert.ok(av && av.pessoaId === ctx.rep.id && /link avulso/.test(av.observacao));
     await ok('POST', `/portal/admin/pedidos/${av.id}`, { status: 'recusado', resposta: 'teste' });
+    // Excluir o pedido: some da lista (estoque não muda) e não dá para excluir de novo.
+    await ok('DELETE', `/portal/admin/pedidos/${av.id}`);
+    assert.ok(!(await ok('GET', '/portal/admin/pedidos?status=recusado')).some((x) => x.id === av.id));
+    assert.equal((await chamar('DELETE', `/portal/admin/pedidos/${av.id}`)).status, 404);
   }
   const link = await ok('POST', `/portal/gerar-link/${ctx.rep.id}`);
   token = '';

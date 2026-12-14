@@ -252,6 +252,13 @@ function PedidosRepresentantes() {
     mutationFn: (id: string) => api(`/portal/admin/pedidos/${id}/reabrir`, { corpo: {} }),
     onSuccess: () => { setStatus('novo'); qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); },
   });
+  const excluir = useMutation({
+    mutationFn: (id: string) => api(`/portal/admin/pedidos/${id}`, { metodo: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
+  });
+  const botaoExcluir = (p: any) => pode('maletas', 'excluir') && !(p.tipo === 'venda' && p.status === 'atendido') && (
+    <button className="botao claro" style={{ color: 'var(--erro)' }} disabled={excluir.isPending} onClick={() => window.confirm(`Excluir o pedido nº ${p.numero} de ${p.representante}?\n\nNão mexe no estoque. O pedido some daqui e do aplicativo da representante.`) && excluir.mutate(p.id)}>Excluir pedido</button>
+  );
   /** Mensagem pronta para o WhatsApp da representante, com o número e as peças do pedido. */
   const whats = (p: any) => {
     const nome = String(p.representante ?? '').split(' ')[0];
@@ -328,6 +335,7 @@ function PedidosRepresentantes() {
               <button className="botao claro" title="Só muda a situação do pedido e avisa a representante. Não monta a maleta." onClick={() => { const r = window.prompt('Marcar como atendido NÃO monta a maleta (para isso use "Montar maleta").\n\nMensagem para a representante (opcional):', 'Separamos para a sua próxima maleta.'); if (r !== null) responder.mutate({ id: p.id, status: 'atendido', resposta: r || null }); }}>Marcar atendido (sem montar maleta)</button>
               <button className="botao claro" onClick={() => { const r = window.prompt('Motivo (aparece para a representante):'); if (r) responder.mutate({ id: p.id, status: 'recusado', resposta: r }); }}>Recusar</button>
               {p.telefone && <a className="botao claro" href={whats(p)} target="_blank" rel="noreferrer">WhatsApp</a>}
+              {botaoExcluir(p)}
             </div>
           )}
           {p.status !== 'novo' && pode('maletas', 'editar') && (
@@ -336,6 +344,7 @@ function PedidosRepresentantes() {
               {p.status === 'atendido' && p.tipo !== 'venda' && (() => { const sep = p.itens.filter((i: any) => i.separado).length; return <Link className="botao" to={`/maletas/nova?representante=${p.pessoaId}&pedido=${p.id}${sep ? '&separadas=1' : ''}`}>{sep ? `Montar maleta com as ${sep} separada(s)` : 'Montar maleta com estas peças'}</Link>; })()}
               <button className="botao claro" disabled={reabrir.isPending} onClick={() => reabrir.mutate(p.id)}>Reabrir pedido</button>
               {p.telefone && <a className="botao claro" href={whats(p)} target="_blank" rel="noreferrer">Mandar no WhatsApp</a>}
+              {botaoExcluir(p)}
             </div>
           )}
         </div>
