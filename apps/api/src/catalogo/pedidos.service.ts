@@ -36,6 +36,7 @@ type Origem = 'maleta' | 'matriz';
 
 export interface PecaVitrine {
   id: string;
+  codigo: string | null;
   referencia: string;
   descricao: string;
   categoria: string | null;
@@ -150,6 +151,7 @@ export class PedidosLinkService implements OnModuleInit {
   async pecas(rep: typeof pessoas.$inferSelect, origem?: Origem): Promise<PecaVitrine[]> {
     const campos = {
       id: produtos.id,
+      codigo: produtos.codigoBarras,
       referencia: produtos.referencia,
       descricao: produtos.descricao,
       categoria: categorias.nome,

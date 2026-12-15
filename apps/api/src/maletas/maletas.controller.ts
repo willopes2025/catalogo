@@ -555,6 +555,7 @@ export class MaletaPublicaController {
     return {
       numero: m.numero,
       representante: m.representante,
+      catalogo: m.catalogoSlug,
       status: m.status,
       dataRetirada: m.dataRetirada,
       dataLimite: m.dataLimite,

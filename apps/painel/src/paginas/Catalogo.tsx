@@ -6,7 +6,7 @@ import { reais } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
 import './catalogo.css';
 
-interface Peca { id: string; referencia: string; descricao: string; categoria: string | null; cor: string | null; tamanho: string | null; preco: number; foto: string | null; disponivel: number; origem?: 'maleta' | 'matriz' }
+interface Peca { id: string; codigo?: string | null; referencia: string; descricao: string; categoria: string | null; cor: string | null; tamanho: string | null; preco: number; foto: string | null; disponivel: number; origem?: 'maleta' | 'matriz' }
 interface Vitrine {
   representante: { nome: string; cidade: string | null; uf: string | null; whatsapp: string | null; instagram: string | null };
   origem: 'maleta' | 'matriz' | null;
@@ -44,8 +44,8 @@ export function Catalogo() {
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
   const [faixa, setFaixa] = useState('');
-  const [mostrar, setMostrar] = useState(60);
-  useEffect(() => setMostrar(60), [busca, cat, faixa]);
+  const [pagina, setPagina] = useState(1);
+  useEffect(() => setPagina(1), [busca, cat, faixa]);
   const [sacola, setSacola] = usarSacola(slug);
   const [fechando, setFechando] = useState(false);
   const [feito, setFeito] = useState<{ numero: number; numeros?: number[]; total: number; origem: string; mensagem: string | null } | null>(null);
@@ -54,7 +54,7 @@ export function Catalogo() {
     const lista = q.data?.pecas ?? [];
     const b = busca.trim().toLowerCase();
     const [min, max] = faixa ? faixa.split('-').map(Number) : [0, Infinity];
-    return lista.filter((p) => (!cat || p.categoria === cat) && (!b || `${p.descricao} ${p.referencia}`.toLowerCase().includes(b)) && p.preco >= min * 100 && p.preco <= (max || Infinity) * 100);
+    return lista.filter((p) => (!cat || p.categoria === cat) && (!b || `${p.descricao} ${p.referencia} ${p.codigo ?? ''}`.toLowerCase().includes(b)) && p.preco >= min * 100 && p.preco <= (max || Infinity) * 100);
   }, [q.data, busca, cat, faixa]);
   const porId = useMemo(() => new Map((q.data?.pecas ?? []).map((p) => [p.id, p])), [q.data]);
   // Peça que acabou (vendida por outra cliente) sai da sacola sozinha.
@@ -90,54 +90,88 @@ export function Catalogo() {
     );
   }
 
+  const porPagina = 24;
+  const paginas = Math.max(1, Math.ceil(pecas.length / porPagina));
+  const pag = Math.min(pagina, paginas);
+  const daPagina = pecas.slice((pag - 1) * porPagina, pag * porPagina);
+  const irPara = (n: number) => { setPagina(n); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const linkZap = zap(`Oi, ${primeiro}! Vi o seu catálogo da Aritana.`);
   return (
-    <div className="publico" style={{ maxWidth: 960, paddingBottom: qtdTotal ? 96 : undefined }}>
-      <div className="cab">
-        <img src="/logo-creme.png" alt="Aritana Semijoias" />
-        <div>
-          <div style={{ fontSize: 13, color: '#e0cba6', letterSpacing: 2, textTransform: 'uppercase' }}>Catálogo</div>
-          <h1 style={{ fontSize: 26 }}>{r.nome}</h1>
-          <p style={{ color: '#d9cfc1' }}>{[r.cidade, r.uf].filter(Boolean).join(' · ')}{r.instagram ? ` · @${r.instagram.replace(/^@/, '')}` : ''}</p>
+    <div className="vt" style={{ paddingBottom: qtdTotal ? 96 : undefined }}>
+      <header className="vt-topo">
+        <div className="vt-topo-in">
+          <span className="vt-quem" title={[r.cidade, r.uf].filter(Boolean).join(' · ')}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5Z" /></svg>
+            {r.nome}
+          </span>
+          <img className="vt-logo" src="/logo-marrom.png" alt="Aritana Semijoias" />
+          <span className="vt-acoes">
+            {linkZap && <a className="vt-zap" href={linkZap} target="_blank" rel="noreferrer" aria-label={`Falar com ${primeiro} no WhatsApp`}>WhatsApp</a>}
+            {pedidos.ativo && (
+              <button className="vt-sacola" onClick={() => qtdTotal && setFechando(true)} aria-label={`Sacola com ${qtdTotal} peça(s)`}>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7 7V6a5 5 0 0 1 10 0v1h3l-1 14H5L4 7h3Zm2 0h6V6a3 3 0 0 0-6 0v1Z" /></svg>
+                {qtdTotal > 0 && <b>{qtdTotal}</b>}
+              </button>
+            )}
+          </span>
         </div>
-        {zap(`Oi, ${primeiro}! Vi o seu catálogo da Aritana.`) && <a className="botao" style={{ background: '#e0cba6', color: '#4e3f34', borderColor: '#e0cba6', alignSelf: 'flex-start' }} href={zap(`Oi, ${primeiro}! Vi o seu catálogo da Aritana.`)!} target="_blank" rel="noreferrer">Falar no WhatsApp</a>}
-      </div>
-      <div className="busca" style={{ marginTop: 14 }}>
-        <input placeholder="Buscar peça" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Todas as categorias</option>{categorias.map((c) => <option key={c}>{c}</option>)}</select>
-        <select value={faixa} onChange={(e) => setFaixa(e.target.value)}><option value="">Qualquer preço</option><option value="0-100">Até R$ 100</option><option value="100-200">R$ 100 a 200</option><option value="200-0">Acima de R$ 200</option></select>
-      </div>
-      {pecas.length === 0 ? <div className="cartao vazio">Nenhuma peça disponível agora. Fale com {primeiro} pelo WhatsApp.</div> : (
-        <div className="grade" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
-          {pecas.slice(0, mostrar).map((p) => {
-            const qtd = sacola[p.id] ?? 0;
-            return (
-              <div key={p.id} className="cartao coluna" style={{ gap: 6, padding: 12, minWidth: 0 }}>
-                {p.foto ? <img src={p.foto} alt={p.descricao} loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} /> : <div style={{ width: '100%', aspectRatio: '1', background: 'var(--creme-2)', borderRadius: 8, display: 'grid', placeItems: 'center', color: 'var(--suave)', fontSize: 13 }}>{p.categoria ?? 'Semijoia'}</div>}
-                <b>{p.descricao}</b>
-                <span className="muted">ref. {p.referencia}{p.tamanho ? ` · tam. ${p.tamanho}` : ''}</span>
-                <span style={{ fontSize: 20, fontWeight: 700 }}>{reais(p.preco)}</span>
-                {p.origem && <span className="muted" style={{ fontSize: 12 }}>{p.origem === 'maleta' ? '✓ Pronta entrega' : 'Enviada pela Aritana'}</span>}
-                {pedidos.ativo ? (
-                  qtd ? (
-                    <div className="cat-qtd" style={{ marginTop: 'auto' }}>
-                      <button onClick={() => mudar(p.id, qtd - 1)} aria-label="Menos">−</button>
-                      <b>{qtd}</b>
-                      <button disabled={qtd >= p.disponivel} onClick={() => mudar(p.id, qtd + 1)} aria-label="Mais">+</button>
-                    </div>
-                  ) : (
-                    <button className="botao pequeno" style={{ marginTop: 'auto' }} onClick={() => mudar(p.id, 1)}>Quero esta</button>
-                  )
-                ) : (
-                  zap(`Oi, ${primeiro}! Vi no seu catálogo e quero: ${p.descricao} (ref. ${p.referencia}) · ${reais(p.preco)}`) && <a className="botao pequeno" style={{ marginTop: 'auto' }} href={zap(`Oi, ${primeiro}! Vi no seu catálogo e quero: ${p.descricao} (ref. ${p.referencia}) · ${reais(p.preco)}`)!} target="_blank" rel="noreferrer">Quero esta</a>
-                )}
-                {p.disponivel <= 2 && <span className="muted" style={{ fontSize: 12 }}>{p.disponivel === 1 ? 'Última peça' : 'Últimas 2 peças'}</span>}
-              </div>
-            );
-          })}
+      </header>
+      <main className="vt-corpo">
+        <div className="vt-busca">
+          <input placeholder="Pesquise por descrição, código ou referência" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Categoria"><option value="">Todas as categorias</option>{categorias.map((c) => <option key={c}>{c}</option>)}</select>
+          <select value={faixa} onChange={(e) => setFaixa(e.target.value)} aria-label="Preço"><option value="">Qualquer preço</option><option value="0-100">Até R$ 100</option><option value="100-200">R$ 100 a 200</option><option value="200-0">Acima de R$ 200</option></select>
         </div>
-      )}
-      {pecas.length > mostrar && <div style={{ textAlign: 'center', marginTop: 16 }}><button className="botao claro" onClick={() => setMostrar((n) => n + 60)}>Ver mais peças ({pecas.length - mostrar})</button></div>}
-      <p className="muted" style={{ marginTop: 24, textAlign: 'center' }}>Aritana Semijoias · {pecas.length} peça(s) · "pronta entrega" está com {primeiro}; as outras a Aritana envia</p>
+        {pecas.length === 0 ? <div className="vt-vazio">Nenhuma peça encontrada. Fale com {primeiro} pelo WhatsApp.</div> : (
+          <div className="vt-grade">
+            {daPagina.map((p) => {
+              const qtd = sacola[p.id] ?? 0;
+              const quero = zap(`Oi, ${primeiro}! Vi no seu catálogo e quero: ${p.descricao} (ref. ${p.referencia}) · ${reais(p.preco)}`);
+              return (
+                <article key={p.id} className="vt-card">
+                  <div className="vt-foto">{p.foto ? <img src={p.foto} alt={p.descricao} loading="lazy" /> : <span>{p.categoria ?? 'Semijoia'}</span>}</div>
+                  <ul className="vt-dados">
+                    {p.codigo && <li><span>Cód.:</span> {p.codigo}</li>}
+                    <li><span>Ref.:</span> {p.referencia}</li>
+                    {p.cor && <li><span>Cor:</span> {p.cor}</li>}
+                    {p.tamanho && <li><span>Tamanho:</span> {p.tamanho}</li>}
+                    <li><span>Estoque:</span> {p.disponivel}</li>
+                  </ul>
+                  <p className="vt-desc">{p.descricao}</p>
+                  <div className="vt-preco">{reais(p.preco)}</div>
+                  {pedidos.ativo ? (
+                    qtd ? (
+                      <div className="cat-qtd vt-qtd">
+                        <button onClick={() => mudar(p.id, qtd - 1)} aria-label="Menos">−</button>
+                        <b>{qtd}</b>
+                        <button disabled={qtd >= p.disponivel} onClick={() => mudar(p.id, qtd + 1)} aria-label="Mais">+</button>
+                      </div>
+                    ) : (
+                      <button className="vt-comprar" onClick={() => mudar(p.id, 1)}>
+                        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 7V6a5 5 0 0 1 10 0v1h3l-1 14H5L4 7h3Zm2 0h6V6a3 3 0 0 0-6 0v1Z" /></svg>
+                        Comprar
+                      </button>
+                    )
+                  ) : quero && <a className="vt-comprar" href={quero} target="_blank" rel="noreferrer">Comprar</a>}
+                </article>
+              );
+            })}
+          </div>
+        )}
+        {paginas > 1 && (
+          <nav className="vt-paginas" aria-label="Páginas">
+            <button disabled={pag <= 1} onClick={() => irPara(pag - 1)} aria-label="Página anterior">‹</button>
+            {Array.from({ length: paginas }, (_, i) => i + 1).filter((n) => n === 1 || n === paginas || Math.abs(n - pag) <= 2).map((n, i, arr) => (
+              <span key={n} style={{ display: 'contents' }}>
+                {i > 0 && n - arr[i - 1] > 1 && <span className="vt-reticencias">…</span>}
+                <button className={n === pag ? 'ativo' : ''} onClick={() => irPara(n)}>{n}</button>
+              </span>
+            ))}
+            <button disabled={pag >= paginas} onClick={() => irPara(pag + 1)} aria-label="Próxima página">›</button>
+          </nav>
+        )}
+        <p className="vt-rodape">{pecas.length} peça(s) · Aritana Semijoias{r.instagram ? ` · @${r.instagram.replace(/^@/, '')}` : ''}</p>
+      </main>
 
       {qtdTotal > 0 && !fechando && (
         <div className="cat-barra">

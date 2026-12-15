@@ -36,6 +36,7 @@ export function LinkPedido() {
           <div><div style={{ fontSize: 12, color: '#d9cfc1' }}>Acerto até</div><b style={{ fontSize: 20 }}>{data(m.dataLimite)}</b></div>
         </div>
       </div>
+      {m.catalogo && <CatalogoParaClientes slug={m.catalogo} />}
       {m.status !== 'aberta' ? <div className="aviso ok" style={{ marginTop: 14 }}>Esta maleta já foi acertada. Obrigada!</div> : (
         <>
           {m.diasAtraso > 0 && <div className="aviso erro" style={{ marginTop: 14 }}>O acerto está atrasado há {m.diasAtraso} dias. Fale com a matriz para agendar.</div>}
@@ -69,6 +70,25 @@ export function LinkPedido() {
         </>
       )}
       <p className="muted" style={{ marginTop: 24, textAlign: 'center' }}>Aritana Semijoias</p>
+    </div>
+  );
+}
+
+/** O link que a consultora divulga: só peças e preços, sem o total da maleta nem a data do acerto. */
+function CatalogoParaClientes({ slug }: { slug: string }) {
+  const [copiado, setCopiado] = useState(false);
+  const url = `${window.location.origin}/catalogo/${slug}`;
+  const texto = `Confira as minhas semijoias Aritana e faça o seu pedido por aqui: ${url}`;
+  return (
+    <div className="cartao" style={{ marginTop: 14, border: '1px solid #b0813f' }}>
+      <b>Seu catálogo para as clientes</b>
+      <p className="muted" style={{ margin: '4px 0 8px' }}>Este é o link para postar nas redes sociais e mandar para as clientes. Ele mostra só as peças e os preços (sem o total da maleta nem a data do acerto), e a cliente já faz o pedido por ele. A página abaixo é só sua: não envie para as clientes.</p>
+      <div style={{ wordBreak: 'break-all', fontSize: 14, marginBottom: 8 }}><a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button className="botao" onClick={async () => { try { await navigator.clipboard.writeText(url); setCopiado(true); } catch { window.prompt('Copie o link:', url); } }}>{copiado ? 'Link copiado' : 'Copiar link do catálogo'}</button>
+        <a className="botao claro" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer">Mandar no WhatsApp</a>
+        <a className="botao claro" href={url} target="_blank" rel="noreferrer">Ver como a cliente vê</a>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-15T14:10:00-03:00",
+  "atualizadoEm": "2026-12-15T15:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -8,6 +8,14 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Pré-cadastro preenchido por outra pessoa pelo link de uma conversa (ex.: a amiga que recebeu o link repassado): as respostas, o CPF, o e-mail e a cidade vão só para o card de quem preencheu, pelo telefone que ela digitou. O card da conversa não tem mais os dados trocados nem muda de etapa; ele recebe só um aviso de que outra pessoa usou o link."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Catálogo da revendedora para as clientes (aritana.wideic.com/catalogo/nome-dela) com novo visual de site, como o do Jueri: logo da Aritana no topo, nome da revendedora, busca por descrição, código ou referência, e as peças da maleta em cards com foto, código, referência, cor, tamanho, estoque, preço e o botão COMPRAR. A cliente monta a sacola e faz o pedido por ele. Não mostra o total da maleta nem a data do acerto."
+        },
+        {
+          "area": "Maletas",
+          "texto": "O link da maleta que vai para a revendedora agora mostra no topo \"Seu catálogo para as clientes\", com botões para copiar, mandar no WhatsApp e ver como a cliente vê. A mensagem de envio da maleta também leva os dois links, explicando que o da maleta é só dela e o do catálogo é para divulgar. Na tela da maleta, a equipe tem o botão \"Copiar link do catálogo\"."
         }
       ]
     },

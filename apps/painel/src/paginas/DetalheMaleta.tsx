@@ -53,7 +53,8 @@ export function DetalheMaleta() {
   if (q.error) return <Erro erro={q.error} />;
   const m = q.data;
   const link = `${window.location.origin}/pedido/${m.linkToken}`;
-  const whats = m.telefone ? `https://wa.me/55${m.telefone.replace(/\D/g, '')}?text=${encodeURIComponent(`Oi, ${m.representante.split(' ')[0]}! Aqui está a sua maleta nº ${m.numero} da Aritana. Confira as peças e confirme o recebimento: ${link}`)}` : null;
+  const linkCatalogo = m.catalogoSlug ? `${window.location.origin}/catalogo/${m.catalogoSlug}` : null;
+  const whats = m.telefone ? `https://wa.me/55${m.telefone.replace(/\D/g, '')}?text=${encodeURIComponent(`Oi, ${m.representante.split(' ')[0]}! Aqui está a sua maleta nº ${m.numero} da Aritana. Confira as peças e confirme o recebimento (este link é só seu): ${link}${linkCatalogo ? `\n\nPara divulgar nas redes sociais e mandar para as suas clientes, use o seu catálogo (mostra só as peças e os preços, e a cliente já faz o pedido por ele): ${linkCatalogo}` : ''}`)}` : null;
   const aberta = m.status === 'aberta';
   const temPrebaixa = !!m.prebaixaEm;
   const temGarantia = m.itens.some((i: any) => i.garantia > 0);
@@ -101,6 +102,16 @@ export function DetalheMaleta() {
             <button className="botao claro" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiado(true); } catch { window.prompt('Copie o link:', link); } }}>{copiado ? 'Link copiado' : 'Copiar link'}</button>
             {whats && <a className="botao" href={whats} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>}
           </div>
+          {linkCatalogo && (
+            <div style={{ flexBasis: '100%', marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--linha)' }}>
+              <b>Catálogo para as clientes</b>
+              <p className="muted" style={{ margin: '2px 0 6px' }}>Este é o link para ela postar nas redes e mandar às clientes: mostra só as peças da maleta e os preços (sem o total da maleta nem a data do acerto), e a cliente faz o pedido por ele.</p>
+              <div className="flex" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <a className="link" href={linkCatalogo} target="_blank" rel="noreferrer">{linkCatalogo.replace(/^https?:\/\//, '')}</a>
+                <button className="botao claro pequeno" onClick={async () => { try { await navigator.clipboard.writeText(linkCatalogo); } catch { window.prompt('Copie o link:', linkCatalogo); } }}>Copiar link do catálogo</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

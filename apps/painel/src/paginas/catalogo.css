@@ -15,3 +15,51 @@
 .cat-feito { max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; padding-top: 48px; }
 .cat-logo-escuro { height: 46px; filter: brightness(.35); }
 @media (min-width: 700px) { .cat-fundo { align-items: center; } .cat-painel { border-radius: 16px; } }
+
+/* Vitrine da consultora (estilo site, como o catálogo do Jueri): fundo claro, logo no topo, cards com COMPRAR. */
+.vt { min-height: 100vh; background: #faf8f5; color: #2b211b; font-family: inherit; }
+.vt-topo { position: sticky; top: 0; z-index: 15; background: #fff; border-bottom: 1px solid #ece4d8; padding-top: env(safe-area-inset-top, 0px); }
+.vt-topo-in { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); }
+.vt-quem { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: #4e3f34; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-logo { height: 46px; justify-self: center; }
+.vt-acoes { justify-self: end; display: inline-flex; align-items: center; gap: 10px; }
+.vt-zap { font-size: 13px; color: #4e3f34; text-decoration: none; border: 1px solid #d8cbb8; border-radius: 999px; padding: 6px 12px; }
+.vt-sacola { position: relative; border: 0; background: none; color: #2b211b; cursor: pointer; padding: 6px; }
+.vt-sacola b { position: absolute; top: -2px; right: -4px; background: #2b211b; color: #fff; border-radius: 999px; font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; text-align: center; padding: 0 4px; }
+.vt-corpo { max-width: 1180px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-right, 0px)) 32px max(16px, env(safe-area-inset-left, 0px)); }
+.vt-busca { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.vt-busca input { flex: 1 1 260px; width: auto; min-width: 0; font: inherit; font-size: 15px; padding: 11px 14px; border: 1px solid #e2d8ca; border-radius: 10px; background: #fff; }
+.vt-busca select { flex: 0 1 auto; width: auto; font: inherit; font-size: 14px; padding: 10px 12px; border: 1px solid #e2d8ca; border-radius: 10px; background: #fff; }
+.vt-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+.vt-card { background: #fff; border-radius: 16px; box-shadow: 0 2px 14px rgba(60, 40, 20, .08); padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.vt-foto { aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #f1ebe2; display: grid; place-items: center; color: #9a8c7c; font-size: 13px; }
+.vt-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vt-dados { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; line-height: 1.55; color: #3d322a; }
+.vt-dados span { font-weight: 600; }
+.vt-desc { margin: 0; font-size: 14px; color: #3d322a; }
+.vt-preco { font-size: 18px; font-weight: 700; margin-top: auto; }
+.vt-comprar { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 999px; background: #2b211b; color: #fff; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; padding: 11px 14px; cursor: pointer; text-decoration: none; }
+.vt-comprar:hover { background: #4e3f34; }
+.vt-qtd { align-self: stretch; justify-content: space-between; }
+.vt-paginas { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 24px; flex-wrap: wrap; }
+.vt-paginas button { min-width: 36px; height: 36px; border-radius: 8px; border: 1px solid #e2d8ca; background: #fff; font: inherit; cursor: pointer; }
+.vt-paginas button.ativo { background: #2b211b; color: #fff; border-color: #2b211b; }
+.vt-paginas button:disabled { opacity: .4; cursor: default; }
+.vt-reticencias { color: #9a8c7c; }
+.vt-vazio { background: #fff; border-radius: 16px; padding: 28px; text-align: center; color: #6b5d50; }
+.vt-rodape { text-align: center; color: #8a7b6c; font-size: 13px; margin-top: 24px; }
+@media (max-width: 560px) {
+  .vt-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .vt-card { padding: 8px 8px 10px; border-radius: 12px; }
+  .vt-dados { font-size: 12px; }
+  .vt-desc { font-size: 13px; }
+  .vt-preco { font-size: 16px; }
+  .vt-comprar { font-size: 12px; letter-spacing: 1px; padding: 10px 8px; }
+  .vt-logo { height: 38px; }
+  .vt-topo-in { grid-template-columns: 40px 1fr 40px; row-gap: 2px; }
+  .vt-logo { grid-column: 2; }
+  .vt-acoes { grid-column: 3; grid-row: 1; }
+  .vt-quem { grid-column: 1 / -1; grid-row: 2; justify-self: center; font-size: 12px; max-width: 100%; }
+  .vt-busca select { flex: 1 1 40%; }
+  .vt-zap { display: none; }
+}
