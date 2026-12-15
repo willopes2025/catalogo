@@ -1,4 +1,4 @@
-import { normalizarTelefone } from '../crm/telefone';
+import { normalizarTelefone, variantesTelefone } from '../crm/telefone';
 import { BadRequestException, Body, Controller, Delete, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { and, inArray, desc, eq, or, sql } from 'drizzle-orm';
@@ -363,19 +363,34 @@ export class FormulariosController {
     try {
       const alvos = new Map<string, typeof crmLeads.$inferSelect>();
       const rastreado = typeof origem.l === 'string' && /^[0-9a-f-]{36}$/i.test(origem.l) ? origem.l : null;
+      const telResp = porPapel('telefone');
+      // O link da conversa só vale para o card daquela conversa quando quem respondeu é a dona do WhatsApp.
+      // Se o telefone digitado é outro (a amiga ou a parente que recebeu o link repassado), as respostas vão só
+      // para o card dela; no card da conversa fica apenas um aviso, sem mexer nos dados nem na etapa.
+      let linkDeOutra: typeof crmLeads.$inferSelect | null = null;
       if (rastreado) {
         const [l] = await this.db.select().from(crmLeads).where(and(eq(crmLeads.id, rastreado), eq(crmLeads.status, 'aberto')));
-        if (l) alvos.set(l.id, l);
+        if (l) {
+          const [ctl] = l.contatoId ? await this.db.select({ telefone: crmContatos.telefone }).from(crmContatos).where(eq(crmContatos.id, l.contatoId)) : [];
+          const digitado = telResp ? variantesTelefone(normalizarTelefone(telResp) ?? telResp) : [];
+          // Vale para o pré-cadastro (a ficha é de uma pessoa); nos outros formulários, a pessoa pode só ter digitado outro número dela.
+          const outraPessoa = f.acao === 'candidata' && !!telResp && !!ctl?.telefone && !digitado.includes(ctl.telefone);
+          if (outraPessoa) linkDeOutra = l;
+          else alvos.set(l.id, l);
+        }
       }
-      const telResp = porPapel('telefone');
       // Pré-cadastro de candidata: garante o card no recrutamento (antes, quem não tinha card ficava sem nenhum).
       if (r2.candidaturaId) {
-        const doRastreio = rastreado ? alvos.get(rastreado) : undefined;
+        const doRastreio = rastreado && !linkDeOutra ? alvos.get(rastreado) : undefined;
         const lc = await this.crm.cardDaCandidatura(r2.candidaturaId, { contatoId: doRastreio?.contatoId ?? null });
         if (lc && lc.status === 'aberto' && !alvos.has(lc.id)) alvos.set(lc.id, lc);
       }
       const ct = telResp ? await this.crm.contatoPorTelefone(normalizarTelefone(telResp) ?? telResp) : null;
       if (ct) for (const l of await this.crm.leadsAbertosDoContato(ct.id)) if (!alvos.has(l.id)) { const [x] = await this.db.select().from(crmLeads).where(eq(crmLeads.id, l.id)); if (x) alvos.set(x.id, x); }
+      if (linkDeOutra) {
+        const quem = [porPapel('nome'), telResp].filter(Boolean).join(', ');
+        await this.crm.evento(linkDeOutra.id, 'sistema', `⚠️ Outra pessoa (${quem}) preencheu o "${f.titulo}" pelo link desta conversa. As respostas foram para o card dela; os dados deste card não foram alterados.`).catch(() => undefined);
+      }
       const respostas = f.campos
         .map((c) => [c.rotulo, r.valores[c.id]] as const)
         .filter(([, v]) => v !== null && v !== undefined && v !== '')

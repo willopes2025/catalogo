@@ -4894,6 +4894,11 @@ test('ferramentas do agente de IA: reconhece o número, parcelas, 2ª via, prome
       const detEla = await ok('GET', `/crm/leads/${ela[0].id}`);
       assert.ok(detEla.candidaturaId, 'o card dela ficou ligado à candidatura dela');
       assert.notEqual(detEla.candidaturaId, (await ok('GET', `/crm/leads/${ele[0].id}`)).candidaturaId);
+      // O card dele não recebe as respostas nem os dados dela; só um aviso.
+      const detEle = await ok('GET', `/crm/leads/${ele[0].id}`);
+      assert.ok(!detEle.eventos.some((e) => e.texto.includes('Esposa Teste Silva') && e.texto.includes('Respondeu o formulário')), 'respostas dela não vão para o card dele');
+      assert.ok(detEle.eventos.some((e) => e.texto.includes('Outra pessoa (Esposa Teste Silva')), 'card dele recebe o aviso');
+      assert.ok(detEla.eventos.some((e) => e.texto.includes('Respondeu o formulário') && e.texto.includes('Esposa Teste Silva')), 'respostas no card dela');
     }
     await ok('DELETE', `/formularios/${form.id}`).catch(() => undefined);
   }

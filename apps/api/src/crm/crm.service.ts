@@ -232,7 +232,8 @@ export class CrmService implements OnApplicationBootstrap {
       // A candidata é quem está no telefone que ela digitou. O link pode ter ido pela conversa de outra pessoa
       // (ex.: a amiga ou o marido passou o link): se ela já tem card pelo próprio WhatsApp, é esse card que vale.
       const doTelefone = c.telefone ? await this.contatoPorTelefone(normalizarTelefone(c.telefone) ?? c.telefone) : null;
-      const candidatos = [...new Set([doTelefone?.id, o.contatoId].filter((x): x is string => !!x))];
+      // O contato de quem mandou o link só entra quando a candidata não informou telefone.
+      const candidatos = [...new Set([doTelefone?.id, c.telefone ? null : o.contatoId].filter((x): x is string => !!x))];
       for (const contatoId of candidatos) {
         const [doWhats] = await this.db.select().from(crmLeads).where(and(eq(crmLeads.contatoId, contatoId), eq(crmLeads.funilId, alvo.funilId), eq(crmLeads.status, 'aberto'), sql`${crmLeads.candidaturaId} is null`)).limit(1);
         if (doWhats) {
