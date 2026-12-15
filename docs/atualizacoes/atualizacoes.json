@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-15T15:40:00-03:00",
+  "atualizadoEm": "2026-12-15T19:05:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -16,6 +16,10 @@
         {
           "area": "Maletas",
           "texto": "O link da maleta que vai para a revendedora agora mostra no topo \"Seu catálogo para as clientes\", com botões para copiar, mandar no WhatsApp e ver como a cliente vê. A mensagem de envio da maleta também leva os dois links, explicando que o da maleta é só dela e o do catálogo é para divulgar. Na tela da maleta, a equipe tem o botão \"Copiar link do catálogo\"."
+        },
+        {
+          "area": "Maletas",
+          "texto": "O catálogo da revendedora para as clientes passou a mostrar só as peças da maleta dela, sem as peças do estoque da matriz. Quem não tem maleta aberta fica com o catálogo vazio. Dá para mudar em Vendas › Pedidos pelo link do catálogo › Regras."
         }
       ]
     },

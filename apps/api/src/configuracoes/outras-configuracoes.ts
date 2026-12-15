@@ -253,7 +253,7 @@ export const CONFIGS = {
     }),
   },
   regras_link: {
-    padrao: { ativo: true, localId: '', comissaoPb: 1000, catalogoMatrizSemMaleta: true, catalogoMatrizComMaleta: true, aceitaEntrega: true, mensagemFinal: '' },
+    padrao: { ativo: true, localId: '', comissaoPb: 1000, catalogoMatrizSemMaleta: false, catalogoMatrizComMaleta: false, aceitaEntrega: true, mensagemFinal: '' },
     schema: z.object({
       ativo: z.boolean(),
       /** Local do estoque da matriz que abastece os pedidos das afiliadas (vazio: o primeiro depósito ativo). */
