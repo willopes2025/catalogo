@@ -10,7 +10,7 @@ interface Operacao { chave: string; grupo: string; nome: string; metodo: 'GET' |
 interface Catalogo { ligado: boolean; ambiente: string; operacoes: Operacao[] }
 type Linha = Record<string, any>;
 type Col = [campo: string, rotulo: string, tipo?: 'reais' | 'data' | 'dataHora' | 'situacao' | 'bool' | 'link' | 'titulo'];
-interface Lista { op: string; titulo?: string; colunas: Col[]; acoes?: string[]; id?: string }
+interface Lista { op: string; titulo?: string; colunas: Col[]; acoes?: string[]; id?: string; extras?: [string, string][] }
 interface Secao { chave: string; nome: string; sub: string; listas: Lista[]; topo?: string[] }
 
 const SITUACAO: Record<string, [string, string]> = {
@@ -30,7 +30,7 @@ const SECOES: Secao[] = [
   { chave: 'parcelamentos', nome: 'Parcelamentos', sub: 'Vendas divididas em várias cobranças', topo: ['parcelamentos.criar'], listas: [{ op: 'parcelamentos', colunas: [['dateCreated', 'Criado', 'data'], ['description', 'Descrição'], ['billingType', 'Forma'], ['installmentCount', 'Parcelas'], ['paymentValue', 'Cada parcela', 'reais'], ['value', 'Total', 'reais']], acoes: ['parcelamentos.ver', 'parcelamentos.parcelas', 'parcelamentos.cancelarAbertas', 'parcelamentos.estornar', 'parcelamentos.excluir'] }] },
   { chave: 'assinaturas', nome: 'Assinaturas', sub: 'Cobranças que se repetem sozinhas', topo: ['assinaturas.criar'], listas: [{ op: 'assinaturas', colunas: [['nextDueDate', 'Próxima', 'data'], ['description', 'Descrição'], ['cycle', 'Repete'], ['billingType', 'Forma'], ['value', 'Valor', 'reais'], ['status', 'Situação', 'situacao']], acoes: ['assinaturas.ver', 'assinaturas.cobrancas', 'assinaturas.notas', 'assinaturas.editar', 'assinaturas.excluir'] }] },
   { chave: 'links', nome: 'Links de pagamento', sub: 'Um endereço para vários clientes pagarem', topo: ['links.criar'], listas: [{ op: 'links', colunas: [['name', 'Nome'], ['chargeType', 'Tipo'], ['billingType', 'Forma'], ['value', 'Valor', 'reais'], ['active', 'Ativo', 'bool'], ['url', 'Link', 'link']], acoes: ['links.ver', 'links.editar', 'links.excluir', 'links.restaurar'] }] },
-  { chave: 'clientes', nome: 'Clientes', sub: 'Cadastro que o Asaas usa nas cobranças e nos avisos', topo: ['clientes.criar'], listas: [{ op: 'clientes', colunas: [['name', 'Nome'], ['cpfCnpj', 'CPF/CNPJ'], ['email', 'E-mail'], ['mobilePhone', 'Celular'], ['city', 'Cidade'], ['notificationDisabled', 'Sem avisos', 'bool']], acoes: ['clientes.ver', 'clientes.avisos', 'clientes.editar', 'clientes.excluir', 'clientes.restaurar'] }] },
+  { chave: 'clientes', nome: 'Clientes', sub: 'Cadastro que o Asaas usa nas cobranças e nos avisos', topo: ['clientes.criar'], listas: [{ op: 'clientes', colunas: [['name', 'Nome'], ['cpfCnpj', 'CPF/CNPJ'], ['email', 'E-mail'], ['mobilePhone', 'Celular'], ['city', 'Cidade'], ['notificationDisabled', 'Sem avisos', 'bool']], acoes: ['clientes.ver', 'clientes.avisos', 'clientes.editar', 'clientes.excluir', 'clientes.restaurar'], extras: [['cliente.historico', 'Abrir cliente: cobranças pagas e a vencer']] }] },
   { chave: 'extrato', nome: 'Extrato', sub: 'Tudo que entrou e saiu do saldo do Asaas', listas: [{ op: 'extrato', colunas: [['date', 'Data', 'data'], ['description', 'Descrição'], ['type', 'Tipo'], ['value', 'Valor', 'reais'], ['balance', 'Saldo', 'reais']] }] },
   { chave: 'transferencias', nome: 'Transferências', sub: 'Tirar dinheiro do Asaas para banco, Pix ou outra conta Asaas', topo: ['transferencias.pix', 'transferencias.banco', 'transferencias.asaas'], listas: [{ op: 'transferencias', colunas: [['dateCreated', 'Criada', 'data'], ['description', 'Descrição'], ['operationType', 'Por'], ['value', 'Valor', 'reais'], ['transferFee', 'Taxa', 'reais'], ['status', 'Situação', 'situacao'], ['authorized', 'Autorizada', 'bool']], acoes: ['transferencias.ver', 'transferencias.cancelar'] }] },
   { chave: 'pix', nome: 'Pix', sub: 'Chaves, QR Codes e transações', topo: ['pix.chaves.criar', 'pix.qr.criar', 'pix.ler', 'pix.pagar', 'pix.limite'], listas: [
@@ -75,6 +75,7 @@ export function Asaas() {
   const [secao, setSecao] = useState('visao');
   const [acao, setAcao] = useState<{ op: Operacao; id?: string; linha?: Linha } | null>(null);
   const [resultado, setResultado] = useState<{ titulo: string; dados: Linha } | null>(null);
+  const [clienteAberto, setClienteAberto] = useState<Linha | null>(null);
   const qc = useQueryClient();
   if (cat.isLoading) return <Carregando />;
   if (cat.error) return <Erro erro={cat.error} />;
@@ -83,6 +84,7 @@ export function Asaas() {
     return <div className="cartao"><b>O Asaas ainda não está ligado.</b><p className="muted" style={{ marginBottom: 0 }}>Cole a chave da API em Configurações › Integrações › Asaas. Com a chave, este módulo mostra saldo, cobranças, extrato, transferências, Pix e o resto.</p></div>;
   const ops = new Map(c.operacoes.map((o) => [o.chave, o]));
   const abrir = (chave: string, linha?: Linha, idCampo = 'id') => {
+    if (chave === 'cliente.historico' && linha) return setClienteAberto(linha);
     const op = ops.get(chave);
     if (!op) return;
     const id = linha ? String(linha[idCampo] ?? '') : undefined;
@@ -115,6 +117,89 @@ export function Asaas() {
       )}
       {acao && <Acao {...acao} fechar={() => setAcao(null)} pronto={(d) => { setAcao(null); setResultado({ titulo: acao.op.nome, dados: d }); if (acao.op.metodo !== 'GET') { qc.invalidateQueries({ queryKey: ['asaas', 'lista'] }); qc.invalidateQueries({ queryKey: ['asaas', 'resumo'] }); qc.invalidateQueries({ queryKey: ['titulos'] }); } }} />}
       {resultado && <Resultado {...resultado} fechar={() => setResultado(null)} />}
+      {clienteAberto && <ClienteHistorico cliente={clienteAberto} fechar={() => setClienteAberto(null)} />}
+    </div>
+  );
+}
+
+const PAGAS = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'DUNNING_RECEIVED'];
+
+/** Cliente aberto dentro da integração: dados do cadastro no Asaas e todas as cobranças dele (vencidas, a vencer e pagas). */
+function ClienteHistorico({ cliente, fechar }: { cliente: Linha; fechar: () => void }) {
+  const q = useQuery({
+    queryKey: ['asaas', 'cliente-historico', cliente.id],
+    queryFn: async () => {
+      const todas: Linha[] = [];
+      for (let pagina = 1; pagina <= 20; pagina++) {
+        const r = await executar('cobrancas', { filtros: { customer: cliente.id }, pagina });
+        if (Array.isArray(r.data)) todas.push(...r.data);
+        if (!r.hasMore) break;
+      }
+      return todas;
+    },
+  });
+  const [aba, setAba] = useState<'vencidas' | 'avencer' | 'pagas' | 'outras' | null>(null);
+  const todas = q.data ?? [];
+  const grupos = {
+    vencidas: todas.filter((c) => c.status === 'OVERDUE').sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))),
+    avencer: todas.filter((c) => c.status === 'PENDING' || c.status === 'AWAITING_RISK_ANALYSIS').sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))),
+    pagas: todas.filter((c) => PAGAS.includes(c.status)).sort((a, b) => String(b.paymentDate ?? b.clientPaymentDate ?? b.dueDate).localeCompare(String(a.paymentDate ?? a.clientPaymentDate ?? a.dueDate))),
+    outras: todas.filter((c) => !PAGAS.includes(c.status) && !['OVERDUE', 'PENDING', 'AWAITING_RISK_ANALYSIS'].includes(c.status)),
+  };
+  const atual = aba ?? (grupos.vencidas.length ? 'vencidas' : grupos.avencer.length ? 'avencer' : 'pagas');
+  const soma = (l: Linha[]) => l.reduce((t, c) => t + (Number(c.value) || 0), 0);
+  const quadro = (k: typeof atual, rotulo: string) => (
+    <button type="button" onClick={() => setAba(k)} className="cartao" style={{ flex: '1 1 150px', textAlign: 'left', cursor: 'pointer', padding: 10, border: atual === k ? '2px solid var(--dourado, #b0813f)' : '1px solid var(--linha)' }}>
+      <div className="muted" style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1 }}>{rotulo}</div>
+      <div style={{ fontSize: 18, fontWeight: 700 }}>{dinheiro(soma(grupos[k]))}</div>
+      <div className="muted" style={{ fontSize: 12 }}>{grupos[k].length} cobrança(s)</div>
+    </button>
+  );
+  const lista = grupos[atual];
+  const endereco = [cliente.address, cliente.addressNumber, cliente.province, cliente.postalCode].filter(Boolean).join(', ');
+  return (
+    <div className="modal-fundo" onClick={fechar}>
+      <div className="modal cartao coluna" style={{ maxWidth: 980, width: '100%', gap: 12, maxHeight: '90vh', overflow: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex entre" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <h3 style={{ margin: 0 }}>{String(cliente.name ?? 'Cliente')}</h3>
+            <div className="muted" style={{ fontSize: 13 }}>
+              {[cliente.cpfCnpj && `CPF/CNPJ ${cliente.cpfCnpj}`, cliente.mobilePhone && `Celular ${cliente.mobilePhone}`, cliente.email, endereco, cliente.externalReference && `Ref. ${cliente.externalReference}`].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+          <button className="botao claro pequeno" onClick={fechar}>Fechar</button>
+        </div>
+        {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
+          <>
+            <div className="flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+              {quadro('vencidas', 'Vencidas')}
+              {quadro('avencer', 'A vencer')}
+              {quadro('pagas', 'Pagas')}
+              {grupos.outras.length > 0 && quadro('outras', 'Outras (estornadas…)')}
+            </div>
+            {!lista.length ? <p className="muted">Nenhuma cobrança aqui.</p> : (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="tabela">
+                  <thead><tr><th>Vencimento</th><th>Descrição</th><th>Forma</th><th className="num">Valor</th>{atual === 'pagas' && <><th>Pago em</th><th className="num">Recebido</th></>}<th>Situação</th><th>Fatura</th></tr></thead>
+                  <tbody>
+                    {lista.map((c) => (
+                      <tr key={String(c.id)}>
+                        <td>{dataBR(String(c.dueDate).slice(0, 10))}</td>
+                        <td>{String(c.description ?? '—')}{c.installmentNumber ? <span className="muted"> (parcela {String(c.installmentNumber)})</span> : null}</td>
+                        <td>{FORMA[String(c.billingType)] ?? String(c.billingType ?? '—')}</td>
+                        <td className="num">{dinheiro(c.value)}</td>
+                        {atual === 'pagas' && <><td>{c.paymentDate || c.clientPaymentDate ? dataBR(String(c.paymentDate ?? c.clientPaymentDate).slice(0, 10)) : '—'}</td><td className="num">{dinheiro(c.netValue ?? c.value)}</td></>}
+                        <td><span className={`etiqueta ${SITUACAO[String(c.status)]?.[1] ?? 'neutra'}`}>{SITUACAO[String(c.status)]?.[0] ?? String(c.status)}</span></td>
+                        <td>{c.invoiceUrl ? <a href={String(c.invoiceUrl)} target="_blank" rel="noreferrer">abrir</a> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -165,6 +250,7 @@ function ListaAsaas({ lista, op, ops, abrir }: { lista: Lista; op: Operacao; ops
   const q = useQuery({ queryKey: ['asaas', 'lista', op.chave, filtros, pagina], queryFn: () => executar(op.chave, { filtros, pagina }), placeholderData: (a) => a, retry: false });
   const linhas: Linha[] = Array.isArray(q.data?.data) ? q.data!.data : [];
   const acoes = (lista.acoes ?? []).filter((k) => ops.has(k));
+  const extras = lista.extras ?? [];
   return (
     <div className="coluna" style={{ gap: 8 }}>
       {lista.titulo && <h3 style={{ margin: '8px 0 0' }}>{lista.titulo}</h3>}
@@ -177,15 +263,16 @@ function ListaAsaas({ lista, op, ops, abrir }: { lista: Lista; op: Operacao; ops
         <>
           <div style={{ overflowX: 'auto' }}>
             <table className="tabela">
-              <thead><tr>{lista.colunas.map((c) => <th key={c[0]} className={c[2] === 'reais' ? 'num' : ''}>{c[1]}</th>)}{acoes.length > 0 && <th></th>}</tr></thead>
+              <thead><tr>{lista.colunas.map((c) => <th key={c[0]} className={c[2] === 'reais' ? 'num' : ''}>{c[1]}</th>)}{acoes.length + extras.length > 0 && <th></th>}</tr></thead>
               <tbody>
                 {linhas.map((l, i) => (
                   <tr key={l.id ?? i} style={l.deleted ? { opacity: 0.5 } : undefined}>
-                    {lista.colunas.map((c) => <td key={c[0]} className={c[2] === 'reais' ? 'num' : ''}>{celula(l, c)}</td>)}
-                    {acoes.length > 0 && (
+                    {lista.colunas.map((c, ci) => <td key={c[0]} className={c[2] === 'reais' ? 'num' : ''}>{ci === 0 && extras.length ? <button type="button" className="link" style={{ textAlign: 'left' }} title={extras[0][1]} onClick={() => abrir(extras[0][0], l, lista.id)}>{celula(l, c)}</button> : celula(l, c)}</td>)}
+                    {acoes.length + extras.length > 0 && (
                       <td>
                         <select className="asaas-acoes" value="" aria-label="Ações" onChange={(e) => e.target.value && abrir(e.target.value, l, lista.id)}>
                           <option value="">Ações…</option>
+                          {extras.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
                           {acoes.map((k) => <option key={k} value={k}>{ops.get(k)!.nome}</option>)}
                         </select>
                       </td>

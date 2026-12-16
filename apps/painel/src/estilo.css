@@ -302,3 +302,7 @@ input.invalido { border-color: var(--erro); }
 
 .form .linha-toda { grid-column: 1 / -1; }
 @media (max-width: 700px) { .modal .form[style*="repeat(4"] { grid-template-columns: 1fr 1fr !important; } }
+
+/* Botão com cara de link (ex.: nome do cliente que abre o detalhe, "corrigir" num pagamento). */
+button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--marrom, #5c4a3d); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+button.link:hover { color: var(--dourado, #b0813f); }
