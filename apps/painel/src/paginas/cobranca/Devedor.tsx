@@ -1,3 +1,4 @@
+import { ConversaFinanceiro } from '../../componentes/CobrancaPessoa';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,7 +35,7 @@ export function Devedor() {
         sub={<>{p.tipo === 'representante' ? 'Revendedora' : 'Cliente'} · {documento(p.documento) || 'sem CPF/CNPJ'} · {telefone(p.telefone) || 'sem telefone'}{p.email ? ` · ${p.email}` : ''}</>}
         acoes={
           <div className="flex">
-            {p.telefone && <a className="botao claro" href={`https://wa.me/55${p.telefone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {p.telefone && <ConversaFinanceiro telefone={p.telefone} nome={p.nome} />}
             {p.telefone && <a className="botao claro" href={`tel:${p.telefone.replace(/\D/g, '')}`}>Ligar</a>}
             <button className="botao claro" disabled={pausar.isPending} onClick={() => pausar.mutate(!f.carteira.pausada)}>{f.carteira.pausada ? 'Retomar a cobrança automática' : 'Pausar a cobrança automática'}</button>
           </div>

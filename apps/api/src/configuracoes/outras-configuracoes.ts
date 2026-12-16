@@ -252,6 +252,11 @@ export const CONFIGS = {
       mensagemPedido: z.string().trim().max(1000),
     }),
   },
+  /** Número de WhatsApp que manda as mensagens do financeiro (comprovante, boleto, cobrança, acerto). Vazio: o padrão. */
+  whatsapp_envios: {
+    padrao: { financeiroCanalId: '' },
+    schema: z.object({ financeiroCanalId: z.union([z.literal(''), z.string().uuid()]) }),
+  },
   /** Como o catálogo de onde as revendedoras pedem peças é montado (estoque mínimo, categorias, foto, cadastro, preço). */
   catalogo_revendedoras: {
     padrao: { estoqueMinimo: 1, categoriasOcultas: [] as string[], exigeFoto: false, cadastradoDesde: null as string | null, cadastradoAte: null as string | null, precoMinimo: null as number | null, precoMaximo: null as number | null },

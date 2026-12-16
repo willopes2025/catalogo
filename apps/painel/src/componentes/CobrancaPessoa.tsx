@@ -54,7 +54,8 @@ export function ConversaCobranca({ pessoaId, url, valor, vencimento, tipo }: { p
   const ativos = (canais.data ?? []).filter((c: any) => c.ativo !== false && !c.excluidoEm);
   const [canalId, setCanalId] = useState('');
   const pessoa = useQuery({ queryKey: ['pessoa', pessoaId], queryFn: () => api<Record<string, any>>(`/pessoas/${pessoaId}`) });
-  const escolhido = canalId || ativos.find((c: any) => c.tipo !== 'oficial')?.id || ativos[0]?.id || '';
+  const fin = usarCanalFinanceiro();
+  const escolhido = canalId || (fin && ativos.some((c: any) => c.id === fin) ? fin : '') || ativos.find((c: any) => c.tipo !== 'oficial')?.id || ativos[0]?.id || '';
   const abrir = useMutation({
     mutationFn: () => api<{ id: string }>('/crm/conversas/nova', { corpo: { canalId: escolhido, telefone: pessoa.data!.telefone1, nome: pessoa.data!.nome } }),
     onSuccess: (r) => {
@@ -136,4 +137,26 @@ export function BoletosPessoa({ pessoaId, titulos }: { pessoaId: string; titulos
       </table>
     </div>
   );
+}
+
+/** Número de WhatsApp do financeiro (Configurações › Avisos e regras); vazio = o padrão. */
+export function usarCanalFinanceiro(): string {
+  const q = useQuery({ queryKey: ['config', 'whatsapp_envios'], queryFn: () => api<{ financeiroCanalId: string }>('/configuracoes/chave/whatsapp_envios'), staleTime: 300_000 });
+  return q.data?.financeiroCanalId ?? '';
+}
+
+/** Abre a conversa com a pessoa pelo número do financeiro, dentro do sistema (em vez do WhatsApp pessoal de quem está usando). */
+export function ConversaFinanceiro({ telefone, nome, rotulo = 'WhatsApp' }: { telefone: string; nome: string; rotulo?: string }) {
+  const navegar = useNavigate();
+  const canais = usarCanais();
+  const fin = usarCanalFinanceiro();
+  const ativos = (canais.data ?? []).filter((c: any) => c.ativo !== false && !c.excluidoEm);
+  const canalId = (fin && ativos.some((c: any) => c.id === fin) ? fin : '') || ativos.find((c: any) => c.tipo !== 'oficial')?.id || ativos[0]?.id || '';
+  const abrir = useMutation({
+    mutationFn: () => api<{ id: string }>('/crm/conversas/nova', { corpo: { canalId, telefone, nome } }),
+    onSuccess: (r) => navegar(`/crm?aba=conversas&conversa=${r.id}`),
+  });
+  if (!pode('crm', 'editar')) return null;
+  const nomeCanal = ativos.find((c: any) => c.id === canalId)?.nome;
+  return <button type="button" className="botao claro" title={nomeCanal ? `Abre a conversa pelo número ${nomeCanal}` : undefined} disabled={!canalId || abrir.isPending} onClick={() => abrir.mutate()}>{abrir.isPending ? 'Abrindo…' : rotulo}</button>;
 }

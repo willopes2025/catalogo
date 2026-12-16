@@ -4,6 +4,7 @@ import { api, pode } from '../api';
 import { dataHora } from '../formato';
 import { Campo, Carregando, Erro } from '../componentes/ui';
 import { TextoComVariaveis } from '../componentes/TextoComVariaveis';
+import { usarCanais } from './crm/comum';
 import { MODELOS, modeloSugerido, type CfgEtiquetas } from './etiquetasModelos';
 
 /** Lê e grava uma configuração por chave (impressao, avisos, regras_garantia, regras_comissao). */
@@ -35,6 +36,7 @@ function Salvar({ s, valor }: { s: { mutate: (v: any) => void; isPending: boolea
 export function AvisosERegras() {
   return (
     <div className="coluna">
+      <WhatsappFinanceiro />
       <Avisos />
       <MensagensAgenda />
       <ParticipantesReunioes />
@@ -413,6 +415,32 @@ function HabilitacaoCfg() {
       <label className="check l4"><input type="checkbox" checked={v.avisarAprovacao} onChange={(e) => setV({ ...v, avisarAprovacao: e.target.checked })} /> Avisar a candidata na aprovação final</label>
       {v.avisarAprovacao && <Campo rotulo="Mensagem da aprovação ({{primeiro_nome}})" className="l4"><textarea rows={3} value={v.mensagemAprovada} onChange={(e) => setV({ ...v, mensagemAprovada: e.target.value })} /></Campo>}
       <Salvar s={salvar} valor={{ ...v, documentos: v.documentos.filter((d) => d.nome.trim()).map((d) => ({ ...d, chave: d.chave || chaveDe(d.nome) })) }} />
+    </div>
+  );
+}
+
+/** Número de WhatsApp que manda tudo o que é do financeiro para a cliente. */
+function WhatsappFinanceiro() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['config', 'whatsapp_envios'], queryFn: () => api<{ financeiroCanalId: string }>('/configuracoes/chave/whatsapp_envios') });
+  const canais = usarCanais();
+  const [v, setV] = useState<string | null>(null);
+  useEffect(() => { if (q.data) setV(q.data.financeiroCanalId ?? ''); }, [q.data]);
+  const salvar = useMutation({ mutationFn: () => api('/configuracoes/chave/whatsapp_envios', { metodo: 'PUT', corpo: { financeiroCanalId: v ?? '' } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'whatsapp_envios'] }) });
+  if (v === null) return <Carregando />;
+  const ativos = (canais.data ?? []).filter((c: any) => c.ativo !== false && !c.excluidoEm && c.tipo !== 'instagram');
+  return (
+    <div className="cartao form">
+      <div className="secao">WhatsApp do financeiro</div>
+      <p className="muted l4" style={{ margin: 0 }}>Tudo o que o financeiro manda para a cliente sai por este número: comprovante de pagamento, boleto e Pix (inclusive o da pré-baixa), resumo do acerto e o botão WhatsApp da cobrança. Os outros avisos (maleta montada, contrato, agenda) continuam saindo pelo número padrão. A trilha de cobrança automática usa o número escolhido em Cobrança › Configurações.</p>
+      <Campo rotulo="Número do financeiro" className="l2">
+        <select value={v} onChange={(e) => setV(e.target.value)}>
+          <option value="">Padrão (o primeiro número ativo)</option>
+          {ativos.map((c: any) => <option key={c.id} value={c.id}>{c.nome}{c.numero ? ` · ${c.numero}` : ''}{c.tipo === 'oficial' ? ' (oficial: só modelo aprovado fora das 24h)' : ''}</option>)}
+        </select>
+      </Campo>
+      {salvar.error && <div className="l4"><Erro erro={salvar.error} /></div>}
+      <div className="l4 flex"><button className="botao" disabled={!pode('configuracoes', 'editar') || salvar.isPending} onClick={() => salvar.mutate()}>Salvar</button>{salvar.isSuccess && <span className="muted">Salvo.</span>}</div>
     </div>
   );
 }

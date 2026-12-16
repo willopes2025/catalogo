@@ -1,3 +1,5 @@
+import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
+import { canalDeEnvio } from '../crm/canal-envio';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
@@ -20,6 +22,7 @@ const FORMA: Record<string, string> = { pix: 'Pix', boleto: 'boleto', dinheiro: 
 export class AvisarMaletaService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    private readonly config: ConfiguracoesService,
     private readonly maletas: MaletasService,
     private readonly email: EmailService,
     private readonly crm: CrmService,
@@ -93,8 +96,8 @@ export class AvisarMaletaService {
       if (!msg.telefone) r.whatsapp = 'sem telefone no cadastro';
       else {
         try {
-          const cs = await this.db.select({ id: crmCanais.id, tipo: crmCanais.tipo }).from(crmCanais).where(and(eq(crmCanais.ativo, true), isNull(crmCanais.excluidoEm))).orderBy(asc(crmCanais.criadoEm));
-          const canal = cs.find((c) => c.tipo !== 'oficial' && c.tipo !== 'instagram') ?? cs.find((c) => c.tipo !== 'instagram');
+          const canalId = await canalDeEnvio(this.db, this.config, d.momento === 'acerto' ? 'financeiro' : 'geral');
+          const canal = canalId ? { id: canalId } : null;
           if (!canal) throw new Error('nenhum número de WhatsApp ativo no CRM');
           const contato = await this.crm.garantirContato({ telefone: msg.telefone, nome: msg.nome, pessoaId: msg.representanteId });
           const cv = await this.canais.garantirConversa(contato.id, canal.id, 'resolvida');

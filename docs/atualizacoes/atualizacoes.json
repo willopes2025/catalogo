@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-16T18:20:00-03:00",
+  "atualizadoEm": "2026-12-16T18:45:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -44,6 +44,10 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Financeiro › Asaas › Clientes: clicando no nome do cliente (ou em Ações › \"Abrir cliente\"), abre o cadastro dele no Asaas com todas as cobranças no nome dele, em quadros: Vencidas, A vencer e Pagas (com a data em que pagou e o valor recebido), e o link de cada fatura."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Configurações › Avisos e regras › WhatsApp do financeiro: escolha o número que manda tudo o que é do financeiro. Comprovante de pagamento, boleto/Pix da pré-baixa, resumo do acerto e o botão WhatsApp da cobrança passam a sair por ele (o botão abre a conversa dentro do sistema, não no WhatsApp pessoal). Os demais avisos continuam pelo número padrão."
         }
       ]
     },
