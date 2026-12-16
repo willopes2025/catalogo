@@ -252,6 +252,19 @@ export const CONFIGS = {
       mensagemPedido: z.string().trim().max(1000),
     }),
   },
+  /** Como o catálogo de onde as revendedoras pedem peças é montado (estoque mínimo, categorias, foto, cadastro, preço). */
+  catalogo_revendedoras: {
+    padrao: { estoqueMinimo: 1, categoriasOcultas: [] as string[], exigeFoto: false, cadastradoDesde: null as string | null, cadastradoAte: null as string | null, precoMinimo: null as number | null, precoMaximo: null as number | null },
+    schema: z.object({
+      estoqueMinimo: z.number().int().min(1, 'No mínimo 1').max(1000),
+      categoriasOcultas: z.array(z.string().uuid()).max(500),
+      exigeFoto: z.boolean(),
+      cadastradoDesde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida').nullable(),
+      cadastradoAte: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida').nullable(),
+      precoMinimo: z.number().int().min(0).nullable(),
+      precoMaximo: z.number().int().min(0).nullable(),
+    }),
+  },
   regras_link: {
     padrao: { ativo: true, localId: '', comissaoPb: 1000, catalogoMatrizSemMaleta: false, catalogoMatrizComMaleta: false, aceitaEntrega: true, mensagemFinal: '' },
     schema: z.object({

@@ -10,6 +10,7 @@ import { soVazios, useConsulta } from '../componentes/consultas';
 import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
+import { HistoricoPagamentos } from '../componentes/HistoricoPagamentos';
 import { BotaoExportar } from '../componentes/BotaoExportar';
 import type { ColunaExport } from '../componentes/Exportar';
 
@@ -148,6 +149,7 @@ export function FichaCadastro() {
         {!pj && <ConsultaAssertivaFicha cpf={f.documento} recente={consultaCpf} />}
       </div>
       {!novo && id && q.data && <LinksPessoa pessoaId={id} links={q.data.links ?? []} editavel={editavel} />}
+      {!novo && id && <div className="cartao"><h3 style={{ marginBottom: 10 }}>Pagamentos</h3><HistoricoPagamentos pessoaId={id} /></div>}
       {!novo && id && q.data?.titulos?.some((t: any) => t.cobrancaUrl) && <div className="cartao"><BoletosPessoa pessoaId={id} titulos={q.data.titulos} /></div>}
       {!novo && id && tipo === 'cliente' && <div className="cartao"><div className="secao">Crédito da cliente</div><ExtratoCredito id={id} editavel={editavel} /></div>}
     </>

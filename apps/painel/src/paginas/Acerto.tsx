@@ -13,7 +13,8 @@ type RascunhoAcerto = { itens: Record<string, [number, number, number]>; op: Rec
 
 interface Linha { produtoId: string; codigoBarras: string; referencia: string; descricao: string; foto?: string | null; preco: number; custo: number; naMaleta: number; vendida: number; devolvida: number; perdida: number }
 
-const COLUNAS = { referencia: (l: Linha) => `${l.referencia} ${l.codigoBarras}`, descricao: (l: Linha) => l.descricao };
+const COLUNAS = { referencia: (l: Linha) => `${l.referencia} ${l.codigoBarras}`, descricao: (l: Linha) => l.descricao, preco: (l: Linha) => l.preco / 100, naMaleta: (l: Linha) => l.naMaleta, vendida: (l: Linha) => l.vendida, devolvida: (l: Linha) => l.devolvida, perdida: (l: Linha) => l.perdida };
+const NUMERICAS = ['preco', 'naMaleta', 'vendida', 'devolvida', 'perdida'];
 
 export function Acerto() {
   const { id } = useParams();
@@ -138,7 +139,7 @@ export function Acerto() {
     if (bipagem && !conf && !ehReaberto) setLinhas((ls) => ls.map((l) => ({ ...l, vendida: l.naMaleta - l.perdida, devolvida: 0 })));
   }, [bipagem, conf]);
 
-  const tabela = useFiltroColunas(linhas, COLUNAS);
+  const tabela = useFiltroColunas(linhas, COLUNAS, NUMERICAS);
   const opcoes: PecaSugerida[] = useMemo(() => linhas.map((l) => ({ produtoId: l.produtoId, codigoBarras: l.codigoBarras ?? l.referencia, referencia: l.referencia, descricao: l.descricao, foto: l.foto, preco: l.preco, quantidade: l.naMaleta - l.devolvida - l.perdida })), [linhas]);
 
   function bipar(c: string) {
@@ -218,7 +219,7 @@ export function Acerto() {
             <table className="tabela">
               <thead>
                 <tr><th></th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Na maleta</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th></tr>
-                {linhas.length > 1 && <LinhaFiltro celulas={[null, 'referencia', 'descricao', null, null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}
+                {linhas.length > 1 && <LinhaFiltro celulas={[null, 'referencia', 'descricao', 'preco', 'naMaleta', 'vendida', 'devolvida', 'perdida']} numericas={NUMERICAS} filtro={tabela.filtro} setFiltro={tabela.setFiltro} ordem={tabela.ordem} ordenar={tabela.ordenar} />}
               </thead>
               <tbody>
                 {tabela.filtrados.map((l) => (

@@ -199,6 +199,20 @@ export class PessoasController {
     return linhas;
   }
 
+  /** Tudo o que a pessoa tem a pagar e já pagou (vencidas, a vencer e histórico), com o link do boleto/Pix do Asaas. */
+  @Get(':id/pagamentos')
+  async pagamentos(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    const [p] = await this.db.select({ tipo: pessoas.tipo }).from(pessoas).where(eq(pessoas.id, id));
+    if (!p) throw new NotFoundException('Cadastro não encontrado.');
+    this.exigir(u, p.tipo, 'ver');
+    return this.db
+      .select({ id: titulos.id, descricao: titulos.descricao, valor: titulos.valor, vencimento: titulos.vencimento, status: titulos.status, pagoEm: titulos.pagoEm, valorPago: titulos.valorPago, formaPagamento: titulos.formaPagamento, parcela: titulos.parcela, totalParcelas: titulos.totalParcelas, cobrancaUrl: titulos.cobrancaUrl, cobrancaTipo: titulos.cobrancaTipo, cobrancaVencimento: titulos.cobrancaVencimento, cobrancaValor: titulos.cobrancaValor })
+      .from(titulos)
+      .where(and(eq(titulos.pessoaId, id), eq(titulos.tipo, 'receber')))
+      .orderBy(desc(titulos.vencimento))
+      .limit(1000);
+  }
+
   @Get(':id')
   async obter(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
     const lider = alias(pessoas, 'lider');

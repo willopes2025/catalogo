@@ -8,7 +8,8 @@ import { BuscaPeca, type PecaSugerida } from '../componentes/BuscaPeca';
 import { FotoPeca, LinhaFiltro, PecaBipada, useFiltroColunas } from '../componentes/Peca';
 import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
 
-const COLUNAS = { codigo: (l: Linha) => `${l.codigoBarras ?? ''} ${l.referencia}`, descricao: (l: Linha) => l.descricao };
+const COLUNAS = { codigo: (l: Linha) => `${l.codigoBarras ?? ''} ${l.referencia}`, descricao: (l: Linha) => l.descricao, esperado: (l: Linha) => l.esperado, conferido: (l: Linha) => l.conferido, situacao: (l: Linha) => (l.conferido >= l.esperado && l.esperado > 0 ? 'ok conferida' : l.conferido < l.esperado ? `falta ${l.esperado - l.conferido}` : '') };
+const NUMERICAS = ['esperado', 'conferido'];
 
 interface Linha { produtoId: string; codigoBarras: string | null; referencia: string; descricao: string; foto: string | null; naMaleta: number; esperado: number; conferido: number }
 
@@ -54,7 +55,7 @@ export function ConferenciaMaleta() {
     },
   });
 
-  const tabela = useFiltroColunas(linhas, COLUNAS);
+  const tabela = useFiltroColunas(linhas, COLUNAS, NUMERICAS);
   const opcoes: PecaSugerida[] = useMemo(() => linhas.map((l) => ({ produtoId: l.produtoId, codigoBarras: l.codigoBarras ?? l.referencia, referencia: l.referencia, descricao: l.descricao, foto: l.foto, quantidade: l.naMaleta - l.conferido })), [linhas]);
 
   const [ultimaBip, setUltimaBip] = useState<{ peca: Linha | null; ok: boolean; texto: string } | null>(null);
@@ -100,7 +101,7 @@ export function ConferenciaMaleta() {
           <div style={{ overflowX: 'auto' }}>
             <table className="tabela">
               <thead><tr><th></th><th>Código</th><th>Descrição</th><th className="num">{tipo === 'volta' && comPrebaixa ? 'Devia voltar' : tipo === 'volta' ? 'Na maleta' : 'Esperado'}</th><th className="num">Conferido</th><th></th></tr>
-                <LinhaFiltro celulas={[null, 'codigo', 'descricao', null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />
+                <LinhaFiltro celulas={[null, 'codigo', 'descricao', 'esperado', 'conferido', 'situacao']} numericas={NUMERICAS} filtro={tabela.filtro} setFiltro={tabela.setFiltro} ordem={tabela.ordem} ordenar={tabela.ordenar} />
               </thead>
               <tbody>
                 {tabela.filtrados.map((l) => {

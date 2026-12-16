@@ -169,6 +169,14 @@ export class VendasController {
   }
 
   /** Corrige a data de uma venda já lançada. */
+  @Patch('vendas/:id/pagamentos/:pagamentoId')
+  async corrigirPagamento(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Param('pagamentoId', ParseUUIDPipe) pagamentoId: string, @Body() body: unknown) {
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    const d = validar(z.object({ maquininha: z.string().trim().max(40).nullable().optional(), bandeira: z.string().trim().max(30).nullable().optional(), contaId: z.string().uuid().nullable().optional() }), body);
+    return this.svc.corrigirPagamento(id, pagamentoId, d, u.id);
+  }
+
   @Patch('vendas/:id/data')
   async trocarData(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida'), motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);

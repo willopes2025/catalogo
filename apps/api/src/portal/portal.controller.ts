@@ -1,4 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { ConfiguracoesService } from '../configuracoes/configuracoes.service';
+import { disponivelParaPedido, filtrosCatalogo, RegrasCatalogo } from './catalogo-regras';
+import { situacaoPagamento } from '../financeiro/situacao-pagamento';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
@@ -48,6 +51,7 @@ export class PortalController {
     private readonly pedidosLink: PedidosLinkService,
     private readonly push: PushService,
     private readonly envio: EnvioDocumentoService,
+    private readonly config: ConfiguracoesService,
   ) {}
 
   private sessao(p: { id: string; nome: string }) {
@@ -419,9 +423,9 @@ export class PortalController {
   async catalogo(@Representante() r: RepresentanteLogada, @Query('busca') busca?: string, @Query('categoria') categoria?: string, @Query('pagina') pagina?: string, @Query('escolhidas') escolhidas?: string) {
     const POR_PAGINA = 60;
     const pg = Math.max(1, Math.min(500, Number(pagina) || 1));
-    const disponivel = sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo = 'deposito' and l.nome <> 'Avarias e garantia'),0)::int`;
+    const disponivel = disponivelParaPedido;
     const escolhida = sql<boolean>`exists (select 1 from ${catalogoEscolhas} e where e.pessoa_id = ${r.rep} and e.produto_id = ${produtos.id})`;
-    const base = [eq(produtos.ativo, true), eq(produtos.exibeCatalogo, true), sql`${disponivel} > 0`];
+    const base = filtrosCatalogo((await this.config.ler('catalogo_revendedoras')) as RegrasCatalogo);
     const f = [...base];
     const b = normalizarBusca(busca ?? '');
     if (b) f.push(sql`(busca_norm(${produtos.descricao}) like ${'%' + b + '%'} or ${produtos.referencia} ilike ${'%' + b + '%'} or ${produtos.codigoBarras} = ${b})`);
@@ -493,6 +497,28 @@ export class PortalController {
     return { ok: true, escolhidas: n };
   }
 
+  /**
+   * Confere as peças do pedido contra o que ainda está livre (estoque da matriz menos o separado em outros pedidos).
+   * Assim duas revendedoras não ficam com a mesma peça: quem pede primeiro leva.
+   */
+  private async itensDisponiveis(pedidas: { produtoId: string; quantidade: number }[]) {
+    const juntas = new Map<string, number>();
+    for (const i of pedidas) juntas.set(i.produtoId, (juntas.get(i.produtoId) ?? 0) + i.quantidade);
+    const ps = await this.db
+      .select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao, livre: disponivelParaPedido })
+      .from(produtos)
+      .where(and(inArray(produtos.id, [...juntas.keys()]), eq(produtos.ativo, true)));
+    const faltam: string[] = [];
+    const itens = [...juntas].map(([produtoId, quantidade]) => {
+      const p = ps.find((x) => x.id === produtoId);
+      if (!p) throw new BadRequestException('Uma das peças não está mais disponível. Atualize a página e escolha de novo.');
+      if (quantidade > p.livre) faltam.push(`${p.descricao} (ref. ${p.referencia}): ${p.livre > 0 ? `só ${p.livre} disponível` : 'já foi pedida por outra revendedora'}`);
+      return { produtoId: p.id, referencia: p.referencia, descricao: p.descricao, quantidade };
+    });
+    if (faltam.length) throw new BadRequestException(`Algumas peças não estão mais disponíveis. Tire do pedido e envie de novo: ${faltam.slice(0, 10).join('; ')}${faltam.length > 10 ? ` e mais ${faltam.length - 10}` : ''}.`);
+    return itens;
+  }
+
   @RotaPortal()
   @Get('pedidos')
   pedidos(@Representante() r: RepresentanteLogada) {
@@ -505,12 +531,7 @@ export class PortalController {
     const d = validar(z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().int().min(1).max(50, 'No máximo 50 unidades da mesma peça') })).min(1, 'Escolha ao menos uma peça').max(400, 'No máximo 400 modelos diferentes por pedido: divida em dois pedidos'), observacao: z.string().max(500).nullable().optional() }), body);
     const abertos = await this.db.select({ n: sql<number>`count(*)::int` }).from(pedidosPecas).where(and(eq(pedidosPecas.pessoaId, r.rep), eq(pedidosPecas.status, 'novo')));
     if (abertos[0].n >= 3) throw new BadRequestException('Você já tem 3 pedidos aguardando a Aritana. Espere o retorno antes de pedir de novo.');
-    const ps = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao }).from(produtos).where(and(inArray(produtos.id, d.itens.map((i) => i.produtoId)), eq(produtos.ativo, true)));
-    const itens = d.itens.map((i) => {
-      const p = ps.find((x) => x.id === i.produtoId);
-      if (!p) throw new BadRequestException('Peça indisponível.');
-      return { produtoId: p.id, referencia: p.referencia, descricao: p.descricao, quantidade: i.quantidade };
-    });
+    const itens = await this.itensDisponiveis(d.itens);
     const [ped] = await this.db.insert(pedidosPecas).values({ pessoaId: r.rep, itens, observacao: d.observacao ?? null }).returning();
     await this.auditoria.registrar({ acao: 'pedido_pecas', entidade: 'pessoa', entidadeId: r.rep, dados: { pedido: ped.numero, pecas: itens.length } });
     return ped;
@@ -524,8 +545,7 @@ export class PortalController {
   async catalogoAvulso(@Query('busca') busca?: string, @Query('categoria') categoria?: string, @Query('pagina') pagina?: string) {
     const POR_PAGINA = 60;
     const pg = Math.max(1, Math.min(500, Number(pagina) || 1));
-    const disponivel = sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo = 'deposito' and l.nome <> 'Avarias e garantia'),0)::int`;
-    const base = [eq(produtos.ativo, true), eq(produtos.exibeCatalogo, true), sql`${disponivel} > 0`];
+    const base = filtrosCatalogo((await this.config.ler('catalogo_revendedoras')) as RegrasCatalogo);
     const f = [...base];
     const b = normalizarBusca(busca ?? '');
     if (b) f.push(sql`(busca_norm(${produtos.descricao}) like ${'%' + b + '%'} or ${produtos.referencia} ilike ${'%' + b + '%'} or ${produtos.codigoBarras} = ${b})`);
@@ -579,12 +599,7 @@ export class PortalController {
       throw new BadRequestException('Não encontramos uma representante da Aritana com esse nome e CPF. Confira os dados ou fale com a equipe.');
     const abertos = await this.db.select({ n: sql<number>`count(*)::int` }).from(pedidosPecas).where(and(eq(pedidosPecas.pessoaId, rep.id), eq(pedidosPecas.status, 'novo')));
     if (abertos[0].n >= 3) throw new BadRequestException('Você já tem 3 pedidos aguardando a Aritana. Espere o retorno antes de pedir de novo.');
-    const ps = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao }).from(produtos).where(and(inArray(produtos.id, d.itens.map((i) => i.produtoId)), eq(produtos.ativo, true)));
-    const itens = d.itens.map((i) => {
-      const p = ps.find((x) => x.id === i.produtoId);
-      if (!p) throw new BadRequestException('Uma das peças não está mais disponível. Atualize a página e escolha de novo.');
-      return { produtoId: p.id, referencia: p.referencia, descricao: p.descricao, quantidade: i.quantidade };
-    });
+    const itens = await this.itensDisponiveis(d.itens);
     const obs = ['Pedido pelo link avulso.', d.observacao?.trim()].filter(Boolean).join(' ');
     const [ped] = await this.db.insert(pedidosPecas).values({ pessoaId: rep.id, itens, observacao: obs }).returning();
     await this.auditoria.registrar({ acao: 'pedido_pecas_link', entidade: 'pessoa', entidadeId: rep.id, dados: { pedido: ped.numero, pecas: itens.length } });
@@ -620,6 +635,25 @@ export class PortalController {
   }
 
   // ───── Matriz: pedidos das representantes ─────
+
+  /** Situação de pagamento das revendedoras (vencido não pago, a vencer ou em dia), em lote. */
+  @Get('admin/situacao-pagamento')
+  @Permissao('maletas', 'ver')
+  async situacaoPagamentoLote(@Query('ids') ids?: string) {
+    const lista = (ids ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 300);
+    return Object.fromEntries(await situacaoPagamento(this.db, lista));
+  }
+
+  /** Quantas peças aparecem no catálogo das revendedoras com as regras informadas (para conferir antes de salvar). */
+  @Post('admin/catalogo/previa')
+  @Permissao('configuracoes', 'ver')
+  async previaCatalogo(@Body() body: unknown) {
+    const r = validar(z.object({ estoqueMinimo: z.number().int().min(1).max(1000), categoriasOcultas: z.array(z.string().uuid()).max(500), exigeFoto: z.boolean(), cadastradoDesde: z.string().nullable(), cadastradoAte: z.string().nullable(), precoMinimo: z.number().int().min(0).nullable(), precoMaximo: z.number().int().min(0).nullable() }), body);
+    const [{ pecas, unidades }] = await this.db.select({ pecas: sql<number>`count(*)::int`, unidades: sql<number>`coalesce(sum(${disponivelParaPedido}),0)::int` }).from(produtos).where(and(...filtrosCatalogo(r)));
+    const [{ semFoto }] = await this.db.select({ semFoto: sql<number>`count(*)::int` }).from(produtos).where(and(...filtrosCatalogo({ ...r, exigeFoto: false }), sql`jsonb_array_length(${produtos.fotos}) = 0`));
+    const [{ separadas }] = await this.db.select({ separadas: sql<number>`coalesce(sum((i->>'quantidade')::int),0)::int` }).from(sql`${pedidosPecas} pp, jsonb_array_elements(pp.itens) i`).where(sql`pp.status = 'novo'`);
+    return { pecas, unidades, semFoto, separadas };
+  }
 
   @Get('admin/pedidos')
   @Permissao('maletas', 'ver')

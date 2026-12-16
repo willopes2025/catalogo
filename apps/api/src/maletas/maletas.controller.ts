@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { and, asc, desc, eq, gte, inArray, lte, lt, sql, type SQL, or } from 'drizzle-orm';
 import { z } from 'zod';
@@ -14,6 +14,9 @@ import { AsaasService } from '../integracoes/asaas.service';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { ComprovanteService } from '../financeiro/comprovante.service';
 import { Limitador } from '../comum/limitador';
+import { HabilitacaoService } from '../crm/habilitacao.service';
+import { situacaoPagamento } from '../financeiro/situacao-pagamento';
+const reaisTexto = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const acessosLink = new Limitador(120, 10 * 60_000, 'Muitos acessos a este link.');
 import { somarDias } from '@aritana/regras';
@@ -53,7 +56,7 @@ const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string(
 
 @Controller('maletas')
 export class MaletasController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService, private readonly comprovante: ComprovanteService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService, private readonly comprovante: ComprovanteService, private readonly habilitacao: HabilitacaoService) {}
 
   @Get()
   @Permissao('maletas', 'ver')
@@ -141,8 +144,17 @@ export class MaletasController {
 
   @Post()
   @Permissao('maletas', 'criar')
-  criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
-    return this.svc.criar(validar(criarSchema, body), u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'));
+  async criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(criarSchema, body);
+    // Pagamento vencido e não pago trava a montagem; só sai com a autorização da diretoria/gerência.
+    const lib = validar(z.object({ liberarPendencia: z.object({ email: z.string().trim().max(200).optional(), senha: z.string().max(200).optional(), motivo: z.string().trim().min(3, 'Diga o motivo da liberação').max(300) }).optional() }), body).liberarPendencia;
+    const sp = (await situacaoPagamento(this.db, [d.representanteId])).get(d.representanteId);
+    if (sp?.situacao === 'pendente') {
+      if (!lib) throw new BadRequestException({ codigo: 'pagamento_pendente', mensagem: `Pagamento pendente: ${reaisTexto(sp.vencido)} vencido${sp.vencidoDesde ? ` desde ${sp.vencidoDesde.split('-').reverse().join('/')}` : ''}. A montagem só sai com a autorização da diretoria ou da gerência.` });
+      const quem = await this.habilitacao.autorizador(u, lib.email ? { email: lib.email, senha: lib.senha ?? '' } : undefined);
+      await this.auditoria.registrar({ usuarioId: u.id, acao: 'liberar_pagamento_pendente', entidade: 'pessoa', entidadeId: d.representanteId, dados: { autorizadoPor: quem.nome, motivo: lib.motivo, vencido: sp.vencido } });
+    }
+    return this.svc.criar(d, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'));
   }
 
   @Post(':id/incluir')

@@ -8,6 +8,7 @@ import { Leitor, type ItemLido } from '../componentes/Leitor';
 import { usarIa } from '../componentes/ia';
 import { paraCentavos } from '../formato';
 import { AvisoRascunho, apagarRascunho, usarRascunho } from '../componentes/rascunho';
+import { SeloPagamento, usarSituacaoPagamento } from '../componentes/SeloPagamento';
 
 interface Situacao {
   representante: { id: string; nome: string; status: string; modeloTrabalho: string | null };
@@ -30,6 +31,12 @@ export function NovaMaleta() {
   const [buscaRep, setBuscaRep] = useState('');
   const descartarRascunho = () => { rItens.descartar(); rCab.descartar(); };
   const [excecao, setExcecao] = useState(false);
+  const pagamento = usarSituacaoPagamento(repId || null);
+  const pendente = pagamento.data?.situacao === 'pendente';
+  const [liberacao, setLiberacao] = useState<{ email: string; senha: string; motivo: string } | null>(null);
+  const [pedindoLiberacao, setPedindoLiberacao] = useState(false);
+  useEffect(() => setLiberacao(null), [repId]);
+  const travado = pendente && !liberacao;
 
   const reps = useQuery({ queryKey: ['reps-ativas', buscaRep], queryFn: () => api<{ itens: any[] }>(`/pessoas?tipo=representante&status=ativo&busca=${encodeURIComponent(buscaRep)}`) });
   const locais = useQuery({ queryKey: ['locais'], queryFn: () => api<any[]>('/estoque/locais') });
@@ -70,7 +77,7 @@ export function NovaMaleta() {
   const podeExcecao = pode('configuracoes', 'editar');
 
   const criar = useMutation({
-    mutationFn: () => api<{ id: string; numero?: number }>('/maletas', { corpo: { representanteId: repId, origemId, entrega, observacao: obs || null, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), liberarExcecao: excecao } }),
+    mutationFn: () => api<{ id: string; numero?: number }>('/maletas', { corpo: { representanteId: repId, origemId, entrega, observacao: obs || null, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), liberarExcecao: excecao, ...(pendente && liberacao ? { liberarPendencia: { ...(liberacao.email.trim() ? { email: liberacao.email.trim(), senha: liberacao.senha } : {}), motivo: liberacao.motivo } } : {}) } }),
     onSuccess: async (m: { id: string; numero?: number }) => {
       // O pedido da representante fica como atendido, com o número da maleta na resposta para ela.
       // Só fecha o pedido dela quando todas as peças entraram (montando só as separadas, o resto continua aguardando).
@@ -100,7 +107,16 @@ export function NovaMaleta() {
             <Campo rotulo="Entrega"><select value={entrega} onChange={(e) => setEntrega(e.target.value as 'retirada')}><option value="retirada">Retirada presencial</option><option value="envio">Envio (Correios ou motoboy)</option></select></Campo>
             <Campo rotulo="Observação para a representante" className="l2"><input value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
           </div>
-          <div className="cartao">
+          {repId && <SeloPagamento pessoaId={repId} detalhe />}
+          {travado && (
+            <div className="aviso erro" style={{ margin: 0 }}>
+              <b>Montagem travada:</b> esta revendedora tem pagamento vencido e não pago. Ela pode ter feito o pedido, mas as peças só saem depois do pagamento, ou com a autorização da diretoria ou da gerência.
+              <div style={{ marginTop: 8 }}><button className="botao" onClick={() => setPedindoLiberacao(true)}>Liberar com autorização</button></div>
+            </div>
+          )}
+          {pendente && liberacao && <div className="aviso alerta" style={{ margin: 0 }}>Liberação pedida: {liberacao.motivo}. A autorização é conferida ao criar a maleta. <button className="botao claro pequeno" onClick={() => setLiberacao(null)}>Desfazer</button></div>}
+          {pedindoLiberacao && <PedirLiberacao fechar={() => setPedindoLiberacao(false)} confirmar={(l) => { setLiberacao(l); setPedindoLiberacao(false); }} />}
+          <div className="cartao" style={travado ? { pointerEvents: 'none', opacity: 0.45, userSelect: 'none' } : undefined} aria-disabled={travado || undefined}>
             <div className="secao" style={{ marginBottom: 12 }}>2. Peças</div>
             {ia.data?.texto && (
               <div className="coluna" style={{ gap: 8, border: '1px solid var(--linha)', borderRadius: 8, padding: 10, marginBottom: 12, background: 'var(--creme-2)' }}>
@@ -153,12 +169,31 @@ export function NovaMaleta() {
             </div>
           )}
           {criar.error && <Erro erro={criar.error} />}
-          <button className="botao" disabled={!repId || !origemId || !itens.length || criar.isPending || (motivos.length > 0 && !excecao)} onClick={() => criar.mutate()}>
+          <button className="botao" disabled={!repId || !origemId || !itens.length || criar.isPending || (motivos.length > 0 && !excecao) || travado} onClick={() => criar.mutate()}>
             {criar.isPending ? 'Criando…' : 'Criar maleta e baixar do estoque'}
           </button>
           <p className="muted">Ao criar, as peças saem do estoque de origem e passam a ficar na maleta da representante. O prazo do acerto é contado a partir de hoje.</p>
         </div>
       </div>
     </>
+  );
+}
+
+/** Diretoria ou gerência libera a montagem de quem está com pagamento pendente (fica registrado quem e por quê). */
+function PedirLiberacao({ fechar, confirmar }: { fechar: () => void; confirmar: (l: { email: string; senha: string; motivo: string }) => void }) {
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [motivo, setMotivo] = useState('');
+  return (
+    <div className="modal-fundo" onClick={fechar}>
+      <div className="modal cartao form" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+        <div className="secao">Liberar montagem com pagamento pendente</div>
+        <p className="muted l4" style={{ margin: 0 }}>Quem autoriza digita o próprio login aqui. Se você mesma é da diretoria ou da gerência, deixe e-mail e senha em branco.</p>
+        <Campo rotulo="E-mail de quem autoriza" className="l4"><input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
+        <Campo rotulo="Senha de quem autoriza" className="l4"><input type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
+        <Campo rotulo="Motivo" className="l4" ajuda="Ex.: vai acertar amanhã, kit fica na loja até o pagamento"><input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo>
+        <div className="l4 flex"><button className="botao" disabled={motivo.trim().length < 3 || (!!email.trim() && !senha)} onClick={() => confirmar({ email, senha, motivo: motivo.trim() })}>Liberar</button><button className="botao claro" onClick={fechar}>Cancelar</button></div>
+      </div>
+    </div>
   );
 }

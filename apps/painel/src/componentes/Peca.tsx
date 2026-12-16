@@ -5,7 +5,27 @@ import { useEffect, useMemo, useState } from 'react';
 export const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Cada palavra digitada precisa aparecer no texto ("anel ouro" acha "Anel solitário Ouro 18k"). */
+/** "R$ 1.234,50" → 1234.5; texto que não é número → null. */
+export function comoNumero(v: string | number | null | undefined): number | null {
+  if (typeof v === 'number') return v;
+  const t = String(v ?? '').replace(/R\$|\s|%/g, '');
+  if (!/^-?[\d.,]+$/.test(t)) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function casa(texto: string | null | undefined, busca: string) {
+  // Colunas de número aceitam comparação: ">2", "<=50", "10-50" (faixa) ou o número exato.
+  const b = busca.trim().replace(/\s+/g, '');
+  const n = comoNumero(texto);
+  if (n !== null) {
+    const cmp = /^(>=|<=|>|<|=)(-?[\d.,]+)$/.exec(b);
+    if (cmp) { const x = comoNumero(cmp[2])!; return cmp[1] === '>' ? n > x : cmp[1] === '<' ? n < x : cmp[1] === '>=' ? n >= x : cmp[1] === '<=' ? n <= x : n === x; }
+    const faixa = /^(-?[\d.,]+)(?:-|a|até)(-?[\d.,]+)$/i.exec(b);
+    if (faixa) { const x = comoNumero(faixa[1])!; const y = comoNumero(faixa[2])!; return n >= Math.min(x, y) && n <= Math.max(x, y); }
+    const exato = comoNumero(b);
+    if (exato !== null && n === exato) return true;
+  }
   const t = normalizar(texto ?? '');
   return normalizar(busca).split(/\s+/).filter(Boolean).every((p) => t.includes(p));
 }
@@ -60,25 +80,68 @@ function ZoomFoto({ src, alt, fechar }: { src: string; alt: string; fechar: () =
 }
 
 /** Aplica o mesmo filtro de cabeçalho a outra lista (ex.: todas as linhas, para exportar). */
-export function filtrarPorColunas<T>(itens: T[], colunas: Record<string, (i: T) => string | null | undefined>, filtro: Record<string, string>) {
-  return itens.filter((i) => Object.entries(filtro).every(([k, v]) => !v.trim() || !colunas[k] || casa(colunas[k](i), v)));
+export function filtrarPorColunas<T>(itens: T[], colunas: Record<string, (i: T) => Valor>, filtro: Record<string, string>) {
+  return itens.filter((i) => Object.entries(filtro).every(([k, v]) => !v.trim() || !colunas[k] || casa(colunas[k](i) == null ? '' : String(colunas[k](i)), v)));
 }
 
-/** Filtro digitado no cabeçalho da tabela: um campo por coluna (ex.: digite "anel" em Descrição). */
-export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) => string | null | undefined>) {
+type Valor = string | number | null | undefined;
+
+/**
+ * Filtro digitado no cabeçalho da tabela: um campo por coluna (ex.: digite "anel" em Descrição, ">0" em Vendida),
+ * e a ordem por qualquer coluna (A→Z, Z→A, menor→maior, maior→menor).
+ */
+export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) => Valor>, numericas: string[] = []) {
   const [filtro, setFiltro] = useState<Record<string, string>>({});
-  const filtrados = useMemo(() => itens.filter((i) => Object.entries(filtro).every(([k, v]) => !v.trim() || !colunas[k] || casa(colunas[k](i), v))), [itens, filtro, colunas]);
+  const [ordem, setOrdem] = useState<{ col: string; dir: 'asc' | 'desc' } | null>(null);
+  const filtrados = useMemo(() => {
+    const f = itens.filter((i) => Object.entries(filtro).every(([k, v]) => {
+      if (!v.trim() || !colunas[k]) return true;
+      const val = colunas[k](i);
+      // Coluna de número: "1" é exatamente 1 (não 10 nem 11).
+      if (numericas.includes(k)) { const exato = comoNumero(v.trim()); const n = comoNumero(val); if (exato !== null && n !== null) return n === exato; }
+      return casa(val == null ? '' : String(val), v);
+    }));
+    if (!ordem || !colunas[ordem.col]) return f;
+    const pega = colunas[ordem.col];
+    const sinal = ordem.dir === 'asc' ? 1 : -1;
+    return [...f].sort((a, b) => {
+      const va = pega(a);
+      const vb = pega(b);
+      const na = comoNumero(va);
+      const nb = comoNumero(vb);
+      if (na !== null && nb !== null) return (na - nb) * sinal;
+      return String(va ?? '').localeCompare(String(vb ?? ''), 'pt-BR', { sensitivity: 'base', numeric: true }) * sinal;
+    });
+  }, [itens, filtro, colunas, ordem, numericas.join()]);
   const ativo = Object.values(filtro).some((v) => v.trim());
-  return { filtro, setFiltro, filtrados, ativo, limpar: () => setFiltro({}) };
+  /** Clique na coluna: crescente → decrescente → sem ordem. */
+  const ordenar = (col: string) => setOrdem((o) => (!o || o.col !== col ? { col, dir: 'asc' } : o.dir === 'asc' ? { col, dir: 'desc' } : null));
+  return { filtro, setFiltro, filtrados, ativo, ordem, ordenar, limpar: () => { setFiltro({}); setOrdem(null); } };
 }
 
 /** Linha de filtro dentro do <thead>: `celulas` na ordem das colunas; null = coluna sem filtro. */
-export function LinhaFiltro({ celulas, filtro, setFiltro }: { celulas: (string | null)[]; filtro: Record<string, string>; setFiltro: (f: Record<string, string>) => void }) {
+export function LinhaFiltro({ celulas, filtro, setFiltro, ordem, ordenar, numericas = [] }: { celulas: (string | null)[]; filtro: Record<string, string>; setFiltro: (f: Record<string, string>) => void; ordem?: { col: string; dir: 'asc' | 'desc' } | null; ordenar?: (col: string) => void; numericas?: string[] }) {
+  const vistas = new Set<string>();
   return (
     <tr className="linha-filtro">
-      {celulas.map((c, i) => (
-        <th key={i}>{c && <input type="search" placeholder="Filtrar…" aria-label={`Filtrar ${c}`} value={filtro[c] ?? ''} onChange={(e) => setFiltro({ ...filtro, [c]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />}</th>
-      ))}
+      {celulas.map((c, i) => {
+        // A mesma coluna pode aparecer em duas células (ex.: foto e código): o campo fica só na primeira.
+        const mostrar = !!c && !vistas.has(c);
+        if (c) vistas.add(c);
+        const num = !!c && numericas.includes(c);
+        const seta = ordem?.col === c ? (ordem.dir === 'asc' ? '▲' : '▼') : '⇅';
+        const titulo = ordem?.col === c ? (ordem.dir === 'asc' ? (num ? 'Menor → maior (clique para inverter)' : 'A → Z (clique para inverter)') : 'Ordem invertida (clique para tirar)') : num ? 'Ordenar do menor para o maior' : 'Ordenar de A a Z';
+        return (
+          <th key={i}>
+            {mostrar && (
+              <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <input type="search" placeholder={num ? 'ex.: >0' : 'Filtrar…'} title={num ? 'Número exato, >2, <50 ou uma faixa 10-50' : undefined} aria-label={`Filtrar ${c}`} value={filtro[c!] ?? ''} onChange={(e) => setFiltro({ ...filtro, [c!]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} style={{ minWidth: num ? 56 : 80, width: '100%' }} />
+                {ordenar && <button type="button" className="botao claro pequeno" style={{ padding: '2px 6px', minWidth: 0, opacity: ordem?.col === c ? 1 : 0.6 }} title={titulo} aria-label={`Ordenar por ${c}`} onClick={() => ordenar(c!)}>{seta}</button>}
+              </span>
+            )}
+          </th>
+        );
+      })}
     </tr>
   );
 }

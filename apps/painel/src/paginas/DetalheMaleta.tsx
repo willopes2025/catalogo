@@ -12,7 +12,8 @@ import { ComprovantePagamento } from '../componentes/Comprovante';
 import { FalarNoWhatsapp } from '../componentes/FalarNoWhatsapp';
 import { fmtDoc, type DadosCorreios } from './ImprimirCorreios';
 
-const COLUNAS_ITENS = { codigo: (i: any) => `${i.codigoBarras ?? ''} ${i.referencia}`, descricao: (i: any) => i.descricao };
+const COLUNAS_ITENS = { codigo: (i: any) => i.codigoBarras ?? '', ref: (i: any) => i.referencia, descricao: (i: any) => i.descricao, preco: (i: any) => i.preco / 100, enviada: (i: any) => i.enviada, vendida: (i: any) => i.vendida ?? 0, devolvida: (i: any) => i.devolvida ?? 0, perdida: (i: any) => i.perdida ?? 0, garantia: (i: any) => i.garantia ?? 0, naMaleta: (i: any) => i.naMaleta, prebaixa: (i: any) => i.prebaixaVendida ?? null };
+const NUMERICAS_ITENS = ['preco', 'enviada', 'vendida', 'devolvida', 'perdida', 'garantia', 'naMaleta', 'prebaixa'];
 
 export function DetalheMaleta() {
   const { id } = useParams();
@@ -47,7 +48,7 @@ export function DetalheMaleta() {
     mutationFn: (motivo: string) => api(`/maletas/${id}/cancelar`, { corpo: { motivo } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['maleta', id] }),
   });
-  const tabela = useFiltroColunas<any>(q.data?.itens ?? [], COLUNAS_ITENS);
+  const tabela = useFiltroColunas<any>(q.data?.itens ?? [], COLUNAS_ITENS, NUMERICAS_ITENS);
   const pecasDaMaleta: PecaSugerida[] = useMemo(() => (q.data?.itens ?? []).filter((i: any) => i.naMaleta > 0).map((i: any) => ({ produtoId: i.produtoId, codigoBarras: i.codigoBarras, referencia: i.referencia, descricao: i.descricao, foto: i.foto, preco: i.preco, quantidade: i.naMaleta })), [q.data]);
   if (q.isLoading) return <Carregando />;
   if (q.error) return <Erro erro={q.error} />;
@@ -158,7 +159,7 @@ export function DetalheMaleta() {
 
       <table className="tabela">
         <thead><tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Enviada</th><th className="num">Vendida</th><th className="num">Devolvida</th><th className="num">Perdida</th>{temGarantia && <th className="num">Garantias</th>}<th className="num">Na maleta</th>{temPrebaixa && <th className="num">Pré-baixa: vendeu</th>}</tr>
-          {m.itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', 'codigo', 'descricao', null, null, null, null, null, ...(temGarantia ? [null] : []), null, ...(temPrebaixa ? [null] : [])]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}
+          {m.itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'preco', 'enviada', 'vendida', 'devolvida', 'perdida', ...(temGarantia ? ['garantia'] : []), 'naMaleta', ...(temPrebaixa ? ['prebaixa'] : [])]} numericas={NUMERICAS_ITENS} filtro={tabela.filtro} setFiltro={tabela.setFiltro} ordem={tabela.ordem} ordenar={tabela.ordenar} />}
         </thead>
         <tbody>
           {tabela.filtrados.map((i: any) => (

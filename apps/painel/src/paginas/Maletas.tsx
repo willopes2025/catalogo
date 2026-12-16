@@ -7,6 +7,8 @@ import { Abas, Carregando, ETAPAS_MALETA, Erro, StatusMaleta, Topo, EtapaMaleta 
 import { AutorizacoesDaMaleta } from './DetalheMaleta';
 import { BotaoExportar } from '../componentes/BotaoExportar';
 import type { ColunaExport } from '../componentes/Exportar';
+import { SeloPagamento, usarSituacoesPagamento } from '../componentes/SeloPagamento';
+import { casa, LinhaFiltro, useFiltroColunas } from '../componentes/Peca';
 
 type Aba = 'abertas' | 'vencendo' | 'atrasadas' | 'acertadas' | 'canceladas' | 'pedidos';
 
@@ -80,7 +82,7 @@ export function Maletas() {
   const ordemAtual = ordem ?? (aba === 'acertadas' ? { campo: 'baixa', desc: true } : null);
   const valorOrdem: Record<string, (m: any) => string | number> = {
     numero: (m) => m.numero, representante: (m) => sem(m.representante ?? ''), cidade: (m) => sem(m.cidade ?? ''),
-    valor: (m) => (m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0, vendido: (m) => m.valorVendido ?? 0,
+    pecas: (m) => (m.status === 'aberta' ? m.pecas ?? 0 : 0), valor: (m) => (m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0, vendido: (m) => m.valorVendido ?? 0,
     retirada: (m) => m.dataRetirada ?? '', acerto: (m) => m.dataLimite ?? '', baixa: (m) => (m.acertadaEm ? String(m.acertadaEm) : ''),
   };
   const ordenar = (campo: string) => setOrdem((o) => { const at = o ?? ordemAtual; return at?.campo === campo ? { campo, desc: !at.desc } : { campo, desc: campo === 'baixa' || campo === 'vendido' || campo === 'valor' }; });
@@ -89,9 +91,16 @@ export function Maletas() {
       {children}{ordemAtual?.campo === campo ? (ordemAtual.desc ? ' ▼' : ' ▲') : ''}
     </th>
   );
+  const pagLote = usarSituacoesPagamento(col.pagamento ? (q.data ?? []).map((m) => m.representanteId) : []);
+  const situacaoPag = (id: string) => pagLote.data?.[id]?.situacao ?? 'em_dia';
   const passa = (m: any) => {
     const tem = (k: string, v: unknown) => !col[k]?.trim() || sem(v).includes(sem(col[k].trim()));
+    // Colunas de número aceitam ">10", "<500" ou faixa "100-300"; datas, parte de dd/mm/aaaa.
+    const num = (k: string, v: number) => !col[k]?.trim() || casa(String(v), col[k]);
+    const dia = (k: string, v: string | null | undefined) => !col[k]?.trim() || (v ? data(String(v).slice(0, 10)) : '').includes(col[k].trim());
     return tem('numero', m.numero) && tem('representante', m.representante) && tem('cidade', m.cidade)
+      && num('pecas', m.status === 'aberta' ? m.pecas ?? 0 : 0) && num('valor', ((m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0) / 100) && num('vendido', (m.valorVendido ?? 0) / 100)
+      && dia('retirada', m.dataRetirada) && dia('acerto', m.dataLimite) && dia('baixa', m.acertadaEm) && (!col.pagamento || col.pagamento === situacaoPag(m.representanteId))
       && (!col.entrega || m.entrega === col.entrega) && (!col.etapa || m.etapa === col.etapa) && (!col.prebaixa || (col.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (col.prebaixa === 'sim') === !!m.prebaixa))
       && (!col.situacao || (col.situacao === 'atrasado' ? m.diasAtraso > 0 : col.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
   };
@@ -101,7 +110,7 @@ export function Maletas() {
     return [...lista].sort((a, b) => { const x = f(a), y = f(b); const r = x < y ? -1 : x > y ? 1 : 0; return ordemAtual.desc ? -r : r; });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const linhasFiltradas = useMemo(() => (q.data ?? []).filter(passa), [q.data, col]);
+  const linhasFiltradas = useMemo(() => (q.data ?? []).filter(passa), [q.data, col, pagLote.data]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const linhas = useMemo(() => ordenarLista(linhasFiltradas), [linhasFiltradas, ordemAtual?.campo, ordemAtual?.desc]);
   // Exportar: busca a aba inteira (sem o limite da tela) e aplica os mesmos filtros e a mesma ordem.
@@ -149,13 +158,18 @@ export function Maletas() {
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
         <table className="tabela">
           <thead>
-            <tr><Th campo="numero">Nº</Th><Th campo="representante">Representante</Th><Th campo="cidade">Cidade</Th><th className="num">Peças</th><Th campo="valor" num>Valor</Th>{baixados && <Th campo="vendido" num>Vendido</Th>}<Th campo="retirada">Retirada</Th>{baixados ? <Th campo="baixa">Baixado em</Th> : <Th campo="acerto">Acerto até</Th>}<th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
+            <tr><Th campo="numero">Nº</Th><Th campo="representante">Representante</Th><Th campo="cidade">Cidade</Th><Th campo="pecas" num>Peças</Th><Th campo="valor" num>Valor</Th>{baixados && <Th campo="vendido" num>Vendido</Th>}{baixados && <th>Pagamento</th>}<Th campo="retirada">Retirada</Th>{baixados ? <Th campo="baixa">Baixado em</Th> : <Th campo="acerto">Acerto até</Th>}<th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
             {filtrosAbertos && (
               <tr className="filtros-cabecalho">
                 <th><input value={col.numero ?? ''} onChange={(e) => setCol({ ...col, numero: e.target.value })} placeholder="Nº" style={{ width: 70 }} /></th>
                 <th><input value={col.representante ?? ''} onChange={(e) => setCol({ ...col, representante: e.target.value })} placeholder="Nome" /></th>
                 <th><input value={col.cidade ?? ''} onChange={(e) => setCol({ ...col, cidade: e.target.value })} placeholder="Cidade" style={{ width: 110 }} /></th>
-                <th /><th />{baixados && <th />}<th /><th />
+                <th><input value={col.pecas ?? ''} onChange={(e) => setCol({ ...col, pecas: e.target.value })} placeholder=">10" title="Número, >10, <50 ou 10-50" style={{ width: 60 }} /></th>
+                <th><input value={col.valor ?? ''} onChange={(e) => setCol({ ...col, valor: e.target.value })} placeholder=">500" title="Em reais: 300, >500, <1000 ou 300-800" style={{ width: 75 }} /></th>
+                {baixados && <th><input value={col.vendido ?? ''} onChange={(e) => setCol({ ...col, vendido: e.target.value })} placeholder=">0" title="Em reais: >0, <200 ou 100-300" style={{ width: 75 }} /></th>}
+                {baixados && <th><select value={col.pagamento ?? ''} onChange={(e) => setCol({ ...col, pagamento: e.target.value })}><option value="">Todos</option><option value="pendente">Pendente</option><option value="a_vencer">A vencer</option><option value="em_dia">Em dia</option></select></th>}
+                <th><input value={col.retirada ?? ''} onChange={(e) => setCol({ ...col, retirada: e.target.value })} placeholder="dd/mm" style={{ width: 70 }} /></th>
+                <th><input value={col[baixados ? 'baixa' : 'acerto'] ?? ''} onChange={(e) => setCol({ ...col, [baixados ? 'baixa' : 'acerto']: e.target.value })} placeholder="dd/mm" style={{ width: 70 }} /></th>
                 <th><select value={col.entrega ?? ''} onChange={(e) => setCol({ ...col, entrega: e.target.value })}><option value="">Todas</option><option value="retirada">Retirada</option><option value="envio">Envio</option></select></th>
                 <th><select value={col.etapa ?? ''} onChange={(e) => setCol({ ...col, etapa: e.target.value })}><option value="">Todas</option>{ETAPAS_MALETA.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></th>
                 <th><select value={col.prebaixa ?? ''} onChange={(e) => setCol({ ...col, prebaixa: e.target.value })}><option value="">Todas</option><option value="sim">Informada</option><option value="pago">Boleto pago</option><option value="nao">Sem</option></select></th>
@@ -164,7 +178,7 @@ export function Maletas() {
             )}
           </thead>
           <tbody>
-            {!linhas.length && <tr><td colSpan={baixados ? 12 : 11} className="vazio">Nenhum pedido{faixa || filtrando || buscaAtiva ? ' com esses filtros' : ' nesta aba'}.</td></tr>}
+            {!linhas.length && <tr><td colSpan={baixados ? 13 : 11} className="vazio">Nenhum pedido{faixa || filtrando || buscaAtiva ? ' com esses filtros' : ' nesta aba'}.</td></tr>}
             {linhas.map((m) => (
               <tr key={m.id} className="clicavel" onClick={() => navegar(`/maletas/${m.id}`)}>
                 <td><b>{m.numero}</b></td>
@@ -173,6 +187,7 @@ export function Maletas() {
                 <td className="num">{m.status === 'aberta' ? m.pecas : '—'}</td>
                 <td className="num">{reais(m.status === 'aberta' ? m.valor : m.valorEnviado)}</td>
                 {baixados && <td className="num"><b>{reais(m.valorVendido ?? 0)}</b>{m.valorEnviado > 0 && <div className="muted" style={{ fontSize: 12 }}>{Math.round(((m.valorVendido ?? 0) * 100) / m.valorEnviado)}% do enviado</div>}</td>}
+                {baixados && <td><SeloPagamento pessoaId={m.representanteId} /></td>}
                 <td>{data(m.dataRetirada)}</td>
                 {baixados ? (
                   <td><b>{m.acertadaEm ? data(String(m.acertadaEm).slice(0, 10)) : '—'}</b><div className="muted" style={{ fontSize: 12 }}>acerto até {data(m.dataLimite)}</div></td>
@@ -236,13 +251,27 @@ const COLUNAS_SOLIC_PECAS: ColunaExport<any>[] = [
   { titulo: 'Separada', valor: (i) => (i.separado ? `Sim${i.separadoPor ? ` (${i.separadoPor})` : ''}` : 'Não') },
 ];
 
+const situacaoPedido = (p: any) => (p.status === 'atendido' ? 'Atendido' : p.status === 'recusado' ? 'Recusado' : p.itens.some((i: any) => i.separado) ? 'Em separação' : 'Aguardando');
+const FILTRO_PEDIDOS = {
+  numero: (p: any) => p.numero,
+  revendedora: (p: any) => p.representante,
+  data: (p: any) => `${String(p.criadoEm ?? '')} ${dataHora(p.criadoEm)}`,
+  pecas: (p: any) => p.itens.reduce((t: number, i: any) => t + i.quantidade, 0),
+  separadas: (p: any) => p.itens.filter((i: any) => i.separado).length,
+  situacao: situacaoPedido,
+};
+
 function PedidosRepresentantes() {
   const qc = useQueryClient();
   const [status, setStatus] = useState('novo');
+  const [params, setParams] = useSearchParams();
+  const abertoId = params.get('pedido');
+  const abrir = (id: string | null) => { const n = new URLSearchParams(params); id ? n.set('pedido', id) : n.delete('pedido'); setParams(n); window.scrollTo({ top: 0 }); };
   const q = useQuery({ queryKey: ['pedidos-pecas', status], queryFn: () => api<any[]>(`/portal/admin/pedidos?status=${status}`) });
+  const listaPed = useFiltroColunas<any>(q.data ?? [], FILTRO_PEDIDOS, ['numero', 'pecas', 'separadas']);
   const responder = useMutation({
     mutationFn: (d: { id: string; status: 'atendido' | 'recusado'; resposta: string | null }) => api(`/portal/admin/pedidos/${d.id}`, { corpo: { status: d.status, resposta: d.resposta } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); abrir(null); },
   });
   const separar = useMutation({
     mutationFn: (d: { id: string; produtoId?: string; todos?: boolean; separado: boolean }) => api(`/portal/admin/pedidos/${d.id}/separado`, { corpo: { produtoId: d.produtoId, todos: d.todos, separado: d.separado } }),
@@ -254,7 +283,7 @@ function PedidosRepresentantes() {
   });
   const excluir = useMutation({
     mutationFn: (id: string) => api(`/portal/admin/pedidos/${id}`, { metodo: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); abrir(null); },
   });
   const botaoExcluir = (p: any) => pode('maletas', 'excluir') && !(p.tipo === 'venda' && p.status === 'atendido') && (
     <button className="botao claro" style={{ color: 'var(--erro)' }} disabled={excluir.isPending} onClick={() => window.confirm(`Excluir o pedido nº ${p.numero} de ${p.representante}?\n\nNão mexe no estoque. O pedido some daqui e do aplicativo da representante.`) && excluir.mutate(p.id)}>Excluir pedido</button>
@@ -272,7 +301,7 @@ function PedidosRepresentantes() {
   };
   const atenderVenda = useMutation({
     mutationFn: (d: { id: string; resposta: string | null }) => api<{ como: string }>(`/consultoras/pedidos-venda/${d.id}/atender`, { corpo: { resposta: d.resposta } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); abrir(null); },
   });
   return (
     <div className="coluna">
@@ -291,9 +320,49 @@ function PedidosRepresentantes() {
       )}
       {(responder.error || atenderVenda.error || reabrir.error) && <Erro erro={responder.error ?? atenderVenda.error ?? reabrir.error} />}
       {atenderVenda.data && <div className="aviso ok">Atendido: {atenderVenda.data.como}.</div>}
-      {q.isLoading ? <Carregando /> : !q.data?.length ? <div className="cartao vazio">Nenhum pedido.</div> : q.data.map((p) => (
+      {q.isLoading ? <Carregando /> : (() => {
+        const aberto = abertoId ? q.data?.find((p) => p.id === abertoId) : null;
+        if (abertoId && !aberto) return <div className="cartao coluna"><span>Este pedido não está mais nesta lista (pode ter sido atendido, recusado ou excluído).</span><button className="botao claro" style={{ alignSelf: 'flex-start' }} onClick={() => abrir(null)}>← Voltar para a lista</button></div>;
+        if (aberto) return cartaoPedido(aberto);
+        if (!q.data?.length) return <div className="cartao vazio">Nenhum pedido.</div>;
+        return (
+          <div className="cartao" style={{ padding: 0, overflowX: 'auto' }}>
+            <table className="tabela">
+              <thead><tr><th>Nº</th><th>Revendedora</th><th>Pagamento</th><th>Pedido em</th><th className="num">Peças</th><th className="num">Separadas</th><th>Situação</th><th /></tr>
+                {q.data.length > 1 && <LinhaFiltro celulas={['numero', 'revendedora', null, 'data', 'pecas', 'separadas', 'situacao', null]} numericas={['numero', 'pecas', 'separadas']} filtro={listaPed.filtro} setFiltro={listaPed.setFiltro} ordem={listaPed.ordem} ordenar={listaPed.ordenar} />}
+              </thead>
+              <tbody>
+                {listaPed.filtrados.map((p) => {
+                  const sep = p.itens.filter((i: any) => i.separado).length;
+                  const unid = p.itens.reduce((t: number, i: any) => t + i.quantidade, 0);
+                  const sit = p.status === 'atendido' ? ['ok', 'Atendido'] : p.status === 'recusado' ? ['erro', 'Recusado'] : sep ? ['alerta', 'Em separação'] : ['', 'Aguardando'];
+                  return (
+                    <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => abrir(p.id)}>
+                      <td><b>{p.numero}</b></td>
+                      <td>{p.representante}{p.tipo === 'venda' && <> <span className="etiqueta alerta">Venda</span></>}</td>
+                      <td><SeloPagamento pessoaId={p.pessoaId} /></td>
+                      <td>{dataHora(p.criadoEm)}</td>
+                      <td className="num">{unid}</td>
+                      <td className="num">{sep} de {p.itens.length}</td>
+                      <td><span className={`etiqueta ${sit[0]}`}>{sit[1]}</span></td>
+                      <td><button className="botao claro pequeno" onClick={(e) => { e.stopPropagation(); abrir(p.id); }}>Abrir</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()}
+    </div>
+  );
+
+  function cartaoPedido(p: any) {
+    return (
         <div key={p.id} className="cartao coluna" style={{ gap: 8 }}>
-          <div className="flex entre"><b>Pedido nº {p.numero} · <Link to={`/rede/${p.pessoaId}`}>{p.representante}</Link>{p.tipo === 'venda' && <> <span className="etiqueta alerta">Venda do catálogo</span></>}</b><span className="muted">{dataHora(p.criadoEm)}</span></div>
+          <button className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => abrir(null)}>← Voltar para a lista de pedidos</button>
+          <div className="flex entre" style={{ flexWrap: 'wrap', gap: 8 }}><div style={{ fontSize: 20 }}><b>Pedido nº {p.numero} · <Link to={`/rede/${p.pessoaId}`}>{p.representante}</Link></b>{p.tipo === 'venda' && <> <span className="etiqueta alerta">Venda do catálogo</span></>}</div><span className="muted">{dataHora(p.criadoEm)}</span></div>
+          <SeloPagamento pessoaId={p.pessoaId} detalhe />
           {p.tipo === 'venda' && <div className="aviso" style={{ margin: 0 }}>{p.entrega === 'frete' ? <>Enviar para a cliente (frete por conta dela): <b>{p.enderecoEntrega}</b></> : 'A consultora retira na Aritana.'} Ao atender, as peças entram na maleta aberta dela já como vendidas (cobradas no acerto).</div>}
           {(() => {
             const sep = p.itens.filter((i: any) => i.separado).length;
@@ -348,7 +417,6 @@ function PedidosRepresentantes() {
             </div>
           )}
         </div>
-      ))}
-    </div>
-  );
+    );
+  }
 }

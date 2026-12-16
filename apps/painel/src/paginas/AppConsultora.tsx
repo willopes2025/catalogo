@@ -12,6 +12,7 @@ export function AppConsultora() {
   return (
     <div className="coluna">
       <ConfigPortal />
+      <RegrasCatalogo />
       <Conteudos secao="treinamento" />
       <Conteudos secao="divulgacao" />
       <VendasEmCobranca />
@@ -162,6 +163,58 @@ function VendasEmCobranca() {
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+interface Regras { estoqueMinimo: number; categoriasOcultas: string[]; exigeFoto: boolean; cadastradoDesde: string | null; cadastradoAte: string | null; precoMinimo: number | null; precoMaximo: number | null }
+const reaisParaCentavos = (t: string) => (t.trim() === '' ? null : Math.round(Number(t.replace(/\./g, '').replace(',', '.')) * 100));
+const centavosParaTexto = (c: number | null) => (c == null ? '' : String(c / 100).replace('.', ','));
+
+/** Como o catálogo de onde as revendedoras pedem peças é montado. */
+function RegrasCatalogo() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['config', 'catalogo_revendedoras'], queryFn: () => api<Regras>('/configuracoes/chave/catalogo_revendedoras') });
+  const cats = useQuery({ queryKey: ['categorias'], queryFn: () => api<{ id: string; caminho: string }[]>('/produtos/categorias') });
+  const [v, setV] = useState<Regras | null>(null);
+  const [precoMin, setPrecoMin] = useState('');
+  const [precoMax, setPrecoMax] = useState('');
+  useEffect(() => { if (q.data) { setV(q.data); setPrecoMin(centavosParaTexto(q.data.precoMinimo)); setPrecoMax(centavosParaTexto(q.data.precoMaximo)); } }, [q.data]);
+  const atual = v && { ...v, precoMinimo: reaisParaCentavos(precoMin), precoMaximo: reaisParaCentavos(precoMax) };
+  const chave = JSON.stringify(atual);
+  const previa = useQuery({ queryKey: ['catalogo-previa', chave], enabled: !!atual, queryFn: () => api<{ pecas: number; unidades: number; semFoto: number; separadas: number }>('/portal/admin/catalogo/previa', { metodo: 'POST', corpo: atual }) });
+  const salvar = useMutation({ mutationFn: () => api('/configuracoes/chave/catalogo_revendedoras', { metodo: 'PUT', corpo: atual }), onSuccess: () => qc.invalidateQueries({ queryKey: ['config', 'catalogo_revendedoras'] }) });
+  if (!v) return <Carregando />;
+  const oculta = new Set(v.categoriasOcultas);
+  return (
+    <div className="cartao form">
+      <div className="secao">Catálogo das revendedoras</div>
+      <p className="muted l4" style={{ margin: 0 }}>Escolha quais peças aparecem no catálogo de onde as revendedoras fazem os pedidos (app e link de pedido). Só entram peças ativas, marcadas para o catálogo e com estoque livre. Peça já pedida por uma revendedora fica separada para ela e sai do catálogo das outras até o pedido ser atendido, recusado ou excluído.</p>
+      <Campo rotulo="Mostrar só peças com pelo menos" className="l1" ajuda="unidades livres em estoque"><input type="number" min={1} value={v.estoqueMinimo} onChange={(e) => setV({ ...v, estoqueMinimo: Math.max(1, Number(e.target.value) || 1) })} /></Campo>
+      <Campo rotulo="Fotos" className="l1"><select value={v.exigeFoto ? 'sim' : 'nao'} onChange={(e) => setV({ ...v, exigeFoto: e.target.value === 'sim' })}><option value="nao">Com ou sem foto</option><option value="sim">Só peças com foto</option></select></Campo>
+      <Campo rotulo="Cadastradas a partir de" className="l1"><input type="date" value={v.cadastradoDesde ?? ''} onChange={(e) => setV({ ...v, cadastradoDesde: e.target.value || null })} /></Campo>
+      <Campo rotulo="Cadastradas até" className="l1"><input type="date" value={v.cadastradoAte ?? ''} onChange={(e) => setV({ ...v, cadastradoAte: e.target.value || null })} /></Campo>
+      <Campo rotulo="Preço a partir de (R$)" className="l1"><input inputMode="decimal" value={precoMin} onChange={(e) => setPrecoMin(e.target.value)} placeholder="sem mínimo" /></Campo>
+      <Campo rotulo="Preço até (R$)" className="l1"><input inputMode="decimal" value={precoMax} onChange={(e) => setPrecoMax(e.target.value)} placeholder="sem máximo" /></Campo>
+      <div className="l4">
+        <div style={{ fontWeight: 600, marginBottom: 6 }}>Categorias que aparecem</div>
+        <div className="flex" style={{ gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="botao claro pequeno" onClick={() => setV({ ...v, categoriasOcultas: [] })}>Marcar todas</button>
+          <button type="button" className="botao claro pequeno" onClick={() => setV({ ...v, categoriasOcultas: (cats.data ?? []).map((c) => c.id) })}>Desmarcar todas</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '2px 12px', maxHeight: 260, overflow: 'auto', border: '1px solid var(--linha)', borderRadius: 8, padding: 8 }}>
+          {(cats.data ?? []).map((c) => (
+            <label key={c.id} className="check" style={{ margin: 0 }}>
+              <input type="checkbox" checked={!oculta.has(c.id)} onChange={(e) => setV({ ...v, categoriasOcultas: e.target.checked ? v.categoriasOcultas.filter((x) => x !== c.id) : [...v.categoriasOcultas, c.id] })} /> {c.caminho}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="l4 aviso" style={{ margin: 0 }}>
+        {previa.data ? <>Com estas regras, <b>{previa.data.pecas.toLocaleString('pt-BR')} peças</b> ({previa.data.unidades.toLocaleString('pt-BR')} unidades) aparecem no catálogo.{!v.exigeFoto && previa.data.semFoto > 0 && <> {previa.data.semFoto.toLocaleString('pt-BR')} delas estão sem foto.</>}{previa.data.separadas > 0 && <> {previa.data.separadas.toLocaleString('pt-BR')} unidades estão separadas em pedidos aguardando.</>}</> : 'Calculando quantas peças aparecem…'}
+      </div>
+      {salvar.error && <div className="l4"><Erro erro={salvar.error} /></div>}
+      <div className="l4 flex"><button className="botao" disabled={!pode('configuracoes', 'editar') || salvar.isPending} onClick={() => salvar.mutate()}>Salvar regras do catálogo</button>{salvar.isSuccess && <span className="muted">Salvo.</span>}</div>
     </div>
   );
 }

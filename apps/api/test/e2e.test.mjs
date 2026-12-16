@@ -6990,3 +6990,64 @@ test('permissões: "Minha mesa" é módulo próprio; grupo antigo segue o Iníci
   token = salvo;
   assert.equal(r2.status, 403, 'mesa desmarcada: sem acesso');
 });
+
+test('catálogo das revendedoras: regras de montagem, peça pedida fica separada, pagamento pendente trava a maleta e correção da maquininha', async () => {
+  const repT = (await ok('GET', '/pessoas?tipo=representante&status=ativo')).itens[0];
+  assert.ok(repT, 'precisa de uma representante ativa');
+  const p = await ok('POST', '/produtos', { referencia: 'RSV-E2E', descricao: 'Anel Reserva Carrinho E2E', preco: 5000, custo: 1000, exibeCatalogo: true });
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 2 }] });
+  const salvo = token;
+  const noCatalogo = async () => { const t = token; token = ''; const c = await ok('GET', '/portal/pedido-avulso/catalogo?busca=Reserva%20Carrinho'); token = t; return c.itens.some((x) => x.id === p.id); };
+  assert.ok(await noCatalogo());
+  // Regras: só peças com foto (esta não tem) e estoque mínimo acima do que tem → some do catálogo.
+  const padrao = await ok('GET', '/configuracoes/chave/catalogo_revendedoras');
+  await ok('PUT', '/configuracoes/chave/catalogo_revendedoras', { ...padrao, exigeFoto: true });
+  assert.ok(!(await noCatalogo()), 'sem foto não aparece');
+  await ok('PUT', '/configuracoes/chave/catalogo_revendedoras', { ...padrao, estoqueMinimo: 3 });
+  assert.ok(!(await noCatalogo()), 'menos que o mínimo não aparece');
+  const prev = await ok('POST', '/portal/admin/catalogo/previa', { ...padrao });
+  assert.ok(prev.pecas > 0 && 'semFoto' in prev);
+  await ok('PUT', '/configuracoes/chave/catalogo_revendedoras', padrao);
+  assert.ok(await noCatalogo());
+  // Pediu as 2: ficam separadas para ela, somem do catálogo e outro pedido da mesma peça é recusado.
+  const link = await ok('POST', `/portal/gerar-link/${repT.id}`);
+  token = '';
+  token = (await ok('POST', `/portal/link/${link.token}`)).token;
+  const ped = await ok('POST', '/portal/pedidos', { itens: [{ produtoId: p.id, quantidade: 2 }] });
+  const outro = await chamar('POST', '/portal/pedidos', { itens: [{ produtoId: p.id, quantidade: 1 }] });
+  assert.equal(outro.status, 400);
+  assert.match(JSON.stringify(outro.dados), /não estão mais disponíveis/);
+  token = salvo;
+  assert.ok(!(await noCatalogo()), 'separada não aparece para outra');
+  const pedido = (await ok('GET', '/portal/admin/pedidos')).find((x) => x.numero === ped.numero);
+  await ok('POST', `/portal/admin/pedidos/${pedido.id}`, { status: 'recusado', resposta: 'teste de reserva' });
+  assert.ok(await noCatalogo(), 'recusado devolve a peça ao catálogo');
+
+  // Pagamento vencido e não pago: PAGAMENTO PENDENTE e a maleta não sai sem autorização.
+  const emp = (await ok('GET', '/empresas'))[0];
+  const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+  const [t] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', pessoaId: repT.id, descricao: 'Acerto vencido E2E', valor: 12345, vencimento: ontem }).then((x) => (Array.isArray(x) ? x : [x]));
+  const sit = await ok('GET', `/portal/admin/situacao-pagamento?ids=${repT.id}`);
+  assert.equal(sit[repT.id].situacao, 'pendente');
+  assert.ok(sit[repT.id].vencido >= 12345);
+  const hist = await ok('GET', `/pessoas/${repT.id}/pagamentos`);
+  assert.ok(hist.some((x) => x.id === t.id && x.status === 'aberto'), 'histórico de pagamentos traz a parcela vencida');
+  const travada = await chamar('POST', '/maletas', { representanteId: repT.id, origemId: ctx.deposito.id, entrega: 'retirada', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }] });
+  assert.equal(travada.status, 400);
+  assert.equal(travada.dados.codigo, 'pagamento_pendente');
+  const liberada = await chamar('POST', '/maletas', { representanteId: repT.id, origemId: ctx.deposito.id, entrega: 'retirada', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], liberarPendencia: { motivo: 'vai pagar amanhã' } });
+  assert.notEqual(liberada.dados?.codigo, 'pagamento_pendente', 'com autorização passa da trava de pagamento');
+  await ok('POST', `/financeiro/titulos/${t.id}/cancelar`, { motivo: 'teste' });
+  if (liberada.status < 300) await chamar('POST', `/maletas/${liberada.dados.id}/cancelar`, { motivo: 'teste' });
+
+  // Venda lançada no cartão: corrige maquininha e bandeira depois (conciliação).
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }] });
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'credito', valor: p.preco, parcelas: 1, maquininha: 'Stone' }] });
+  const det = await ok('GET', `/vendas/${v.id}`);
+  await ok('PATCH', `/vendas/${v.id}/pagamentos/${det.pagamentos[0].id}`, { maquininha: 'PagBank', bandeira: 'Visa' });
+  const depois = await ok('GET', `/vendas/${v.id}`);
+  assert.deepEqual([depois.pagamentos[0].maquininha, depois.pagamentos[0].bandeira], ['PagBank', 'Visa']);
+  const tits = await ok('GET', `/financeiro/titulos?busca=${encodeURIComponent(`Venda nº ${v.numero}`)}`);
+  const lista = Array.isArray(tits) ? tits : tits.itens;
+  assert.ok(lista.some((x) => /PagBank · Visa/.test(x.descricao)), 'a parcela no financeiro leva a correção');
+});

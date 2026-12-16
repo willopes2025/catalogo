@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { SeloPagamento } from '../componentes/SeloPagamento';
+import { HistoricoPagamentos } from '../componentes/HistoricoPagamentos';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HistoricoRede } from './indicadores/Historico';
 import { BlocoAgenda } from './BlocoAgenda';
@@ -284,6 +286,7 @@ export function FichaRepresentante() {
       />
       {salvar.isSuccess && <div className="aviso ok" style={{ marginBottom: 12 }}>Cadastro salvo.</div>}
       {salvar.error && <div style={{ marginBottom: 12 }}><Erro erro={salvar.error} /></div>}
+      {!nova && <div style={{ marginBottom: 12 }}><SeloPagamento pessoaId={id} detalhe /></div>}
       <Abas
         ativa={aba}
         mudar={setAba}
@@ -393,14 +396,7 @@ export function FichaRepresentante() {
             <DocumentosPessoa pessoa={f} />
           </>
         )}
-        {aba === 'financeiro' && (
-          f.titulos?.length ? (
-            <table className="tabela">
-              <thead><tr><th>Descrição</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th></tr></thead>
-              <tbody>{f.titulos.map((t: any) => <tr key={t.id}><td>{t.descricao}</td><td>{data(t.vencimento)}</td><td className="num">{reais(t.valor)}</td><td><span className={`etiqueta ${t.status === 'pago' ? 'ok' : 'alerta'}`}>{t.status}</span></td></tr>)}</tbody>
-            </table>
-          ) : <p className="muted">Nenhum título.</p>
-        )}
+        {aba === 'financeiro' && f.id && <HistoricoPagamentos pessoaId={f.id} />}
         {aba === 'financeiro' && f.id && <BoletosPessoa pessoaId={f.id} titulos={f.titulos} />}
       </div>
     </>

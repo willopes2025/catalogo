@@ -16,7 +16,8 @@ export interface ItemLido {
   quantidade: number;
 }
 
-const COLUNAS = { codigo: (i: ItemLido) => `${i.codigoBarras} ${i.referencia}`, descricao: (i: ItemLido) => i.descricao };
+const COLUNAS = { codigo: (i: ItemLido) => i.codigoBarras, ref: (i: ItemLido) => i.referencia, descricao: (i: ItemLido) => i.descricao, preco: (i: ItemLido) => i.preco / 100, qtd: (i: ItemLido) => i.quantidade, total: (i: ItemLido) => (i.preco * i.quantidade) / 100 };
+const NUMERICAS = ['preco', 'qtd', 'total'];
 
 /**
  * Campo do leitor de código de barras: a peça é bipada (o leitor "digita" o código e aperta Enter)
@@ -50,7 +51,7 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
   const [erro, setErro] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
-  const tabela = useFiltroColunas(itens, COLUNAS);
+  const tabela = useFiltroColunas(itens, COLUNAS, NUMERICAS);
   // Lista esvaziou (registrou a entrada, finalizou a venda…): cursor de volta no leitor para a próxima peça.
   const tinha = useRef(itens.length);
   useEffect(() => {
@@ -117,7 +118,7 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
         <table className="tabela leitor-tabela">
           <thead>
             <tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Qtd.</th><th className="num">Total</th><th></th></tr>
-            {itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', null, 'descricao', null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />}
+            {itens.length > 1 && <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'preco', 'qtd', 'total', null]} numericas={NUMERICAS} filtro={tabela.filtro} setFiltro={tabela.setFiltro} ordem={tabela.ordem} ordenar={tabela.ordenar} />}
           </thead>
           <tbody>
             {tabela.filtrados.map((i) => (

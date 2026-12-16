@@ -154,7 +154,7 @@ export class HabilitacaoService implements OnApplicationBootstrap {
   }
 
   /** Quem autoriza: o próprio usuário (se for da diretoria/gerência) ou quem digitou o login dela na hora. */
-  private async autorizador(u: UsuarioLogado, cred?: { email: string; senha: string }): Promise<UsuarioLogado> {
+  async autorizador(u: UsuarioLogado, cred?: { email: string; senha: string }): Promise<UsuarioLogado> {
     if (!cred?.email) {
       if (await this.podeGestao(u)) return u;
       throw new ForbiddenException('Só a diretoria ou a gerência autoriza. Peça para uma delas digitar o login dela aqui.');

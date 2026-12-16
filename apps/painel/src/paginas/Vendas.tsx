@@ -211,7 +211,7 @@ export function DetalheVenda() {
             {v.frete > 0 && <div className="resumo-linha"><span>Frete</span><span>{reais(v.frete)}</span></div>}
             {v.acrescimo > 0 && <div className="resumo-linha"><span>Acréscimo</span><span>{reais(v.acrescimo)}</span></div>}
             <div className="resumo-linha total"><span>Total</span><span>{reais(v.total)}</span></div>
-            {v.pagamentos.map((p: any) => <div key={p.id} className="resumo-linha"><span className="muted">{nomeForma(p.forma)}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}{p.maquininha ? ` · ${p.maquininha}` : ''}</span><span>{reais(p.valor)}</span></div>)}
+            {v.pagamentos.map((p: any) => <PagamentoDaVenda key={p.id} p={p} venda={v} />)}
             {v.troco > 0 && <div className="resumo-linha"><span className="muted">Troco</span><span>{reais(v.troco)}</span></div>}
           </div>
           {ativa && <EnviarParaCliente vendaId={id!} />}
@@ -328,6 +328,43 @@ function TrocarLocal({ vendaId, localAtual, nomeAtual }: { vendaId: string; loca
         {/não tem estoque/.test((trocar.error as Error | null)?.message ?? '') && <button className="botao perigo" disabled={trocar.isPending} onClick={() => trocar.mutate(true)}>Trocar mesmo sem estoque (fica negativo)</button>}
         <button className="botao claro" disabled={trocar.isPending} onClick={() => setAberto(false)}>Voltar</button>
       </div>
+    </div>
+  );
+}
+
+const BANDEIRAS_CARTAO = ['Visa', 'Mastercard', 'Elo', 'Hipercard', 'American Express', 'Outra'];
+
+/** Linha de pagamento da venda, com a correção de maquininha, bandeira e conta (para a conciliação bater). */
+function PagamentoDaVenda({ p, venda }: { p: any; venda: any }) {
+  const qc = useQueryClient();
+  const [editando, setEditando] = useState(false);
+  const cartao = p.forma === 'debito' || p.forma === 'credito';
+  const corrigivel = (cartao || p.forma === 'pix') && venda.status !== 'cancelada' && pode(venda.tipo === 'revenda' ? 'revenda' : 'vendas', 'editar');
+  const regras = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<{ maquininhas: string[] }>('/configuracoes/regras-venda'), enabled: editando });
+  const contas = useQuery({ queryKey: ['vendas', 'contas-pix', venda.localId], queryFn: () => api<{ id: string; nome: string }[]>(`/vendas/contas-pix?localId=${venda.localId}`), enabled: editando && p.forma === 'pix' && !!venda.localId });
+  const [maq, setMaq] = useState<string>(p.maquininha ?? '');
+  const [band, setBand] = useState<string>(p.bandeira ?? '');
+  const [conta, setConta] = useState<string>(p.contaId ?? '');
+  const salvar = useMutation({
+    mutationFn: () => api(`/vendas/${venda.id}/pagamentos/${p.id}`, { metodo: 'PATCH', corpo: { maquininha: maq || null, ...(cartao ? { bandeira: band || null } : {}), ...(p.forma === 'pix' ? { contaId: conta || null } : {}) } }),
+    onSuccess: () => { setEditando(false); qc.invalidateQueries({ queryKey: ['venda', venda.id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
+  });
+  const maquininhas = [...new Set([...(regras.data?.maquininhas ?? []), ...(p.maquininha ? [p.maquininha] : [])])];
+  return (
+    <div className="coluna" style={{ gap: 4 }}>
+      <div className="resumo-linha">
+        <span className="muted">{nomeForma(p.forma)}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}{p.maquininha ? ` · ${p.maquininha}` : ''}{p.bandeira ? ` · ${p.bandeira}` : ''}{corrigivel && !editando && <> · <button className="link" style={{ fontSize: 12 }} onClick={() => setEditando(true)}>corrigir</button></>}</span>
+        <span>{reais(p.valor)}</span>
+      </div>
+      {editando && (
+        <div className="coluna" style={{ gap: 6, padding: 8, border: '1px solid var(--linha)', borderRadius: 8 }}>
+          <select value={maq} onChange={(e) => setMaq(e.target.value)}><option value="">{p.forma === 'pix' ? 'Pix direto na conta' : 'Maquininha'}</option>{maquininhas.map((m) => <option key={m} value={m}>{p.forma === 'pix' ? `QR Code ${m}` : m}</option>)}</select>
+          {cartao && <select value={band} onChange={(e) => setBand(e.target.value)}><option value="">Bandeira</option>{BANDEIRAS_CARTAO.map((b) => <option key={b}>{b}</option>)}</select>}
+          {p.forma === 'pix' && !maq && <select value={conta} onChange={(e) => setConta(e.target.value)}><option value="">Conta do Pix (padrão)</option>{contas.data?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>}
+          {salvar.error && <Erro erro={salvar.error} />}
+          <div className="flex" style={{ gap: 6 }}><button className="botao pequeno" disabled={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</button><button className="botao claro pequeno" onClick={() => setEditando(false)}>Cancelar</button></div>
+        </div>
+      )}
     </div>
   );
 }

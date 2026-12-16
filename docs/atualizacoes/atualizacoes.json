@@ -1,7 +1,44 @@
 {
-  "atualizadoEm": "2026-12-15T19:05:00-03:00",
+  "atualizadoEm": "2026-12-16T17:40:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-16",
+      "itens": [
+        {
+          "area": "Maletas",
+          "texto": "Solicitações das representantes: agora abre uma lista com nº, nome, situação do pagamento, data, peças, separadas e situação do pedido (Aguardando, Em separação, Atendido, Recusado). Ao clicar, o pedido abre sozinho na tela, com o nome dela em destaque; ao montar a maleta, recusar ou excluir, volta para a lista."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Peça pedida pela revendedora fica separada para ela (como no carrinho): sai do catálogo das outras e ninguém mais consegue pedir. Volta para o estoque se o pedido for recusado, excluído ou marcado como atendido sem montar maleta; montando a maleta, sai de vez."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Configurações › App da consultora › Catálogo das revendedoras: escolha o que aparece no catálogo de onde elas pedem: estoque mínimo (ex.: só peças com 2 ou mais), categorias (ex.: tirar bijuteria), só peças com foto, data de cadastro e faixa de preço. A tela mostra na hora quantas peças entram com as regras escolhidas."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Selo de pagamento da revendedora: PAGAMENTO PENDENTE (parcela vencida e não paga), PAGAMENTO A VENCER (parcelas futuras) ou PAGAMENTO EM DIA. Aparece nas solicitações, na lista de Baixados (com filtro), na ficha dela e ao montar a maleta."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Montar maleta de quem está com pagamento pendente fica travado. Para liberar (ex.: kit fica na loja até o acerto), alguém da diretoria ou gerência autoriza com o próprio login e o motivo; fica registrado."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda já lançada: dá para corrigir a maquininha, a bandeira do cartão e a conta do Pix (\"corrigir\" ao lado do pagamento, dentro da venda), para a conciliação bater. A parcela no financeiro é corrigida junto."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Tabelas do pedido (conferência, acerto, detalhe do pedido, montagem e solicitações): filtro em todas as colunas, inclusive preço, vendida, devolvida e perdida (aceita número exato, >0, <50 ou faixa 10-50), e botão para ordenar cada coluna (A→Z, Z→A, menor→maior, maior→menor). Na lista de pedidos, também dá para filtrar peças, valor, vendido, datas e pagamento."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Ficha da revendedora (aba Financeiro) e ficha do cliente: histórico de pagamentos com três quadros (Vencidas, A vencer e Pagas), com data e forma do pagamento e o link do boleto ou Pix no Asaas."
+        }
+      ]
+    },
     {
       "data": "2026-12-15",
       "itens": [

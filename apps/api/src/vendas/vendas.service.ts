@@ -257,6 +257,42 @@ export class VendasService {
     });
   }
 
+  /**
+   * Corrige como uma forma de pagamento foi recebida (maquininha, bandeira, conta do Pix) numa venda já lançada,
+   * para a conciliação bater. Não muda valores nem a forma: isso continua sendo cancelar e lançar de novo.
+   */
+  async corrigirPagamento(vendaId: string, pagamentoId: string, d: { maquininha?: string | null; bandeira?: string | null; contaId?: string | null }, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, vendaId));
+      if (!v) throw new NotFoundException('Venda não encontrada.');
+      if (v.status === 'cancelada') throw new BadRequestException('Venda cancelada não muda.');
+      const pags = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, vendaId));
+      const p = pags.find((x) => x.id === pagamentoId);
+      if (!p) throw new NotFoundException('Pagamento não encontrado nesta venda.');
+      const cartao = p.forma === 'debito' || p.forma === 'credito';
+      if (!cartao && p.forma !== 'pix') throw new BadRequestException('Só pagamentos em cartão ou Pix têm maquininha, bandeira ou conta para corrigir.');
+      const [local] = await tx.select({ empresaId: locaisEstoque.empresaId }).from(locaisEstoque).where(eq(locaisEstoque.id, v.localId));
+      const maquininha = d.maquininha !== undefined ? d.maquininha?.trim() || null : p.maquininha;
+      const bandeira = cartao ? (d.bandeira !== undefined ? d.bandeira?.trim() || null : p.bandeira) : null;
+      let contaId = p.contaId;
+      if (p.forma === 'pix' && (d.contaId !== undefined || d.maquininha !== undefined)) {
+        contaId = (await contaDoPix(tx, local.empresaId, d.contaId ?? null, d.contaId ? null : maquininha)) ?? (await contaDaVenda(tx, local.empresaId, 'pix'));
+      }
+      await tx.update(vendaPagamentos).set({ maquininha, bandeira, contaId }).where(eq(vendaPagamentos.id, p.id));
+      // As parcelas desta forma no financeiro levam a mesma correção (só dá para saber quais são quando a forma aparece uma vez na venda).
+      if (pags.filter((x) => x.forma === p.forma).length === 1) {
+        const ts = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, vendaId), eq(titulos.formaPagamento, p.forma)));
+        for (const t of ts) {
+          const n = t.totalParcelas ?? 1;
+          const descricao = `Venda nº ${v.numero} · ${NOME_FORMA[p.forma as Forma]}${n > 1 ? ` (${t.parcela}/${n})` : ''}${maquininha ? ` · ${maquininha}` : ''}${bandeira ? ` · ${bandeira}` : ''}`;
+          await tx.update(titulos).set({ descricao, ...(p.forma === 'pix' && t.status === 'pago' ? { contaId } : {}) }).where(eq(titulos.id, t.id));
+        }
+      }
+      await this.auditoria.registrar({ usuarioId, acao: 'corrigir_pagamento_venda', entidade: 'venda', entidadeId: vendaId, dados: { forma: p.forma, antes: { maquininha: p.maquininha, bandeira: p.bandeira, contaId: p.contaId }, depois: { maquininha, bandeira, contaId } } }, tx);
+      return { ok: true };
+    });
+  }
+
   async obter(id: string) {
     const [v] = await this.db
       .select({ v: vendas, cliente: pessoas.nome, clienteDocumento: pessoas.documento, local: locaisEstoque.nome, freelancer: freelancers.nome, vendedor: sql<string | null>`(select nome from usuarios where id = ${vendas.vendedorId})`, cadastradoPor: sql<string | null>`(select nome from usuarios where id = ${vendas.cadastradoPor})` })
