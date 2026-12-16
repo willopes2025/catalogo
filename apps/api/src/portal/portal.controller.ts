@@ -667,9 +667,9 @@ export class PortalController {
       .limit(200);
     // Foto de cada peça (para separar no estoque olhando a peça).
     const ids = [...new Set(lista.flatMap((p) => p.itens.map((i) => i.produtoId)))];
-    const fotos = new Map<string, { foto: string | null; codigoBarras: string }>();
-    if (ids.length) for (const x of await this.db.select({ id: produtos.id, fotos: produtos.fotos, codigoBarras: produtos.codigoBarras }).from(produtos).where(inArray(produtos.id, ids))) fotos.set(x.id, { foto: x.fotos?.[0] ?? null, codigoBarras: x.codigoBarras });
-    return lista.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, foto: fotos.get(i.produtoId)?.foto ?? null, codigoBarras: fotos.get(i.produtoId)?.codigoBarras ?? null })) }));
+    const fotos = new Map<string, { foto: string | null; codigoBarras: string; preco: number }>();
+    if (ids.length) for (const x of await this.db.select({ id: produtos.id, fotos: produtos.fotos, codigoBarras: produtos.codigoBarras, preco: produtos.preco }).from(produtos).where(inArray(produtos.id, ids))) fotos.set(x.id, { foto: x.fotos?.[0] ?? null, codigoBarras: x.codigoBarras, preco: x.preco });
+    return lista.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, foto: fotos.get(i.produtoId)?.foto ?? null, codigoBarras: fotos.get(i.produtoId)?.codigoBarras ?? null, preco: fotos.get(i.produtoId)?.preco ?? null })) }));
   }
 
   /** Marca (ou desmarca) a peça do pedido como já separada fisicamente no estoque. */

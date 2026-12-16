@@ -257,6 +257,7 @@ const FILTRO_PEDIDOS = {
   revendedora: (p: any) => p.representante,
   data: (p: any) => `${String(p.criadoEm ?? '')} ${dataHora(p.criadoEm)}`,
   pecas: (p: any) => p.itens.reduce((t: number, i: any) => t + i.quantidade, 0),
+  valor: (p: any) => p.itens.reduce((t: number, i: any) => t + (i.preco ?? 0) * i.quantidade, 0) / 100,
   separadas: (p: any) => p.itens.filter((i: any) => i.separado).length,
   situacao: situacaoPedido,
 };
@@ -268,7 +269,7 @@ function PedidosRepresentantes() {
   const abertoId = params.get('pedido');
   const abrir = (id: string | null) => { const n = new URLSearchParams(params); id ? n.set('pedido', id) : n.delete('pedido'); setParams(n); window.scrollTo({ top: 0 }); };
   const q = useQuery({ queryKey: ['pedidos-pecas', status], queryFn: () => api<any[]>(`/portal/admin/pedidos?status=${status}`) });
-  const listaPed = useFiltroColunas<any>(q.data ?? [], FILTRO_PEDIDOS, ['numero', 'pecas', 'separadas']);
+  const listaPed = useFiltroColunas<any>(q.data ?? [], FILTRO_PEDIDOS, ['numero', 'pecas', 'valor', 'separadas']);
   const responder = useMutation({
     mutationFn: (d: { id: string; status: 'atendido' | 'recusado'; resposta: string | null }) => api(`/portal/admin/pedidos/${d.id}`, { corpo: { status: d.status, resposta: d.resposta } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['pedidos-pecas'] }); abrir(null); },
@@ -328,8 +329,8 @@ function PedidosRepresentantes() {
         return (
           <div className="cartao" style={{ padding: 0, overflowX: 'auto' }}>
             <table className="tabela">
-              <thead><tr><th>Nº</th><th>Revendedora</th><th>Pagamento</th><th>Pedido em</th><th className="num">Peças</th><th className="num">Separadas</th><th>Situação</th><th /></tr>
-                {q.data.length > 1 && <LinhaFiltro celulas={['numero', 'revendedora', null, 'data', 'pecas', 'separadas', 'situacao', null]} numericas={['numero', 'pecas', 'separadas']} filtro={listaPed.filtro} setFiltro={listaPed.setFiltro} ordem={listaPed.ordem} ordenar={listaPed.ordenar} />}
+              <thead><tr><th>Nº</th><th>Revendedora</th><th>Pagamento</th><th>Pedido em</th><th className="num">Peças</th><th className="num">Valor</th><th className="num">Separadas</th><th>Situação</th><th /></tr>
+                {q.data.length > 1 && <LinhaFiltro celulas={['numero', 'revendedora', null, 'data', 'pecas', 'valor', 'separadas', 'situacao', null]} numericas={['numero', 'pecas', 'valor', 'separadas']} filtro={listaPed.filtro} setFiltro={listaPed.setFiltro} ordem={listaPed.ordem} ordenar={listaPed.ordenar} />}
               </thead>
               <tbody>
                 {listaPed.filtrados.map((p) => {
@@ -343,6 +344,7 @@ function PedidosRepresentantes() {
                       <td><SeloPagamento pessoaId={p.pessoaId} /></td>
                       <td>{dataHora(p.criadoEm)}</td>
                       <td className="num">{unid}</td>
+                      <td className="num">{reais(p.itens.reduce((t: number, i: any) => t + (i.preco ?? 0) * i.quantidade, 0))}</td>
                       <td className="num">{sep} de {p.itens.length}</td>
                       <td><span className={`etiqueta ${sit[0]}`}>{sit[1]}</span></td>
                       <td><button className="botao claro pequeno" onClick={(e) => { e.stopPropagation(); abrir(p.id); }}>Abrir</button></td>
@@ -371,7 +373,7 @@ function PedidosRepresentantes() {
               <>
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tabela">
-                    <thead><tr><th style={{ width: 70 }}>Separada</th><th style={{ width: 70 }}>Foto</th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Qtd.</th></tr></thead>
+                    <thead><tr><th style={{ width: 70 }}>Separada</th><th style={{ width: 70 }}>Foto</th><th>Código</th><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Qtd.</th><th className="num">Total</th></tr></thead>
                     <tbody>
                       {p.itens.map((i: any) => (
                         <tr key={i.produtoId} style={i.separado ? { background: 'var(--ok-fundo, #eaf5ea)' } : undefined}>
@@ -382,10 +384,13 @@ function PedidosRepresentantes() {
                           <td>{i.codigoBarras ?? '—'}</td>
                           <td>{i.referencia}</td>
                           <td>{i.descricao}{i.separado && i.separadoPor && <div className="muted" style={{ fontSize: 12 }}>Separada por {i.separadoPor}{i.separadoEm ? ` em ${dataHora(i.separadoEm)}` : ''}</div>}</td>
+                          <td className="num">{i.preco != null ? reais(i.preco) : '—'}</td>
                           <td className="num">{i.quantidade}</td>
+                          <td className="num">{i.preco != null ? reais(i.preco * i.quantidade) : '—'}</td>
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot><tr><td colSpan={5}><b>Total do pedido</b>{sep > 0 && <span className="muted"> · separadas: {reais(p.itens.filter((i: any) => i.separado).reduce((t: number, i: any) => t + (i.preco ?? 0) * i.quantidade, 0))}</span>}</td><td /><td className="num"><b>{p.itens.reduce((t: number, i: any) => t + i.quantidade, 0)}</b></td><td className="num"><b>{reais(p.itens.reduce((t: number, i: any) => t + (i.preco ?? 0) * i.quantidade, 0))}</b></td></tr></tfoot>
                   </table>
                 </div>
                 <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

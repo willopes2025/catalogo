@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-16T17:40:00-03:00",
+  "atualizadoEm": "2026-12-16T18:05:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -36,6 +36,10 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Ficha da revendedora (aba Financeiro) e ficha do cliente: histórico de pagamentos com três quadros (Vencidas, A vencer e Pagas), com data e forma do pagamento e o link do boleto ou Pix no Asaas."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Valor das peças no pedido: no app e no link de pedido, a revendedora vê o preço de cada peça, o total de cada linha e o total do pedido enquanto escolhe. Nas Solicitações das representantes, a separação mostra preço, total por peça e total do pedido (e quanto já foi separado), e a lista ganhou a coluna Valor, com filtro e ordenação."
         }
       ]
     },

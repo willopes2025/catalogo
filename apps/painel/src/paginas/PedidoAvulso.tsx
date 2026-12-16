@@ -41,6 +41,7 @@ export function PedidoAvulso() {
   const itens = q.data?.pages.flatMap((p) => p.itens) ?? [];
   const categorias = q.data?.pages[0]?.categorias ?? [];
   const qtd = Object.values(carrinho).reduce((a, c) => a + c.q, 0);
+  const valorPedido = Object.values(carrinho).reduce((a, c) => a + (c.item.preco ?? 0) * c.q, 0);
   const mudar = (item: Peca, d: number) => {
     const n = Math.max(0, Math.min(50, (carrinho[item.id]?.q ?? 0) + d));
     const novo = { ...carrinho };
@@ -100,14 +101,14 @@ export function PedidoAvulso() {
             </div>
             {q.data && !itens.length && <div className="p-cartao p-suave">Nenhuma peça encontrada.</div>}
             {q.hasNextPage && <button className="p-botao claro" style={{ marginTop: 12 }} disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Carregando…' : 'Ver mais peças'}</button>}
-            {qtd > 0 && <div className="p-rodape-fixo"><b>{qtd} peça(s) escolhida(s)</b><button className="p-botao" onClick={() => { setRevisar(true); window.scrollTo(0, 0); }}>Revisar e enviar</button></div>}
+            {qtd > 0 && <div className="p-rodape-fixo"><b>{qtd} peça(s) · {reais(valorPedido)}</b><button className="p-botao" onClick={() => { setRevisar(true); window.scrollTo(0, 0); }}>Revisar e enviar</button></div>}
           </>
         ) : (
           <div className="p-col" style={{ maxWidth: 560, margin: '0 auto' }}>
             {Object.values(carrinho).map(({ item, q: n }) => (
               <div key={item.id} className="p-cartao p-linha" style={{ gap: 10, padding: '10px 12px' }}>
                 {item.foto ? <img src={item.foto} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8 }} /> : null}
-                <span style={{ flex: 1 }}>{item.descricao}<br /><span className="p-suave">ref. {item.referencia}</span></span>
+                <span style={{ flex: 1 }}>{item.descricao}<br /><span className="p-suave">ref. {item.referencia} · {reais(item.preco ?? 0)}{n > 1 ? ` · ${reais((item.preco ?? 0) * n)}` : ''}</span></span>
                 <div className="p-contador"><button onClick={() => mudar(item, -1)}>−</button><span>{n}</span><button onClick={() => mudar(item, 1)}>+</button></div>
               </div>
             ))}
@@ -121,7 +122,7 @@ export function PedidoAvulso() {
               <span className="p-suave" style={{ fontSize: 12 }}>Usamos nome e CPF só para achar o seu cadastro de representante.</span>
             </div>
             {erro && <div className="p-aviso erro">{erro}</div>}
-            <button className="p-botao" disabled={!qtd || nome.trim().length < 3 || cpf.replace(/\D/g, '').length !== 11 || enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Enviando…' : `Enviar pedido (${qtd} peça(s))`}</button>
+            <button className="p-botao" disabled={!qtd || nome.trim().length < 3 || cpf.replace(/\D/g, '').length !== 11 || enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Enviando…' : `Enviar pedido (${qtd} peça(s) · ${reais(valorPedido)})`}</button>
             <button className="p-link" onClick={() => setRevisar(false)}>Continuar escolhendo</button>
           </div>
         )}

@@ -352,6 +352,7 @@ function Pedir() {
     onSuccess: () => { setCarrinho({}); setObs(''); setVerCarrinho(false); qc.invalidateQueries({ queryKey: ['p-pedidos'] }); },
   });
   const qtd = Object.values(carrinho).reduce((a, c) => a + c.q, 0);
+  const valorPedido = Object.values(carrinho).reduce((a, c) => a + (c.item.preco ?? 0) * c.q, 0);
   const mudar = (item: any, d: number) => {
     const atual = carrinho[item.id]?.q ?? 0;
     const n = Math.max(0, Math.min(50, atual + d));
@@ -391,13 +392,14 @@ function Pedir() {
           </div>
           {q.data && !itens.length && <div className="p-cartao p-suave">Nenhuma peça encontrada.</div>}
           {q.hasNextPage && <button className="p-botao claro" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Carregando…' : 'Ver mais peças'}</button>}
-          {qtd > 0 && <div className="p-rodape-fixo"><b>{qtd} peça(s) escolhida(s)</b><button className="p-botao" onClick={() => setVerCarrinho(true)}>Revisar pedido</button></div>}
+          {qtd > 0 && <div className="p-rodape-fixo"><b>{qtd} peça(s) · {reais(valorPedido)}</b><button className="p-botao" onClick={() => setVerCarrinho(true)}>Revisar pedido</button></div>}
         </>
       ) : (
         <div className="p-col">
           {Object.values(carrinho).map(({ item, q: n }) => (
-            <div key={item.id} className="p-cartao p-linha"><span>{item.descricao}<br /><span className="p-suave">ref. {item.referencia}</span></span><div className="p-contador"><button onClick={() => mudar(item, -1)}>−</button><span>{n}</span><button onClick={() => mudar(item, 1)}>+</button></div></div>
+            <div key={item.id} className="p-cartao p-linha"><span>{item.descricao}<br /><span className="p-suave">ref. {item.referencia} · {reais(item.preco ?? 0)}{n > 1 ? ` · ${reais((item.preco ?? 0) * n)}` : ''}</span></span><div className="p-contador"><button onClick={() => mudar(item, -1)}>−</button><span>{n}</span><button onClick={() => mudar(item, 1)}>+</button></div></div>
           ))}
+          <div className="p-cartao p-linha"><b>Total do pedido</b><b>{qtd} peça(s) · {reais(valorPedido)}</b></div>
           <textarea className="p-busca" rows={3} placeholder="Observação (ex.: tamanho do anel, para um evento)" value={obs} onChange={(e) => setObs(e.target.value)} />
           <button className="p-botao" disabled={!qtd || enviar.isPending} onClick={() => enviar.mutate()}>Enviar pedido</button>
           <button className="p-link" onClick={() => setVerCarrinho(false)}>Continuar escolhendo</button>
