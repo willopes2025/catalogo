@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
@@ -25,59 +25,318 @@ const COLUNAS_VENDAS: ColunaExport<any>[] = [
   { titulo: 'Vendedor', valor: (v) => v.vendedor },
   { titulo: 'Freelancer', valor: (v) => v.freelancer ?? '' },
   { titulo: 'Lançada por', valor: (v) => v.cadastradoPor ?? '' },
+  { titulo: 'Peças', tipo: 'numero', valor: (v) => v.pecas ?? 0 },
+  { titulo: 'Pagamento', valor: (v) => (v.pagamentos ?? []).map((x: any) => `${x.forma}${x.parcelas > 1 ? ` ${x.parcelas}x` : ''}${x.maquininha ? ` (${x.maquininha})` : ''}`).join(' + ') },
+  { titulo: 'Nota', valor: (v) => v.nota ?? 'sem nota' },
   { titulo: 'Subtotal', tipo: 'centavos', valor: (v) => v.subtotal },
   { titulo: 'Desconto', tipo: 'centavos', valor: (v) => v.desconto },
   { titulo: 'Total', tipo: 'centavos', valor: (v) => v.total },
 ];
 
+const hojeISO = (d = new Date()) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+/** Atalhos de período: [rótulo, de, até]. */
+function atalhosPeriodo(): [string, string, string][] {
+  const hoje = new Date(Date.now() - 3 * 3600_000);
+  const dia = (n: number) => { const d = new Date(hoje); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const semana = (hoje.getUTCDay() + 6) % 7; // segunda = 0
+  const mes = hoje.toISOString().slice(0, 8) + '01';
+  const fimMesPassado = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 0)).toISOString().slice(0, 10);
+  const iniMesPassado = fimMesPassado.slice(0, 8) + '01';
+  return [['Hoje', dia(0), dia(0)], ['Ontem', dia(-1), dia(-1)], ['Esta semana', dia(-semana), dia(0)], ['Últimos 7 dias', dia(-6), dia(0)], ['Este mês', mes, dia(0)], ['Mês passado', iniMesPassado, fimMesPassado]];
+}
+const NOTA_ROTULO: Record<string, [string, string]> = { autorizada: ['ok', 'Nota emitida'], pendente: ['alerta', 'Nota pendente'], processando: ['alerta', 'Nota processando'], erro: ['erro', 'Nota com erro'], cancelada: ['', 'Nota cancelada'], denegada: ['erro', 'Nota denegada'] };
+const diaBR = (iso: string) => { const [, m, d] = iso.split('-'); return `${d}/${m}`; };
+const variacao = (a: number, b: number | undefined) => (b === undefined || b === 0 ? null : Math.round(((a - b) / b) * 100));
+
 export function Vendas() {
   const [aba, setAba] = useState<'concluidas' | 'canceladas' | 'link'>('concluidas');
-  const [tipo, setTipo] = useState('');
-  const [de, setDe] = useState('');
-  const [ate, setAte] = useState('');
   const navegar = useNavigate();
   const [params, setParams] = useSearchParams();
-  const localId = params.get('localId') ?? '';
-  const vendedorId = params.get('vendedorId') ?? '';
-  const freelancerId = params.get('freelancerId') ?? '';
-  const mudarParam = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p); };
+  const p = (k: string) => params.get(k) ?? '';
+  const tipo = p('tipo'), de = p('de'), ate = p('ate'), localId = p('localId'), vendedorId = p('vendedorId'), freelancerId = p('freelancerId'), forma = p('forma'), maquininha = p('maquininha'), nota = p('nota'), busca = p('busca');
+  const pagina = Number(p('pagina')) || 1;
+  const mudar = (mud: Record<string, string>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(mud)) { if (v) n.set(k, v); else n.delete(k); } if (!('pagina' in mud)) n.delete('pagina'); setParams(n, { replace: true }); };
+  const mudarParam = (k: string, v: string) => mudar({ [k]: v });
+  const [buscaTexto, setBuscaTexto] = useState(busca);
+  useEffect(() => { const t = setTimeout(() => { if (buscaTexto.trim() !== busca) mudar({ busca: buscaTexto.trim() }); }, 400); return () => clearTimeout(t); }, [buscaTexto]);
+  const [verPainel, setVerPainel] = useState(() => { try { return localStorage.getItem('vendas.painel') !== '0'; } catch { return true; } });
+  const [porDia, setPorDia] = useState(false);
   const visao = usarVisao();
   const filtros = useQuery({ queryKey: ['vendas', 'filtros'], queryFn: () => api<{ locais: { id: string; nome: string }[]; vendedores: { id: string; nome: string }[]; freelancers: { id: string; nome: string }[] }>('/vendas/filtros'), staleTime: 60_000 });
-  const qs = (extra: Record<string, string> = {}) => new URLSearchParams({ aba, ...extra, ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(vendedorId && { vendedorId }), ...(freelancerId && { freelancerId }), ...(visao && { empresaId: visao }) });
-  const q = useQuery({ enabled: aba !== 'link', queryKey: ['vendas', aba, tipo, de, ate, localId, vendedorId, freelancerId, visao], queryFn: () => api<{ itens: any[]; total: number }>(`/vendas?${qs()}`) });
+  const maquininhas = useQuery({ queryKey: ['vendas', 'maquininhas'], queryFn: () => api<string[]>('/vendas/maquininhas'), staleTime: 300_000 });
+  const qs = (extra: Record<string, string> = {}) => new URLSearchParams({ aba, ...extra, ...(tipo && { tipo }), ...(de && { de }), ...(ate && { ate }), ...(localId && { localId }), ...(vendedorId && { vendedorId }), ...(freelancerId && { freelancerId }), ...(forma && { forma }), ...(maquininha && { maquininha }), ...(nota && { nota }), ...(busca && { busca }), ...(visao && { empresaId: visao }) });
+  const chave = [aba, tipo, de, ate, localId, vendedorId, freelancerId, forma, maquininha, nota, busca, visao];
+  const q = useQuery({ enabled: aba !== 'link', queryKey: ['vendas', 'lista', ...chave, pagina], queryFn: () => api<{ itens: any[]; total: number; quantidade: number; pagina: number; paginas: number }>(`/vendas?${qs({ pagina: String(pagina) })}`), placeholderData: (x) => x });
+  const painel = useQuery({ enabled: aba === 'concluidas' && verPainel, queryKey: ['vendas', 'painel', ...chave], queryFn: () => api<Painel>(`/vendas/painel?${qs()}`), placeholderData: (x) => x });
+  const atalhos = atalhosPeriodo();
+  const atalhoAtivo = atalhos.find(([, d, a]) => d === de && a === ate)?.[0];
+  const filtrando = !!(tipo || de || ate || localId || vendedorId || freelancerId || forma || maquininha || nota || busca);
+  const quem = vendedorId ? `u:${vendedorId}` : freelancerId ? `f:${freelancerId}` : '';
+  const grupos = useMemo(() => {
+    const m = new Map<string, any[]>();
+    for (const v of q.data?.itens ?? []) { const d = hojeISO(new Date(v.criadoEm)); m.set(d, [...(m.get(d) ?? []), v]); }
+    return [...m];
+  }, [q.data]);
+  const linha = (v: any) => (
+    <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}>
+      <td><b>{v.numero}</b></td>
+      <td>{dataHora(v.criadoEm)}</td>
+      <td>{TIPO[v.tipo]}<div className="muted" style={{ fontSize: 12 }}>{v.local}</div></td>
+      <td>{v.cliente ?? '—'}</td>
+      <td style={{ fontSize: 13 }}>{v.pecas} peça{v.pecas === 1 ? '' : 's'}{v.primeiraPeca && <div className="muted" style={{ fontSize: 12, maxWidth: 220, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={v.primeiraPeca}>{v.primeiraPeca}{v.pecas > 1 ? '…' : ''}</div>}</td>
+      <td style={{ fontSize: 13 }}>{(v.pagamentos ?? []).map((x: any, i: number) => <div key={i}>{nomeForma(x.forma)}{x.parcelas > 1 ? ` ${x.parcelas}x` : ''}{x.maquininha ? <span className="muted"> · {x.maquininha}</span> : ''}{v.pagamentos.length > 1 && <span className="muted"> · {reais(x.valor)}</span>}</div>)}</td>
+      <td onClick={(e) => e.stopPropagation()}><TrocarVendedor venda={v} /></td>
+      <td>{v.nota ? <span className={`etiqueta ${NOTA_ROTULO[v.nota]?.[0] ?? ''}`}>{NOTA_ROTULO[v.nota]?.[1] ?? v.nota}</span> : <span className="muted" style={{ fontSize: 12 }}>Sem nota</span>}</td>
+      <td className="num">{v.desconto ? reais(v.desconto) : '—'}</td>
+      <td className="num"><b>{reais(v.total)}</b></td>
+    </tr>
+  );
+  const cabecalho = <thead><tr><th>Nº</th><th>Data</th><th>Tipo / local</th><th>Cliente</th><th>Peças</th><th>Pagamento</th><th>Vendedor(a)</th><th>Nota</th><th className="num">Desconto</th><th className="num">Total</th></tr></thead>;
   return (
     <>
-      <Topo eb="Vendas" titulo="Vendas" sub={q.data && `${q.data.itens.length} vendas · ${reais(q.data.total)}`} acoes={<>{pode('lojas', 'ver') && <Link className="botao claro" to="/lojas" title="Venda da loja com caixa: abrir, sangria, reforço e fechamento">Frente de caixa (loja)</Link>}{pode('vendas', 'criar') && <><Link className="botao claro" to="/vendas/nova?tipo=revenda">Venda de revenda</Link><Link className="botao" to="/vendas/nova?tipo=avulsa">Venda avulsa</Link></>}</>} />
+      <Topo eb="Vendas" titulo="Vendas" sub={q.data && `${q.data.quantidade} venda${q.data.quantidade === 1 ? '' : 's'}${filtrando ? ' no filtro' : ''} · ${reais(q.data.total)}`} acoes={<>{pode('lojas', 'ver') && <Link className="botao claro" to="/lojas" title="Venda da loja com caixa: abrir, sangria, reforço e fechamento">Frente de caixa (loja)</Link>}{pode('vendas', 'criar') && <><Link className="botao claro" to="/vendas/nova?tipo=revenda">Venda de revenda</Link><Link className="botao" to="/vendas/nova?tipo=avulsa">Venda avulsa</Link></>}</>} />
       <Abas ativa={aba} mudar={setAba} abas={[['concluidas', 'Concluídas'], ['canceladas', 'Canceladas'], ['link', 'Pedidos pelo link']]} />
       {aba === 'link' ? <PedidosLink /> : <>
-      <div className="busca">
-        <select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <input type="date" value={de} onChange={(e) => setDe(e.target.value)} style={{ maxWidth: 170 }} />
-        <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} style={{ maxWidth: 170 }} />
-        <select value={localId} onChange={(e) => mudarParam('localId', e.target.value)} aria-label="Loja ou evento" style={{ maxWidth: 220 }}>
-          <option value="">Todas as lojas e eventos</option>
-          {(filtros.data?.locais ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
-          {localId && !filtros.data?.locais.some((l) => l.id === localId) && <option value={localId}>Local escolhido</option>}
-        </select>
-        <select value={vendedorId} onChange={(e) => mudarParam('vendedorId', e.target.value)} aria-label="Vendedor" style={{ maxWidth: 200 }}>
-          <option value="">Todos os vendedores</option>
-          {(filtros.data?.vendedores ?? []).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-        </select>
-        {!!filtros.data?.freelancers.length && (
-          <select value={freelancerId} onChange={(e) => mudarParam('freelancerId', e.target.value)} aria-label="Freelancer" style={{ maxWidth: 200 }}>
-            <option value="">Todas as freelancers</option>
-            {filtros.data.freelancers.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+      <div className="cartao" style={{ padding: '12px 14px', marginBottom: 12 }}>
+        <input type="search" value={buscaTexto} onChange={(e) => setBuscaTexto(e.target.value)} placeholder="Buscar por nº da venda, cliente, CPF, peça (nome, referência ou código), vendedor(a) ou valor (ex.: 39,90)" style={{ width: '100%', fontSize: 15 }} />
+        <div className="flex" style={{ gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+          {atalhos.map(([r, d, a]) => <button key={r} className={`botao pequeno ${atalhoAtivo === r ? '' : 'claro'}`} onClick={() => mudar(atalhoAtivo === r ? { de: '', ate: '' } : { de: d, ate: a })}>{r}</button>)}
+          <span className="muted" style={{ fontSize: 13, alignSelf: 'center' }}>ou de</span>
+          <input type="date" value={de} onChange={(e) => mudarParam('de', e.target.value)} style={{ maxWidth: 160 }} />
+          <span className="muted" style={{ fontSize: 13, alignSelf: 'center' }}>até</span>
+          <input type="date" value={ate} onChange={(e) => mudarParam('ate', e.target.value)} style={{ maxWidth: 160 }} />
+        </div>
+        <div className="busca" style={{ marginTop: 10, marginBottom: 0 }}>
+          <select value={tipo} onChange={(e) => mudarParam('tipo', e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          <select value={localId} onChange={(e) => mudarParam('localId', e.target.value)} aria-label="Loja ou evento" style={{ maxWidth: 220 }}>
+            <option value="">Todas as lojas e eventos</option>
+            {(filtros.data?.locais ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+            {localId && !filtros.data?.locais.some((l) => l.id === localId) && <option value={localId}>Local escolhido</option>}
           </select>
-        )}
-        <BotaoExportar nome={`vendas-${aba}`} titulo={aba === 'canceladas' ? 'Vendas canceladas' : 'Vendas'} colunas={COLUNAS_VENDAS} obter={async () => (await api<{ itens: any[] }>(`/vendas?${qs({ todos: '1' })}`)).itens} tituloTxt={(v) => `Venda nº ${v.numero}`} rodape={(ls) => `${ls.length} venda(s) · ${reais(ls.reduce((a, v) => a + v.total, 0))}`} />
+          <select value={vendedorId} onChange={(e) => mudarParam('vendedorId', e.target.value)} aria-label="Vendedor" style={{ maxWidth: 200 }}>
+            <option value="">Todos os vendedores</option>
+            {(filtros.data?.vendedores ?? []).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+          </select>
+          {!!filtros.data?.freelancers.length && (
+            <select value={freelancerId} onChange={(e) => mudarParam('freelancerId', e.target.value)} aria-label="Freelancer" style={{ maxWidth: 200 }}>
+              <option value="">Todas as freelancers</option>
+              {filtros.data.freelancers.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+            </select>
+          )}
+          <select value={forma} onChange={(e) => mudarParam('forma', e.target.value)} aria-label="Forma de pagamento" style={{ maxWidth: 200 }}>
+            <option value="">Todas as formas de pagamento</option>
+            {FORMAS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+          {!!maquininhas.data?.length && (
+            <select value={maquininha} onChange={(e) => mudarParam('maquininha', e.target.value)} aria-label="Maquininha" style={{ maxWidth: 180 }}>
+              <option value="">Todas as maquininhas</option>
+              {maquininhas.data.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          )}
+          <select value={nota} onChange={(e) => mudarParam('nota', e.target.value)} aria-label="Nota fiscal" style={{ maxWidth: 170 }}>
+            <option value="">Com e sem nota</option>
+            <option value="com">Com nota emitida</option>
+            <option value="sem">Sem nota</option>
+          </select>
+          {filtrando && <button className="botao claro pequeno" onClick={() => { setBuscaTexto(''); setParams(new URLSearchParams(), { replace: true }); }}>Limpar filtros</button>}
+          <BotaoExportar nome={`vendas-${aba}`} titulo={aba === 'canceladas' ? 'Vendas canceladas' : 'Vendas'} colunas={COLUNAS_VENDAS} obter={async () => (await api<{ itens: any[] }>(`/vendas?${qs({ todos: '1' })}`)).itens} tituloTxt={(v) => `Venda nº ${v.numero}`} rodape={(ls) => `${ls.length} venda(s) · ${reais(ls.reduce((a, v) => a + v.total, 0))}`} />
+        </div>
       </div>
-      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhuma venda.</div> : (
-        <table className="tabela">
-          <thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th>Local</th><th>Cliente</th><th>Vendedor(a)</th><th>Lançada por</th><th className="num">Desconto</th><th className="num">Total</th></tr></thead>
-          <tbody>{q.data!.itens.map((v) => <tr key={v.id} className="clicavel" onClick={() => navegar(`/vendas/${v.id}`)}><td><b>{v.numero}</b></td><td>{dataHora(v.criadoEm)}</td><td>{TIPO[v.tipo]}</td><td>{v.local}</td><td>{v.cliente ?? '—'}</td><td onClick={(e) => e.stopPropagation()}><TrocarVendedor venda={v} /></td><td className="muted">{v.cadastradoPor ?? '—'}</td><td className="num">{v.desconto ? reais(v.desconto) : '—'}</td><td className="num">{reais(v.total)}</td></tr>)}</tbody>
-        </table>
+
+      {aba === 'concluidas' && (
+        <div style={{ marginBottom: 14 }}>
+          <div className="flex" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Painel {atalhoAtivo ? `· ${atalhoAtivo.toLowerCase()}` : de || ate ? `· ${de ? diaBR(de) : '…'} a ${ate ? diaBR(ate) : 'hoje'}` : '· todo o período'}</h3>
+            <div className="flex" style={{ gap: 6 }}>
+              {verPainel && painel.data && <Fechamento painel={painel.data} titulo={[atalhoAtivo ?? (de || ate ? `${de ? diaBR(de) : ''} a ${ate ? diaBR(ate) : ''}` : 'todo o período'), localId ? filtros.data?.locais.find((l) => l.id === localId)?.nome : ''].filter(Boolean).join(' · ')} />}
+              <button className="botao claro pequeno" onClick={() => { setVerPainel(!verPainel); try { localStorage.setItem('vendas.painel', verPainel ? '0' : '1'); } catch { /* sem armazenamento */ } }}>{verPainel ? 'Esconder painel' : 'Mostrar painel'}</button>
+            </div>
+          </div>
+          {verPainel && (painel.isLoading ? <Carregando /> : painel.error ? <Erro erro={painel.error} /> : painel.data && (
+            <PainelVendas d={painel.data} filtro={{ localId, quem, forma, maquininha }} mudar={mudar} />
+          ))}
+        </div>
+      )}
+
+      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nenhuma venda{filtrando ? ' com esses filtros' : ''}.</div> : (
+        <>
+          <div className="flex" style={{ justifyContent: 'space-between', alignItems: 'center', margin: '4px 0 8px' }}>
+            <label className="check" style={{ margin: 0 }}><input type="checkbox" checked={porDia} onChange={(e) => setPorDia(e.target.checked)} /> Agrupar por dia (com subtotal)</label>
+            {q.data!.paginas > 1 && <Paginas pagina={pagina} paginas={q.data!.paginas} ir={(n) => mudar({ pagina: n > 1 ? String(n) : '' })} />}
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="tabela">
+              {cabecalho}
+              {porDia ? grupos.map(([d, vs]) => (
+                <tbody key={d}>
+                  <tr style={{ background: 'var(--fundo-suave, #f1ebe2)' }}><td colSpan={8}><b>{new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })}</b> <span className="muted">· {vs.length} venda(s)</span></td><td className="num muted">{reais(vs.reduce((a, v) => a + v.desconto, 0))}</td><td className="num"><b>{reais(vs.reduce((a, v) => a + v.total, 0))}</b></td></tr>
+                  {vs.map(linha)}
+                </tbody>
+              )) : <tbody>{q.data!.itens.map(linha)}</tbody>}
+            </table>
+          </div>
+          {q.data!.paginas > 1 && <div className="flex" style={{ justifyContent: 'flex-end', marginTop: 8 }}><Paginas pagina={pagina} paginas={q.data!.paginas} ir={(n) => mudar({ pagina: n > 1 ? String(n) : '' })} /></div>}
+        </>
       )}
       </>}
+    </>
+  );
+}
+
+type Painel = {
+  atual: { quantidade: number; total: number; desconto: number; pecas: number; ticket: number };
+  anterior: { quantidade: number; total: number; desconto: number; pecas: number; ticket: number } | null;
+  semNota: number;
+  porDia: { dia: string; quantidade: number; total: number }[];
+  porLocal: { id: string; nome: string; quantidade: number; total: number }[];
+  porVendedor: { id: string; nome: string; freelancer: boolean; quantidade: number; total: number }[];
+  porForma: { forma: string; maquininha: string | null; quantidade: number; total: number }[];
+  topPecas: { id: string; descricao: string; referencia: string | null; codigo: string; foto: string | null; quantidade: number; total: number }[];
+};
+
+function Paginas({ pagina, paginas, ir }: { pagina: number; paginas: number; ir: (n: number) => void }) {
+  return (
+    <div className="flex" style={{ gap: 6, alignItems: 'center' }}>
+      <button className="botao claro pequeno" disabled={pagina <= 1} onClick={() => ir(pagina - 1)}>‹ Anterior</button>
+      <span className="muted" style={{ fontSize: 13 }}>Página {pagina} de {paginas}</span>
+      <button className="botao claro pequeno" disabled={pagina >= paginas} onClick={() => ir(pagina + 1)}>Próxima ›</button>
+    </div>
+  );
+}
+
+function Indicador({ rotulo, valor, atual, antes, destaque, detalhe }: { rotulo: string; valor: string; atual: number; antes?: number; destaque?: boolean; detalhe?: string }) {
+  const v = variacao(atual, antes);
+  return (
+    <div className={`cartao indicador${destaque ? ' destaque' : ''}`}>
+      <div className="rotulo">{rotulo}</div>
+      <div className="valor" style={{ fontSize: 24 }}>{valor}</div>
+      <div className="detalhe">{v === null ? detalhe ?? '\u00a0' : <span style={{ color: destaque ? undefined : v >= 0 ? 'var(--ok)' : 'var(--erro)' }}>{v >= 0 ? '▲' : '▼'} {Math.abs(v)}% vs. período anterior</span>}</div>
+    </div>
+  );
+}
+
+/** Lista com barra proporcional; clicar filtra a lista de vendas. */
+function Ranking({ titulo, itens, ativo, clicar }: { titulo: string; itens: { id: string; nome: string; sub?: string; total: number }[]; ativo?: string; clicar?: (id: string) => void }) {
+  const max = Math.max(1, ...itens.map((i) => i.total));
+  const [todos, setTodos] = useState(false);
+  const vis = todos ? itens : itens.slice(0, 6);
+  return (
+    <div className="cartao" style={{ padding: '14px 16px' }}>
+      <h4 style={{ margin: '0 0 10px' }}>{titulo}</h4>
+      {!itens.length && <p className="muted" style={{ margin: 0 }}>Nada no período.</p>}
+      {vis.map((i) => (
+        <div key={i.id} onClick={clicar ? () => clicar(i.id) : undefined} title={clicar ? (ativo === i.id ? 'Tirar o filtro' : 'Filtrar a lista') : undefined} style={{ cursor: clicar ? 'pointer' : undefined, padding: '4px 6px', borderRadius: 6, marginBottom: 4, background: ativo === i.id ? 'rgba(176,129,63,.15)' : undefined }}>
+          <div className="flex" style={{ justifyContent: 'space-between', fontSize: 13, gap: 8 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.nome}{i.sub && <span className="muted"> · {i.sub}</span>}</span>
+            <b style={{ whiteSpace: 'nowrap' }}>{reais(i.total)}</b>
+          </div>
+          <div style={{ height: 6, background: 'var(--linha)', borderRadius: 3, marginTop: 3 }}><div style={{ height: 6, width: `${(i.total / max) * 100}%`, background: 'var(--dourado, #B0813F)', borderRadius: 3 }} /></div>
+        </div>
+      ))}
+      {itens.length > 6 && <button className="link" style={{ fontSize: 12 }} onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver todos (${itens.length})`}</button>}
+    </div>
+  );
+}
+
+function PainelVendas({ d, filtro, mudar }: { d: Painel; filtro: { localId: string; quem: string; forma: string; maquininha: string }; mudar: (m: Record<string, string>) => void }) {
+  const a = d.atual, b = d.anterior ?? undefined;
+  const maxDia = Math.max(1, ...d.porDia.map((x) => x.total));
+  const formas = new Map<string, { total: number; quantidade: number; maquininhas: { nome: string; total: number }[] }>();
+  for (const f of d.porForma) {
+    const x = formas.get(f.forma) ?? { total: 0, quantidade: 0, maquininhas: [] };
+    x.total += f.total; x.quantidade += f.quantidade;
+    if (f.maquininha) x.maquininhas.push({ nome: f.maquininha, total: f.total });
+    formas.set(f.forma, x);
+  }
+  return (
+    <div className="coluna" style={{ gap: 12 }}>
+      <div className="grade" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+        <Indicador rotulo="Total vendido" valor={reais(a.total)} atual={a.total} antes={b?.total} destaque />
+        <Indicador rotulo="Vendas" valor={String(a.quantidade)} atual={a.quantidade} antes={b?.quantidade} />
+        <Indicador rotulo="Ticket médio" valor={reais(a.ticket)} atual={a.ticket} antes={b?.ticket} />
+        <Indicador rotulo="Peças vendidas" valor={String(a.pecas)} atual={a.pecas} antes={b?.pecas} detalhe={a.quantidade ? `${(a.pecas / a.quantidade).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por venda` : undefined} />
+        <Indicador rotulo="Descontos" valor={reais(a.desconto)} atual={a.desconto} antes={b?.desconto} detalhe={a.total ? `${((a.desconto / (a.total + a.desconto)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do bruto` : undefined} />
+        <div className={`cartao indicador${d.semNota ? ' atencao' : ''}`} style={{ cursor: 'pointer' }} onClick={() => mudar({ nota: 'sem' })} title="Ver as vendas sem nota">
+          <div className="rotulo">Sem nota fiscal</div><div className="valor" style={{ fontSize: 24 }}>{d.semNota}</div><div className="detalhe">clique para ver</div>
+        </div>
+      </div>
+      {d.porDia.length > 1 && (
+        <div className="cartao" style={{ padding: '14px 16px' }}>
+          <h4 style={{ margin: '0 0 10px' }}>Vendas por dia</h4>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 140, overflowX: 'auto' }}>
+            {d.porDia.map((x) => (
+              <div key={x.dia} onClick={() => mudar({ de: x.dia, ate: x.dia })} title={`${diaBR(x.dia)}: ${reais(x.total)} em ${x.quantidade} venda(s). Clique para ver o dia.`} style={{ flex: '1 0 14px', maxWidth: 46, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', cursor: 'pointer' }}>
+                <div style={{ width: '100%', height: `${Math.max(2, (x.total / maxDia) * 110)}px`, background: 'var(--dourado, #B0813F)', borderRadius: '4px 4px 0 0' }} />
+                <div className="muted" style={{ fontSize: 10, marginTop: 3, whiteSpace: 'nowrap' }}>{diaBR(x.dia)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="grade" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+        <Ranking titulo="Por loja ou evento" itens={d.porLocal.map((x) => ({ id: x.id, nome: x.nome, sub: `${x.quantidade}`, total: x.total }))} ativo={filtro.localId} clicar={(id) => mudar({ localId: filtro.localId === id ? '' : id })} />
+        <Ranking titulo="Por vendedor(a)" itens={d.porVendedor.map((x) => ({ id: x.id, nome: x.nome, sub: `${x.quantidade}${x.freelancer ? ' · freelancer' : ''}`, total: x.total }))} ativo={filtro.quem} clicar={(id) => { if (!id) return; const tira = filtro.quem === id; mudar(id.startsWith('u:') ? { vendedorId: tira ? '' : id.slice(2), freelancerId: '' } : { freelancerId: tira ? '' : id.slice(2), vendedorId: '' }); }} />
+        <Ranking titulo="Por forma de pagamento" itens={[...formas].sort((x, y) => y[1].total - x[1].total).map(([k, x]) => ({ id: k, nome: nomeForma(k), sub: x.maquininhas.length ? x.maquininhas.map((m) => `${m.nome} ${reais(m.total)}`).join(' · ') : `${x.quantidade}`, total: x.total }))} ativo={filtro.forma} clicar={(id) => mudar({ forma: filtro.forma === id ? '' : id })} />
+      </div>
+      {!!d.topPecas.length && (
+        <div className="cartao" style={{ padding: '14px 16px' }}>
+          <h4 style={{ margin: '0 0 10px' }}>Peças mais vendidas</h4>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+            {d.topPecas.map((x, i) => (
+              <div key={x.id} style={{ border: '1px solid var(--linha)', borderRadius: 10, overflow: 'hidden', cursor: 'pointer' }} title="Ver as vendas desta peça" onClick={() => mudar({ busca: x.codigo })}>
+                <div style={{ aspectRatio: '1', background: '#f1ebe2', position: 'relative' }}>
+                  {x.foto ? <img src={x.foto} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <div className="muted" style={{ display: 'grid', placeItems: 'center', height: '100%', fontSize: 12 }}>sem foto</div>}
+                  <span className="etiqueta" style={{ position: 'absolute', top: 6, left: 6, background: '#fff' }}>{i + 1}º</span>
+                </div>
+                <div style={{ padding: 8, fontSize: 12, lineHeight: 1.3 }}>
+                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={x.descricao}>{x.descricao}</div>
+                  <div><b>{x.quantidade} un.</b> · {reais(x.total)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Fechamento: resumo do que está filtrado (local e período), pronto para copiar e mandar no WhatsApp. */
+function Fechamento({ painel: d, titulo }: { painel: Painel; titulo: string }) {
+  const [aberto, setAberto] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  const formas = new Map<string, number>();
+  for (const f of d.porForma) { const k = `${nomeForma(f.forma)}${f.maquininha ? ` (${f.maquininha})` : ''}`; formas.set(k, (formas.get(k) ?? 0) + f.total); }
+  const texto = [
+    `*Fechamento de vendas · ${titulo}*`,
+    `Total: ${reais(d.atual.total)} em ${d.atual.quantidade} venda(s) · ${d.atual.pecas} peça(s)`,
+    `Ticket médio: ${reais(d.atual.ticket)}${d.atual.desconto ? ` · Descontos: ${reais(d.atual.desconto)}` : ''}`,
+    '',
+    '*Por forma de pagamento*',
+    ...[...formas].sort((a, b) => b[1] - a[1]).map(([k, v]) => `• ${k}: ${reais(v)}`),
+    '',
+    '*Por vendedor(a)*',
+    ...d.porVendedor.map((v) => `• ${v.nome}: ${reais(v.total)} (${v.quantidade})`),
+    ...(d.porLocal.length > 1 ? ['', '*Por loja ou evento*', ...d.porLocal.map((l) => `• ${l.nome}: ${reais(l.total)} (${l.quantidade})`)] : []),
+    ...(d.semNota ? ['', `Vendas sem nota fiscal: ${d.semNota}`] : []),
+  ].join('\n');
+  const copiar = async () => { try { await navigator.clipboard.writeText(texto); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* o texto fica visível para copiar à mão */ } };
+  return (
+    <>
+      <button className="botao claro pequeno" onClick={() => setAberto(true)}>Fechamento</button>
+      {aberto && (
+        <div className="modal-fundo" onClick={() => setAberto(false)}>
+          <div className="modal cartao" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <h3>Fechamento</h3>
+            <p className="muted" style={{ marginTop: 0 }}>Resumo do que está filtrado agora. Para o caixa de um dia, escolha a loja ou o evento e o dia (ex.: "Hoje").</p>
+            <textarea readOnly value={texto} rows={14} style={{ width: '100%', fontFamily: 'inherit', fontSize: 13 }} onFocus={(e) => e.target.select()} />
+            <div className="flex" style={{ gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+              <button className="botao" onClick={copiar}>{copiado ? 'Copiado ✓' : 'Copiar para o WhatsApp'}</button>
+              <button className="botao claro" onClick={() => setAberto(false)}>Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

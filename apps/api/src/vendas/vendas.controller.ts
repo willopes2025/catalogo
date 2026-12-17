@@ -95,20 +95,64 @@ export class VendasController {
 
   // ───── Vendas ─────
 
-  @Get('vendas')
-  async listar(@Usuario() u: UsuarioLogado, @Query('tipo') tipo?: string, @Query('aba') aba = 'concluidas', @Query('de') de?: string, @Query('ate') ate?: string, @Query('caixaId') caixaId?: string, @Query('localId') localId?: string, @Query('empresaId') empresaId?: string, @Query('todos') todos?: string, @Query('vendedorId') vendedorId?: string, @Query('freelancerId') freelancerId?: string) {
+  /** Filtros comuns da lista e do painel de vendas. */
+  private filtrosVenda(q: Record<string, string | undefined>, semPeriodo = false): SQL[] {
+    const uuid = (v?: string) => !!v && /^[0-9a-f-]{36}$/i.test(v);
+    const f: SQL[] = [eq(vendas.status, q.aba === 'canceladas' ? 'cancelada' : 'concluida')];
+    if (q.tipo) f.push(eq(vendas.tipo, q.tipo));
+    if (!semPeriodo && q.de && /^\d{4}-\d{2}-\d{2}$/.test(q.de)) f.push(gte(vendas.criadoEm, new Date(`${q.de}T00:00:00-03:00`)));
+    if (!semPeriodo && q.ate && /^\d{4}-\d{2}-\d{2}$/.test(q.ate)) f.push(lte(vendas.criadoEm, new Date(`${q.ate}T23:59:59-03:00`)));
+    if (uuid(q.caixaId)) f.push(eq(vendas.caixaId, q.caixaId!));
+    if (uuid(q.localId)) f.push(eq(vendas.localId, q.localId!));
+    if (uuid(q.empresaId)) f.push(eq(vendas.empresaId, q.empresaId!));
+    if (uuid(q.vendedorId)) f.push(eq(vendas.vendedorId, q.vendedorId!));
+    if (uuid(q.freelancerId)) f.push(eq(vendas.freelancerId, q.freelancerId!));
+    if (q.forma && (FORMAS as readonly string[]).includes(q.forma)) f.push(sql`exists (select 1 from venda_pagamentos vp where vp.venda_id = ${vendas.id} and vp.forma = ${q.forma})`);
+    if (q.maquininha) f.push(sql`exists (select 1 from venda_pagamentos vp where vp.venda_id = ${vendas.id} and vp.maquininha = ${q.maquininha})`);
+    if (q.nota === 'com') f.push(sql`exists (select 1 from notas_fiscais nf where nf.origem_tipo = 'venda' and nf.origem_id = ${vendas.id} and nf.status = 'autorizada')`);
+    if (q.nota === 'sem') f.push(sql`not exists (select 1 from notas_fiscais nf where nf.origem_tipo = 'venda' and nf.origem_id = ${vendas.id} and nf.status = 'autorizada')`);
+    const busca = (q.busca ?? '').trim().slice(0, 80);
+    if (busca) {
+      const termo = `%${busca}%`;
+      const digitos = busca.replace(/\D/g, '');
+      const ou: SQL[] = [
+        sql`(select p.nome from pessoas p where p.id = ${vendas.clienteId}) ilike ${termo}`,
+        sql`exists (select 1 from venda_itens vi join produtos pr on pr.id = vi.produto_id where vi.venda_id = ${vendas.id} and (pr.descricao ilike ${termo} or pr.referencia ilike ${termo} or pr.codigo_barras = ${busca}))`,
+        sql`coalesce((select fr.nome from freelancers fr where fr.id = ${vendas.freelancerId}), (select us.nome from usuarios us where us.id = ${vendas.vendedorId})) ilike ${termo}`,
+        sql`${vendas.observacao} ilike ${termo}`,
+      ];
+      if (/^\d{1,9}$/.test(busca)) ou.push(eq(vendas.numero, Number(busca)));
+      if (digitos.length >= 11) ou.push(sql`(select p.documento from pessoas p where p.id = ${vendas.clienteId}) = ${digitos}`);
+      // Valor: "39,90", "39.90" ou "R$ 39,90".
+      const valor = busca.replace(/^R\$\s*/i, '').trim();
+      if (/^\d{1,6}([.,]\d{1,2})?$/.test(valor)) ou.push(eq(vendas.total, Math.round(Number(valor.replace(',', '.')) * 100)));
+      f.push(sql`(${sql.join(ou, sql` or `)})`);
+    }
+    return f;
+  }
+
+  private podeVer(u: UsuarioLogado) {
     if (!temPermissao(u.permissoes, 'vendas', 'ver') && !temPermissao(u.permissoes, 'lojas', 'ver')) throw new ForbiddenException('Sem permissão.');
-    const f: SQL[] = [eq(vendas.status, aba === 'canceladas' ? 'cancelada' : 'concluida')];
-    if (tipo) f.push(eq(vendas.tipo, tipo));
-    if (de) f.push(gte(vendas.criadoEm, new Date(`${de}T00:00:00-03:00`)));
-    if (ate) f.push(lte(vendas.criadoEm, new Date(`${ate}T23:59:59-03:00`)));
-    if (caixaId) f.push(eq(vendas.caixaId, caixaId));
-    if (localId && /^[0-9a-f-]{36}$/i.test(localId)) f.push(eq(vendas.localId, localId));
-    if (empresaId && /^[0-9a-f-]{36}$/i.test(empresaId)) f.push(eq(vendas.empresaId, empresaId));
-    if (vendedorId && /^[0-9a-f-]{36}$/i.test(vendedorId)) f.push(eq(vendas.vendedorId, vendedorId));
-    if (freelancerId && /^[0-9a-f-]{36}$/i.test(freelancerId)) f.push(eq(vendas.freelancerId, freelancerId));
+  }
+
+  @Get('vendas')
+  async listar(@Usuario() u: UsuarioLogado, @Query() q: Record<string, string | undefined>) {
+    this.podeVer(u);
+    const f = this.filtrosVenda(q);
+    const porPagina = q.todos === '1' ? 50000 : Math.min(500, Math.max(10, Number(q.porPagina) || 100));
+    const pagina = q.todos === '1' ? 1 : Math.max(1, Number(q.pagina) || 1);
+    const [{ quantidade, total }] = await this.db.select({ quantidade: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${vendas.total}),0)::bigint` }).from(vendas).where(and(...f));
     const itens = await this.db
-      .select({ id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, vendedorId: vendas.vendedorId, freelancerId: vendas.freelancerId, vendedor: sql<string | null>`coalesce(${freelancers.nome}, ${usuarios.nome})`, freelancer: freelancers.nome, cadastradoPor: sql<string | null>`(select uc.nome from usuarios uc where uc.id = ${vendas.cadastradoPor})`, subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status })
+      .select({
+        id: vendas.id, numero: vendas.numero, tipo: vendas.tipo, criadoEm: vendas.criadoEm, cliente: pessoas.nome, local: locaisEstoque.nome, localId: vendas.localId, vendedorId: vendas.vendedorId, freelancerId: vendas.freelancerId,
+        vendedor: sql<string | null>`coalesce(${freelancers.nome}, ${usuarios.nome})`, freelancer: freelancers.nome,
+        cadastradoPor: sql<string | null>`(select uc.nome from usuarios uc where uc.id = ${vendas.cadastradoPor})`,
+        subtotal: vendas.subtotal, desconto: vendas.desconto, total: vendas.total, status: vendas.status,
+        pagamentos: sql<{ forma: string; valor: number; parcelas: number; maquininha: string | null }[]>`coalesce((select json_agg(json_build_object('forma', vp.forma, 'valor', vp.valor, 'parcelas', vp.parcelas, 'maquininha', vp.maquininha) order by vp.valor desc) from venda_pagamentos vp where vp.venda_id = ${vendas.id}), '[]'::json)`,
+        pecas: sql<number>`coalesce((select sum(vi.quantidade) from venda_itens vi where vi.venda_id = ${vendas.id}),0)::int`,
+        primeiraPeca: sql<string | null>`(select pr.descricao from venda_itens vi join produtos pr on pr.id = vi.produto_id where vi.venda_id = ${vendas.id} order by vi.total desc limit 1)`,
+        nota: sql<string | null>`(select nf.status::text from notas_fiscais nf where nf.origem_tipo = 'venda' and nf.origem_id = ${vendas.id} order by nf.criado_em desc limit 1)`,
+      })
       .from(vendas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
       .leftJoin(pessoas, eq(pessoas.id, vendas.clienteId))
@@ -116,8 +160,69 @@ export class VendasController {
       .leftJoin(freelancers, eq(freelancers.id, vendas.freelancerId))
       .where(and(...f))
       .orderBy(desc(vendas.criadoEm))
-      .limit(todos === '1' ? 50000 : 300);
-    return { itens, total: itens.reduce((a, v) => a + v.total, 0) };
+      .limit(porPagina)
+      .offset((pagina - 1) * porPagina);
+    return { itens, total: Number(total), quantidade, pagina, porPagina, paginas: Math.max(1, Math.ceil(quantidade / porPagina)) };
+  }
+
+  /** Painel da aba Vendas: números do período filtrado, comparação com o período anterior, por dia, por local, por vendedor(a), por forma e peças mais vendidas. */
+  @Get('vendas/painel')
+  async painel(@Usuario() u: UsuarioLogado, @Query() q: Record<string, string | undefined>) {
+    this.podeVer(u);
+    const f = this.filtrosVenda(q);
+    const w = and(...f);
+    const resumo = async (cond: SQL | undefined) => {
+      const [r] = await this.db
+        .select({ quantidade: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${vendas.total}),0)::bigint`, desconto: sql<number>`coalesce(sum(${vendas.desconto}),0)::bigint`, pecas: sql<number>`coalesce(sum((select sum(vi.quantidade) from venda_itens vi where vi.venda_id = ${vendas.id})),0)::bigint` })
+        .from(vendas)
+        .where(cond);
+      const t = Number(r.total);
+      return { quantidade: r.quantidade, total: t, desconto: Number(r.desconto), pecas: Number(r.pecas), ticket: r.quantidade ? Math.round(t / r.quantidade) : 0 };
+    };
+    const atual = await resumo(w);
+    // Período anterior do mesmo tamanho (só quando há data de início e de fim).
+    let anterior: Awaited<ReturnType<typeof resumo>> | null = null;
+    if (q.de && q.ate && /^\d{4}-\d{2}-\d{2}$/.test(q.de) && /^\d{4}-\d{2}-\d{2}$/.test(q.ate)) {
+      const ini = new Date(`${q.de}T00:00:00-03:00`);
+      const fim = new Date(`${q.ate}T23:59:59-03:00`);
+      const dur = fim.getTime() - ini.getTime() + 1000;
+      anterior = await resumo(and(...this.filtrosVenda(q, true), gte(vendas.criadoEm, new Date(ini.getTime() - dur)), lte(vendas.criadoEm, new Date(ini.getTime() - 1000))));
+    }
+    const dia = sql<string>`to_char(${vendas.criadoEm} at time zone 'America/Sao_Paulo', 'YYYY-MM-DD')`;
+    const porDia = await this.db.select({ dia, quantidade: sql<number>`count(*)::int`, total: sql<number>`sum(${vendas.total})::bigint` }).from(vendas).where(w).groupBy(dia).orderBy(dia);
+    const porLocal = await this.db.select({ id: vendas.localId, nome: locaisEstoque.nome, quantidade: sql<number>`count(*)::int`, total: sql<number>`sum(${vendas.total})::bigint` }).from(vendas).innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId)).where(w).groupBy(vendas.localId, locaisEstoque.nome).orderBy(sql`sum(${vendas.total}) desc`);
+    const quem = sql<string>`case when ${vendas.freelancerId} is not null then 'f:' || ${vendas.freelancerId}::text when ${vendas.vendedorId} is not null then 'u:' || ${vendas.vendedorId}::text else '' end`;
+    const porVendedor = await this.db
+      .select({ id: quem, nome: sql<string>`coalesce(${freelancers.nome}, ${usuarios.nome}, 'Sem vendedor(a)')`, freelancer: sql<boolean>`${vendas.freelancerId} is not null`, quantidade: sql<number>`count(*)::int`, total: sql<number>`sum(${vendas.total})::bigint` })
+      .from(vendas)
+      .leftJoin(usuarios, eq(usuarios.id, vendas.vendedorId))
+      .leftJoin(freelancers, eq(freelancers.id, vendas.freelancerId))
+      .where(w)
+      .groupBy(quem, freelancers.nome, usuarios.nome, sql`${vendas.freelancerId} is not null`)
+      .orderBy(sql`sum(${vendas.total}) desc`);
+    const porForma = await this.db.execute(sql`select vp.forma, vp.maquininha, count(distinct vp.venda_id)::int as quantidade, sum(vp.valor)::bigint as total from venda_pagamentos vp join vendas on vendas.id = vp.venda_id where ${w} group by vp.forma, vp.maquininha order by sum(vp.valor) desc`);
+    const topPecas = await this.db.execute(sql`select pr.id, pr.descricao, pr.referencia, pr.codigo_barras as codigo, (pr.fotos->>0) as foto, sum(vi.quantidade)::int as quantidade, sum(vi.total)::bigint as total from venda_itens vi join vendas on vendas.id = vi.venda_id join produtos pr on pr.id = vi.produto_id where ${w} group by pr.id order by sum(vi.quantidade) desc, sum(vi.total) desc limit 10`);
+    const [{ semNota }] = await this.db.select({ semNota: sql<number>`count(*)::int` }).from(vendas).where(and(w, sql`not exists (select 1 from notas_fiscais nf where nf.origem_tipo = 'venda' and nf.origem_id = ${vendas.id} and nf.status = 'autorizada')`));
+    const linhas = (r: unknown) => ((r as { rows?: Record<string, unknown>[] }).rows ?? (r as Record<string, unknown>[]));
+    const num = <T extends Record<string, unknown>>(l: T[]) => l.map((x) => ({ ...x, total: Number(x.total) }));
+    return {
+      atual,
+      anterior,
+      semNota,
+      porDia: num(porDia),
+      porLocal: num(porLocal),
+      porVendedor: num(porVendedor),
+      porForma: num(linhas(porForma)),
+      topPecas: num(linhas(topPecas)),
+    };
+  }
+
+  /** Maquininhas que aparecem nos pagamentos (para o filtro). */
+  @Get('vendas/maquininhas')
+  async maquininhas(@Usuario() u: UsuarioLogado) {
+    this.podeVer(u);
+    const r = await this.db.execute(sql`select distinct maquininha from venda_pagamentos where maquininha is not null and maquininha <> '' order by 1`);
+    return ((r as unknown as { rows?: { maquininha: string }[] }).rows ?? (r as unknown as { maquininha: string }[])).map((x) => x.maquininha);
   }
 
   /** Filtros da lista: locais e vendedores que têm venda. */

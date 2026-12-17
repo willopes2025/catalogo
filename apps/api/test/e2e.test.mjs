@@ -695,6 +695,28 @@ test('venda recusada: falta pagamento, troco sem dinheiro e desconto acima do li
   await ok('POST', `/vendas/${errada2.id}/trocar-local`, { localId: evento.id, motivo: 'Lançada no estoque errado', semEstoque: true });
   assert.equal(await saldoEm(evento.id, pz), ev0 - 1, 'saiu do evento mesmo sem estoque');
   assert.match((await ok('GET', `/vendas/${errada2.id}`)).observacao, /sem estoque no local/);
+  // Aba Vendas: busca (nº, peça, valor), filtro por forma, paginação e painel.
+  {
+    const porNumero = await ok('GET', `/vendas?busca=${errada2.numero}`);
+    assert.ok(porNumero.itens.some((v) => v.id === errada2.id), 'acha pelo número');
+    const linhaV = porNumero.itens.find((v) => v.id === errada2.id);
+    assert.equal(linhaV.pecas, 1);
+    assert.equal(linhaV.pagamentos[0].forma, 'pix');
+    assert.ok((await ok('GET', `/vendas?busca=${encodeURIComponent(pz.codigoBarras)}`)).itens.some((v) => v.id === errada2.id), 'acha pelo código da peça');
+    const valor = (pz.preco / 100).toFixed(2).replace('.', ',');
+    assert.ok((await ok('GET', `/vendas?busca=${encodeURIComponent(valor)}`)).itens.every((v) => v.total === pz.preco), 'busca pelo valor');
+    assert.ok((await ok('GET', '/vendas?forma=dinheiro')).itens.every((v) => v.pagamentos.some((x) => x.forma === 'dinheiro')), 'filtro por forma');
+    const pag = await ok('GET', '/vendas?porPagina=10&pagina=1');
+    assert.ok(pag.quantidade >= pag.itens.length && pag.paginas === Math.max(1, Math.ceil(pag.quantidade / 10)));
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const pn = await ok('GET', `/vendas/painel?de=${hoje}&ate=${hoje}`);
+    const lista = await ok('GET', `/vendas?de=${hoje}&ate=${hoje}&todos=1`);
+    assert.equal(pn.atual.quantidade, lista.quantidade);
+    assert.equal(pn.atual.total, lista.total);
+    assert.ok(pn.anterior, 'compara com o período anterior');
+    assert.equal(pn.porLocal.reduce((t, x) => t + x.total, 0), pn.atual.total);
+    assert.ok(pn.topPecas.length > 0 && pn.porForma.length > 0);
+  }
   // Enviar para a cliente: resumo da compra (e o link da nota, se houver) por WhatsApp/e-mail.
   const vv = (await ok('GET', '/vendas?aba=concluidas')).itens[0];
   const prev = await ok('GET', `/vendas/${vv.id}/envio`);
