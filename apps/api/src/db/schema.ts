@@ -567,6 +567,8 @@ export const caixas = pgTable(
     esperado: jsonb('esperado').$type<Record<string, number>>(),
     diferenca: integer('diferenca'),
     observacao: text('observacao'),
+    /** Caixa de um dia que já passou, aberto depois para lançar as vendas daquele dia (AAAA-MM-DD). */
+    dataRetroativa: date('data_retroativa'),
   },
   (t) => ({ porLocal: index('caixas_local_idx').on(t.localId, t.status) }),
 );

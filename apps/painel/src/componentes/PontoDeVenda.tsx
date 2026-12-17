@@ -16,12 +16,12 @@ interface Pag { forma: string; valor: string; parcelas: number; maquininha: stri
  * Tela de venda: leitor, cliente, desconto e pagamentos (podem ser várias formas).
  * Usada no caixa da loja e dos eventos (tipo balcão) e nas vendas avulsas e de revenda da matriz.
  */
-export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; tipo: 'balcao' | 'avulsa' | 'revenda'; aoConcluir: (venda: any) => void }) {
+export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo }: { localId: string; tipo: 'balcao' | 'avulsa' | 'revenda'; aoConcluir: (venda: any) => void; /** Caixa de outro dia: a venda entra nele, com a data dele. */ caixaRetroativo?: { id: string; data: string } }) {
   const qc = useQueryClient();
   // Venda em andamento fica guardada neste aparelho: saiu da tela, ao voltar os itens e a cliente estão lá.
-  const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`venda.${tipo}.${localId}`, []);
+  const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`venda.${tipo}.${localId}${caixaRetroativo ? `.${caixaRetroativo.id}` : ''}`, []);
   const [buscaCliente, setBuscaCliente] = useState('');
-  const [cliente, setCliente] = usarRascunho<{ id: string; nome: string } | null>(`venda.${tipo}.${localId}.cliente`, null, (v) => !v);
+  const [cliente, setCliente] = usarRascunho<{ id: string; nome: string } | null>(`venda.${tipo}.${localId}${caixaRetroativo ? `.${caixaRetroativo.id}` : ''}.cliente`, null, (v) => !v);
   const [descTexto, setDescTexto] = useState('');
   const [freteTexto, setFreteTexto] = useState('');
   const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
@@ -108,13 +108,13 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
           acrescimo: acrescimo || undefined,
           pagamentos: pags.filter((p) => paraCentavos(p.valor || '0') > 0).map((p) => ({ forma: p.forma, valor: paraCentavos(p.valor), parcelas: p.parcelas, maquininha: p.maquininha || null, bandeira: p.bandeira || null, contaId: p.forma === 'pix' ? p.contaId || null : null })),
           semEstoque: semEstoque === true || undefined,
-          dataVenda: retroativa ? dataVenda : undefined,
+          ...(caixaRetroativo ? { caixaId: caixaRetroativo.id } : { dataVenda: retroativa ? dataVenda : undefined }),
         },
       }),
     onSuccess: (v) => {
       // Apaga já do aparelho: a tela pode fechar antes de o rascunho ser regravado, e a cliente iria para a próxima venda.
-      apagarRascunho(`venda.${tipo}.${localId}`);
-      apagarRascunho(`venda.${tipo}.${localId}.cliente`);
+      apagarRascunho(`venda.${tipo}.${localId}${caixaRetroativo ? `.${caixaRetroativo.id}` : ''}`);
+      apagarRascunho(`venda.${tipo}.${localId}${caixaRetroativo ? `.${caixaRetroativo.id}` : ''}.cliente`);
       setItens([]);
       setCliente(null);
       setFreelancerId('');
@@ -189,11 +189,15 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
               <div className="flex"><button className="botao pequeno" disabled={novoVend.nome.trim().length < 2 || criarVend.isPending} onClick={() => criarVend.mutate()}>Cadastrar e escolher</button><button className="botao claro pequeno" onClick={() => setNovoVend(null)}>Cancelar</button></div>
             </div>
           )}
+          {caixaRetroativo ? (
+            <div className="flex entre"><span>Data da venda</span><b>{caixaRetroativo.data.split('-').reverse().join('/')} (caixa retroativo)</b></div>
+          ) : (
           <div className="flex entre">
             <span title="Para lançar hoje uma venda feita em outro dia">Data da venda</span>
             <input type="date" style={{ maxWidth: 170 }} value={dataVenda} min={minData} max={hojeBR} onChange={(e) => setDataVenda(e.target.value || hojeBR)} />
           </div>
-          {retroativa && <span className="muted" style={{ color: 'var(--aviso, #8a5a00)' }}>Venda de {dataVenda.split('-').reverse().join('/')}: entra nos relatórios e no financeiro nesse dia e não mexe no caixa de hoje.</span>}
+          )}
+          {retroativa && !caixaRetroativo && <span className="muted" style={{ color: 'var(--aviso, #8a5a00)' }}>Venda de {dataVenda.split('-').reverse().join('/')}: entra nos relatórios e no financeiro nesse dia e não mexe no caixa de hoje.</span>}
           <div className="resumo-linha"><span>Subtotal</span><span>{reais(subtotal)}</span></div>
           <div className="flex entre">
             <span>Desconto (R$)</span>

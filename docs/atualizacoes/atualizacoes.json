@@ -52,6 +52,10 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Financeiro (Em aberto, Vencidos e Pagos): cada coluna ganhou o botão ⇅ ao lado do filtro, para ordenar em crescente ou decrescente (clique de novo para tirar). Vencimento ordena pela data, Valor pelo número e Situação deixa os mais atrasados primeiro. O Estoque ganhou o mesmo botão."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Frente de caixa: novo botão \"Abrir caixa de outro dia\", para lançar as vendas de um dia que já passou (até 90 dias). Esse caixa fica à parte e não mexe no caixa de hoje. No topo dá para trocar entre \"Hoje\" e \"Dia dd/mm\". As vendas lançadas nele entram com a data daquele dia nos relatórios e no financeiro. Ele é fechado na aba \"Caixa do dia\" e aparece em \"Caixas anteriores\" com a etiqueta \"retroativo\"."
         }
       ]
     },

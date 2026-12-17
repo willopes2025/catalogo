@@ -20,7 +20,15 @@ export function Lojas() {
   useEffect(() => { try { if (localId) localStorage.setItem(CHAVE_LOCAL, localId); } catch { /* sem armazenamento */ } }, [localId]);
   const [aba, setAba] = useState<'vender' | 'caixa' | 'historico'>('vender');
   const [ultima, setUltima] = useState<any | null>(null);
-  const caixa = useQuery({ queryKey: ['caixa-atual', localId], queryFn: () => api<any>(`/caixas/atual?localId=${localId}`), enabled: !!localId });
+  // Caixa de outro dia (retroativo) escolhido: as vendas entram nele, com a data daquele dia.
+  const [retroId, setRetroId] = useState('');
+  useEffect(() => setRetroId(''), [localId]);
+  const retros = useQuery({ queryKey: ['caixas-retroativos', localId], queryFn: () => api<any[]>(`/caixas/retroativos?localId=${localId}`), enabled: !!localId });
+  const retroSel = retros.data?.find((c) => c.id === retroId) ?? null;
+  useEffect(() => { if (retroId && retros.data && !retroSel) setRetroId(''); }, [retros.data, retroId, retroSel]);
+  const caixa = useQuery({ queryKey: ['caixa-atual', localId, retroSel?.id ?? ''], queryFn: () => api<any>(`/caixas/atual?localId=${localId}${retroSel ? `&caixaId=${retroSel.id}` : ''}`), enabled: !!localId });
+  const [abrindoRetro, setAbrindoRetro] = useState(false);
+  const diaBR = (d: string) => d.split('-').reverse().join('/');
   const local = pontos.find((p) => p.id === localId);
 
   return (
@@ -36,8 +44,22 @@ export function Lojas() {
             </select>
           </div>
         }
-        sub={caixa.data?.aberto ? <><span className="etiqueta ok">Caixa aberto</span> &nbsp; desde {dataHora(caixa.data.abertoEm)} · {caixa.data.vendas} vendas · {reais(caixa.data.totalVendas)}</> : caixa.data ? <span className="etiqueta neutra">Caixa fechado</span> : undefined}
+        sub={caixa.data?.aberto ? (retroSel ? <><span className="etiqueta alerta">Caixa de {diaBR(retroSel.dataRetroativa)} (retroativo)</span> &nbsp; {caixa.data.vendas} vendas · {reais(caixa.data.totalVendas)}</> : <><span className="etiqueta ok">Caixa aberto</span> &nbsp; desde {dataHora(caixa.data.abertoEm)} · {caixa.data.vendas} vendas · {reais(caixa.data.totalVendas)}</>) : caixa.data ? <span className="etiqueta neutra">Caixa fechado</span> : undefined}
       />
+      {localId && (
+        <div className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          {!!retros.data?.length && (
+            <>
+              <span className="muted" style={{ fontSize: 13 }}>Caixa:</span>
+              <button className={`botao pequeno ${retroSel ? 'claro' : ''}`} onClick={() => setRetroId('')}>Hoje</button>
+              {retros.data.map((c) => <button key={c.id} className={`botao pequeno ${retroSel?.id === c.id ? '' : 'claro'}`} onClick={() => { setRetroId(c.id); setUltima(null); }}>Dia {diaBR(c.dataRetroativa)}</button>)}
+            </>
+          )}
+          {pode('lojas', 'criar') && <button className="botao claro pequeno" onClick={() => setAbrindoRetro(true)}>Abrir caixa de outro dia</button>}
+        </div>
+      )}
+      {abrindoRetro && <AbrirCaixaRetroativo localId={localId} nome={local?.nome ?? ''} fechar={() => setAbrindoRetro(false)} aoAbrir={(c) => { setAbrindoRetro(false); setRetroId(c.id); setUltima(null); }} />}
+      {retroSel && <div className="aviso alerta" style={{ marginBottom: 12 }}>Você está no <b>caixa de {diaBR(retroSel.dataRetroativa)}</b>. As vendas lançadas aqui entram nesse dia nos relatórios e no financeiro. Depois de lançar tudo, feche este caixa na aba "Caixa do dia".</div>}
       {!localId || caixa.isLoading ? <Carregando /> : !caixa.data?.aberto ? (
         <AbrirCaixa localId={localId} nome={local?.nome ?? ''} />
       ) : (
@@ -56,10 +78,10 @@ export function Lojas() {
                   <div style={{ flexBasis: '100%', marginTop: 8 }}><NotaDaVenda vendaId={ultima.id} /></div>
                 </div>
               )}
-              {pode('lojas', 'criar') ? <PontoDeVenda localId={localId} tipo="balcao" aoConcluir={(v) => { setUltima(v); qc.invalidateQueries({ queryKey: ['caixa-atual', localId] }); }} /> : <div className="aviso alerta">Sem permissão para vender.</div>}
+              {pode('lojas', 'criar') ? <PontoDeVenda key={retroSel?.id ?? 'hoje'} localId={localId} tipo="balcao" caixaRetroativo={retroSel ? { id: retroSel.id, data: retroSel.dataRetroativa } : undefined} aoConcluir={(v) => { setUltima(v); qc.invalidateQueries({ queryKey: ['caixa-atual', localId] }); }} /> : <div className="aviso alerta">Sem permissão para vender.</div>}
             </>
           )}
-          {aba === 'caixa' && <CaixaDoDia caixa={caixa.data} />}
+          {aba === 'caixa' && <CaixaDoDia caixa={caixa.data} aoFechar={() => { qc.invalidateQueries({ queryKey: ['caixas-retroativos', localId] }); if (retroSel) setRetroId(''); }} />}
           {aba === 'historico' && <HistoricoCaixas localId={localId} />}
         </>
       )}
@@ -82,7 +104,35 @@ function AbrirCaixa({ localId, nome }: { localId: string; nome: string }) {
   );
 }
 
-function CaixaDoDia({ caixa }: { caixa: any }) {
+function AbrirCaixaRetroativo({ localId, nome, fechar, aoAbrir }: { localId: string; nome: string; fechar: () => void; aoAbrir: (c: any) => void }) {
+  const qc = useQueryClient();
+  const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+  const min = new Date(Date.now() - (3 + 24 * 90) * 3600_000).toISOString().slice(0, 10);
+  const [data, setData] = useState(ontem);
+  const [valor, setValor] = useState('');
+  const abrir = useMutation({
+    mutationFn: () => api<any>('/caixas/abrir', { corpo: { localId, valorAbertura: paraCentavos(valor || '0'), data } }),
+    onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['caixas-retroativos', localId] }); aoAbrir(c); },
+  });
+  return (
+    <div className="modal-fundo" onClick={fechar}>
+      <div className="modal cartao coluna" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+        <h3>Abrir caixa de outro dia · {nome}</h3>
+        <p className="muted" style={{ marginTop: 0 }}>Para lançar as vendas de um dia que já passou (ex.: o caixa não foi aberto no sistema). Não mexe no caixa de hoje.</p>
+        <Campo rotulo="Dia do caixa"><input type="date" value={data} min={min} max={ontem} onChange={(e) => setData(e.target.value)} /></Campo>
+        <Campo rotulo="Troco inicial daquele dia (R$)"><input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" /></Campo>
+        {abrir.error && <Erro erro={abrir.error} />}
+        <div className="flex" style={{ gap: 8 }}>
+          <button className="botao" disabled={!data || data >= hoje || abrir.isPending} onClick={() => abrir.mutate()}>Abrir caixa de {data ? data.split('-').reverse().join('/') : '…'}</button>
+          <button className="botao claro" onClick={fechar}>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CaixaDoDia({ caixa, aoFechar }: { caixa: any; aoFechar?: () => void }) {
   const qc = useQueryClient();
   const [mov, setMov] = useState({ tipo: 'sangria', valor: '', descricao: '' });
   const formas = Object.keys(caixa.porForma);
@@ -90,7 +140,7 @@ function CaixaDoDia({ caixa }: { caixa: any }) {
   const [obs, setObs] = useState('');
   const atualizar = () => qc.invalidateQueries({ queryKey: ['caixa-atual'] });
   const movimentar = useMutation({ mutationFn: () => api(`/caixas/${caixa.id}/movimento`, { corpo: { tipo: mov.tipo, valor: paraCentavos(mov.valor || '0'), descricao: mov.descricao } }), onSuccess: () => { setMov({ ...mov, valor: '', descricao: '' }); atualizar(); } });
-  const fechar = useMutation({ mutationFn: () => api<any>(`/caixas/${caixa.id}/fechar`, { corpo: { contado: Object.fromEntries(formas.map((f) => [f, paraCentavos(contado[f] ?? '0')])), observacao: obs || null } }), onSuccess: atualizar });
+  const fechar = useMutation({ mutationFn: () => api<any>(`/caixas/${caixa.id}/fechar`, { corpo: { contado: Object.fromEntries(formas.map((f) => [f, paraCentavos(contado[f] ?? '0')])), observacao: obs || null } }), onSuccess: () => { atualizar(); aoFechar?.(); } });
   const dif = formas.reduce((a, f) => a + paraCentavos(contado[f] ?? '0') - caixa.porForma[f], 0);
   return (
     <div className="grade g2 caixa-dia" style={{ alignItems: 'start' }}>
@@ -137,7 +187,7 @@ function HistoricoCaixas({ localId }: { localId: string }) {
       <tbody>
         {q.data!.map((c) => {
           const esp = c.esperado ? Object.values(c.esperado as Record<string, number>).reduce((a, b) => a + b, 0) : null;
-          return <tr key={c.id}><td>{dataHora(c.abertoEm)}</td><td>{dataHora(c.fechadoEm)}</td><td>{c.abertoPor}</td><td className="num">{esp != null ? reais(esp) : '—'}</td><td className="num">{c.diferenca != null ? <span style={{ color: c.diferenca ? 'var(--erro)' : undefined }}>{reais(c.diferenca)}</span> : '—'}</td><td>{c.status === 'aberto' ? <span className="etiqueta ok">Aberto</span> : <span className="etiqueta neutra">Fechado</span>}</td></tr>;
+          return <tr key={c.id}><td>{c.dataRetroativa ? <>Dia {c.dataRetroativa.split('-').reverse().join('/')} <span className="etiqueta alerta">retroativo</span></> : dataHora(c.abertoEm)}</td><td>{dataHora(c.fechadoEm)}</td><td>{c.abertoPor}</td><td className="num">{esp != null ? reais(esp) : '—'}</td><td className="num">{c.diferenca != null ? <span style={{ color: c.diferenca ? 'var(--erro)' : undefined }}>{reais(c.diferenca)}</span> : '—'}</td><td>{c.status === 'aberto' ? <span className="etiqueta ok">Aberto</span> : <span className="etiqueta neutra">Fechado</span>}</td></tr>;
         })}
       </tbody>
     </table>

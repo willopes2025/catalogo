@@ -7219,3 +7219,25 @@ test('venda já lançada: editar e incluir peças (estoque e financeiro acompanh
   assert.ok((await ok('GET', `/maletas/${m.id}`)).itens.some((i) => i.codigoBarras === d.codigoBarras && i.enviada === 1), 'a peça entrou no pedido');
   assert.equal((await ok('GET', `/produtos/codigo/${d.codigoBarras}?localId=${ctx.deposito.id}`)).saldo, -1);
 });
+
+test('caixa retroativo da loja: abre caixa de um dia que passou, as vendas entram nele com aquela data e ele fecha à parte', async () => {
+  const p = await ok('POST', '/produtos', { referencia: 'RETRO-1', descricao: 'Brinco Caixa Retroativo', preco: 3990, custo: 1000 });
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 2 }] });
+  const dia = (n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10);
+  const ontem = dia(3);
+  assert.equal((await chamar('POST', '/caixas/abrir', { localId: ctx.loja.id, data: dia(-1) })).status, 400, 'não abre no futuro');
+  const c = await ok('POST', '/caixas/abrir', { localId: ctx.loja.id, valorAbertura: 5000, data: ontem });
+  assert.equal(c.dataRetroativa, ontem);
+  assert.equal((await chamar('POST', '/caixas/abrir', { localId: ctx.loja.id, data: ontem })).status, 400, 'um caixa por dia');
+  assert.ok((await ok('GET', `/caixas/retroativos?localId=${ctx.loja.id}`)).some((x) => x.id === c.id));
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', caixaId: c.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'dinheiro', valor: 3990 }] });
+  const det = await ok('GET', `/vendas/${v.id}`);
+  assert.equal(new Date(new Date(det.criadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10), ontem, 'a venda fica com a data do caixa');
+  const at = await ok('GET', `/caixas/atual?localId=${ctx.loja.id}&caixaId=${c.id}`);
+  assert.equal(at.id, c.id);
+  assert.equal(at.vendas, 1);
+  assert.equal(at.porForma.dinheiro, 5000 + 3990);
+  await ok('POST', `/caixas/${c.id}/fechar`, { contado: { dinheiro: 8990 } });
+  assert.ok(!(await ok('GET', `/caixas/retroativos?localId=${ctx.loja.id}`)).some((x) => x.id === c.id), 'fechado sai da lista');
+  assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', caixaId: c.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'dinheiro', valor: 3990 }] })).status, 400, 'caixa fechado não recebe venda');
+});

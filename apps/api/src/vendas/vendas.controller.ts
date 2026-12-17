@@ -26,6 +26,8 @@ const vendaSchema = z.object({
   acrescimo: centavos.optional(),
   /** Venda feita em outro dia e lançada agora (até 90 dias atrás). */
   dataVenda: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data da venda inválida').optional(),
+  /** Caixa retroativo em que a venda entra (a data da venda vira a dele). */
+  caixaId: z.string().uuid().optional(),
 });
 
 @Controller()
@@ -53,16 +55,23 @@ export class VendasController {
 
   @Get('caixas/atual')
   @Permissao('lojas', 'ver')
-  async atual(@Query('localId', ParseUUIDPipe) localId: string) {
-    const c = await this.svc.caixaAberto(localId);
+  async atual(@Query('localId', ParseUUIDPipe) localId: string, @Query('caixaId') caixaId?: string) {
+    const c = caixaId && /^[0-9a-f-]{36}$/i.test(caixaId) ? (await this.svc.caixasRetroativos(localId)).find((x) => x.id === caixaId) ?? null : await this.svc.caixaAberto(localId);
     return c ? { aberto: true, ...c, ...(await this.svc.resumoCaixa(c.id)) } : { aberto: false };
+  }
+
+  /** Caixas de outros dias, abertos para lançar as vendas daquele dia. */
+  @Get('caixas/retroativos')
+  @Permissao('lojas', 'ver')
+  retroativos(@Query('localId', ParseUUIDPipe) localId: string) {
+    return this.svc.caixasRetroativos(localId);
   }
 
   @Get('caixas')
   @Permissao('lojas', 'ver')
   historico(@Query('localId') localId?: string) {
     return this.db
-      .select({ id: caixas.id, local: locaisEstoque.nome, status: caixas.status, abertoEm: caixas.abertoEm, fechadoEm: caixas.fechadoEm, valorAbertura: caixas.valorAbertura, diferenca: caixas.diferenca, abertoPor: usuarios.nome, esperado: caixas.esperado, contado: caixas.contado })
+      .select({ id: caixas.id, local: locaisEstoque.nome, status: caixas.status, abertoEm: caixas.abertoEm, fechadoEm: caixas.fechadoEm, valorAbertura: caixas.valorAbertura, diferenca: caixas.diferenca, dataRetroativa: caixas.dataRetroativa, abertoPor: usuarios.nome, esperado: caixas.esperado, contado: caixas.contado })
       .from(caixas)
       .innerJoin(locaisEstoque, eq(locaisEstoque.id, caixas.localId))
       .leftJoin(usuarios, eq(usuarios.id, caixas.abertoPor))
@@ -74,9 +83,9 @@ export class VendasController {
   @Post('caixas/abrir')
   @Permissao('lojas', 'criar')
   async abrir(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
-    const d = validar(z.object({ localId: z.string().uuid(), valorAbertura: centavos.default(0) }), body);
+    const d = validar(z.object({ localId: z.string().uuid(), valorAbertura: centavos.default(0), data: dataISO.optional() }), body);
     await exigirLocalDeVenda(this.db, u.id, d.localId);
-    return this.svc.abrirCaixa(d.localId, d.valorAbertura, u.id);
+    return this.svc.abrirCaixa(d.localId, d.valorAbertura, u.id, d.data);
   }
 
   @Post('caixas/:id/movimento')

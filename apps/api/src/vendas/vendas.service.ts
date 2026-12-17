@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { aplicarPercentual, somarDias } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
@@ -60,18 +60,29 @@ export class VendasService {
   // ───────── Caixa ─────────
 
   async caixaAberto(localId: string, tx?: Tx | Db) {
-    const [c] = await (tx ?? this.db).select().from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto')));
+    const [c] = await (tx ?? this.db).select().from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto'), isNull(caixas.dataRetroativa)));
     return c ?? null;
   }
 
-  async abrirCaixa(localId: string, valorAbertura: number, usuarioId: string) {
+  /** Caixas de dias que já passaram, abertos para lançar as vendas daquele dia. */
+  caixasRetroativos(localId: string) {
+    return this.db.select().from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto'), isNotNull(caixas.dataRetroativa))).orderBy(caixas.dataRetroativa);
+  }
+
+  async abrirCaixa(localId: string, valorAbertura: number, usuarioId: string, data?: string) {
     return this.db.transaction(async (tx) => {
       const [local] = await tx.select().from(locaisEstoque).where(eq(locaisEstoque.id, localId));
       if (!local || !['loja', 'evento'].includes(local.tipo)) throw new BadRequestException('O caixa só abre em loja ou evento.');
-      if (await this.caixaAberto(localId, tx)) throw new BadRequestException('Já existe um caixa aberto neste ponto de venda.');
-      const [c] = await tx.insert(caixas).values({ empresaId: local.empresaId, localId, valorAbertura, abertoPor: usuarioId }).returning();
+      const retro = data && data < hoje() ? data : null;
+      if (data && data > hoje()) throw new BadRequestException('O caixa não pode ser de um dia no futuro.');
+      if (retro && retro < somarDias(hoje(), -90)) throw new BadRequestException('Dá para abrir caixa de até 90 dias atrás.');
+      if (retro) {
+        const [ja] = await tx.select({ id: caixas.id }).from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto'), eq(caixas.dataRetroativa, retro)));
+        if (ja) throw new BadRequestException(`Já existe um caixa de ${retro.split('-').reverse().join('/')} aberto neste ponto de venda.`);
+      } else if (await this.caixaAberto(localId, tx)) throw new BadRequestException('Já existe um caixa aberto neste ponto de venda.');
+      const [c] = await tx.insert(caixas).values({ empresaId: local.empresaId, localId, valorAbertura, abertoPor: usuarioId, ...(retro ? { dataRetroativa: retro, abertoEm: new Date(`${retro}T08:00:00-03:00`) } : {}) }).returning();
       if (valorAbertura > 0) await tx.insert(caixaMovimentos).values({ caixaId: c.id, tipo: 'abertura', forma: 'dinheiro', valor: valorAbertura, descricao: 'Troco inicial', usuarioId });
-      await this.auditoria.registrar({ usuarioId, acao: 'abrir_caixa', entidade: 'caixa', entidadeId: c.id, dados: { valorAbertura } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'abrir_caixa', entidade: 'caixa', entidadeId: c.id, dados: { valorAbertura, dataRetroativa: retro } }, tx);
       return c;
     });
   }
@@ -141,10 +152,18 @@ export class VendasService {
       const [local] = await tx.select().from(locaisEstoque).where(eq(locaisEstoque.id, d.localId));
       if (!local || local.tipo === 'maleta') throw new BadRequestException('Local de venda inválido.');
       // Venda de outro dia lançada agora: vale a data dela no financeiro e nos relatórios, e não entra no caixa de hoje.
-      const dataVenda = d.dataVenda && d.dataVenda < hoje() ? d.dataVenda : null;
-      if (d.dataVenda && d.dataVenda > hoje()) throw new BadRequestException('A data da venda não pode ser no futuro.');
-      if (dataVenda && dataVenda < somarDias(hoje(), -90)) throw new BadRequestException('Dá para lançar venda de até 90 dias atrás.');
-      let caixaId: string | null = null;
+      // Caixa retroativo escolhido: a venda entra nele, com a data daquele dia.
+      let caixaRetro: typeof caixas.$inferSelect | null = null;
+      if (d.caixaId) {
+        [caixaRetro] = await tx.select().from(caixas).where(eq(caixas.id, d.caixaId));
+        if (!caixaRetro || caixaRetro.localId !== d.localId || caixaRetro.status !== 'aberto') throw new BadRequestException('Este caixa não está aberto neste ponto de venda.');
+        if (!caixaRetro.dataRetroativa) caixaRetro = null;
+      }
+      const dataPedida = caixaRetro?.dataRetroativa ?? d.dataVenda;
+      const dataVenda = dataPedida && dataPedida < hoje() ? dataPedida : null;
+      if (dataPedida && dataPedida > hoje()) throw new BadRequestException('A data da venda não pode ser no futuro.');
+      if (dataVenda && !caixaRetro && dataVenda < somarDias(hoje(), -90)) throw new BadRequestException('Dá para lançar venda de até 90 dias atrás.');
+      let caixaId: string | null = caixaRetro?.id ?? null;
       if (d.tipo === 'balcao' && !dataVenda) {
         const c = await this.caixaAberto(d.localId, tx);
         if (!c) throw new BadRequestException('Abra o caixa antes de vender.');
