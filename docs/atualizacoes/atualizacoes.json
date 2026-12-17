@@ -68,6 +68,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Fechar o caixa ficou mais claro. A diferença conta só as formas que você já conferiu: o campo vazio não vira mais \"-R$ 299,00\". O novo botão \"Conferi tudo: bate com o esperado\" preenche todas as formas, e aparece um aviso quando o caixa está aberto há mais de um dia. As formas de pagamento passam a aparecer como \"Cartão de crédito\" e \"Cartão de débito\", para não confundir com \"Crédito da cliente\"."
+        },
+        {
+          "area": "Gestão e equipe",
+          "texto": "Buscar pela Assertiva não preenche mais o endereço do cadastro, porque ele quase sempre está desatualizado. O endereço da Assertiva fica guardado como endereço secundário, só para arquivo, e aparece num aviso logo acima da seção \"Endereço (do comprovante de residência)\". O endereço do cadastro, para onde vai a maleta, é o que a equipe digita a partir do comprovante de residência."
         }
       ]
     },

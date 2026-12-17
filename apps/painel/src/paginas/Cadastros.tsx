@@ -7,7 +7,7 @@ import { documento, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, StatusPessoa, Topo } from '../componentes/ui';
 import { ExtratoCredito } from '../componentes/CreditoPessoa';
 import { soVazios, useConsulta } from '../componentes/consultas';
-import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
+import { BotaoAssertiva, CHAVE_ENDERECO_ASSERTIVA } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { BoletosPessoa } from '../componentes/CobrancaPessoa';
 import { HistoricoPagamentos } from '../componentes/HistoricoPagamentos';
@@ -118,7 +118,7 @@ export function FichaCadastro() {
         <div className="secao">Identificação</div>
         <Campo rotulo="Pessoa"><select value={f.tipoDocumento} onChange={(e) => setF({ ...f, tipoDocumento: e.target.value })} disabled={!editavel || !novo}><option value="cpf">Física (CPF)</option><option value="cnpj">Jurídica (CNPJ)</option></select></Campo>
         {inp('documento', pj ? 'CNPJ' : 'CPF', '', { inputMode: 'numeric' })}
-        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div>}
+        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div>}
         {inp('nome', pj ? 'Razão social' : 'Nome completo', 'l2')}
         {pj && inp('nomeFantasia', 'Nome fantasia', 'l2')}
         {pj && inp('inscricaoEstadual', 'Inscrição estadual')}
@@ -128,7 +128,8 @@ export function FichaCadastro() {
         {inp('telefone2', 'Telefone 2')}
         {inp('email', 'E-mail', '', { type: 'email' })}
         {inp('instagram', 'Instagram')}
-        <div className="secao">Endereço</div>
+        <div className="secao">Endereço (do comprovante de residência)</div>
+        {f.camposExtras?.[CHAVE_ENDERECO_ASSERTIVA] && <div className="aviso l4" style={{ margin: 0, fontSize: 13 }}>Endereço da Assertiva (secundário, só para arquivo: pode estar desatualizado): <b>{f.camposExtras[CHAVE_ENDERECO_ASSERTIVA]}</b>. O endereço abaixo deve ser o do <b>comprovante de residência</b>, que é para onde vai a maleta.</div>}
         {inp('cep', 'CEP')}
         {inp('logradouro', 'Logradouro', 'l2')}
         {inp('numero', 'Número')}

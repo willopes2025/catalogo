@@ -9,7 +9,7 @@ import { api, ErroApi, pode } from '../api';
 import { centavosParaTexto, data, documento, paraCentavos, reais, telefone } from '../formato';
 import { Abas, Campo, Carregando, Erro, StatusMaleta, StatusPessoa, Topo } from '../componentes/ui';
 import { useConsulta } from '../componentes/consultas';
-import { BotaoAssertiva } from '../componentes/BotaoAssertiva';
+import { BotaoAssertiva, CHAVE_ENDERECO_ASSERTIVA } from '../componentes/BotaoAssertiva';
 import { ConsultaAssertivaFicha, type ConsultaCpf } from '../componentes/DadosAssertiva';
 import { DocumentosPessoa } from '../componentes/DocumentosPessoa';
 import { ExtratoCredito } from '../componentes/CreditoPessoa';
@@ -298,7 +298,7 @@ export function FichaRepresentante() {
             <div className="secao">Identificação</div>
             {inp('nome', 'Nome completo', { required: true }, 'l2')}
             {inp('documento', 'CPF', { inputMode: 'numeric', placeholder: '000.000.000-00' })}
-            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div> : inp('rg', 'RG')}
+            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div> : inp('rg', 'RG')}
             {editavel && inp('rg', 'RG')}
             {inp('nascimento', 'Nascimento', { type: 'date' })}
             <Campo rotulo="Gênero"><select value={f.genero ?? ''} onChange={set('genero')} disabled={!editavel}><option value="">—</option><option>Feminino</option><option>Masculino</option><option>Outro</option></select></Campo>
@@ -312,7 +312,8 @@ export function FichaRepresentante() {
             {inp('instagram', 'Instagram')}
             {inp('redesSociais', 'Outras redes sociais', { placeholder: 'Facebook, TikTok…' })}
             {inp('localTrabalho', 'Onde trabalha')}
-            <div className="secao">Endereço</div>
+            <div className="secao">Endereço (do comprovante de residência)</div>
+            {f.camposExtras?.[CHAVE_ENDERECO_ASSERTIVA] && <div className="aviso l4" style={{ margin: 0, fontSize: 13 }}>Endereço da Assertiva (secundário, só para arquivo: pode estar desatualizado): <b>{f.camposExtras[CHAVE_ENDERECO_ASSERTIVA]}</b>. O endereço abaixo deve ser o do <b>comprovante de residência</b>, que é para onde vai a maleta.</div>}
             {inp('cep', 'CEP', { inputMode: 'numeric' })}
             {inp('logradouro', 'Logradouro', {}, 'l2')}
             {inp('numero', 'Número')}
@@ -335,7 +336,7 @@ export function FichaRepresentante() {
             <Campo rotulo="Observação interna (só a equipe vê)" className="l2"><textarea rows={3} value={f.observacaoInterna ?? ''} onChange={set('observacaoInterna')} disabled={!editavel} /></Campo>
             {f.camposExtras && Object.keys(f.camposExtras).length > 0 && (
               <div className="l4">
-                <div className="secao" style={{ marginBottom: 8 }}>Outros dados (vindos do Jueri)</div>
+                <div className="secao" style={{ marginBottom: 8 }}>Outros dados (Jueri e Assertiva)</div>
                 <table className="tabela"><tbody>{Object.entries(f.camposExtras as Record<string, string>).map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td>{v}</td></tr>)}</tbody></table>
               </div>
             )}
