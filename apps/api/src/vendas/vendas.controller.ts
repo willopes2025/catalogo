@@ -169,6 +169,14 @@ export class VendasController {
   }
 
   /** Corrige a data de uma venda já lançada. */
+  @Patch('vendas/:id/itens')
+  async editarItens(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    const d = validar(z.object({ itens: z.array(z.object({ codigoBarras: z.string().trim().min(1).max(60), quantidade: z.number().int().min(0).max(9999), desconto: z.number().int().min(0).optional() })).min(1).max(500), pagamentoId: z.string().uuid().nullable().optional(), motivo: z.string().trim().min(3, 'Diga o motivo da edição').max(300) }), body);
+    return this.svc.editarItens(id, d, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'));
+  }
+
   @Patch('vendas/:id/pagamentos/:pagamentoId')
   async corrigirPagamento(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Param('pagamentoId', ParseUUIDPipe) pagamentoId: string, @Body() body: unknown) {
     const v = await this.svc.obter(id);

@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { aplicarPercentual, somarDias } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
@@ -383,6 +383,94 @@ export class VendasService {
       await tx.update(titulos).set({ empresaId: novo.empresaId }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id)));
       await this.auditoria.registrar({ usuarioId, acao: 'trocar_local', entidade: 'venda', entidadeId: id, dados: { de: v.localId, para: localId, motivo, semEstoque } }, tx);
       return { ok: true, local: novo.nome };
+    });
+  }
+
+  /**
+   * Edita as peças de uma venda já lançada (sem nota fiscal emitida e sem devolução): troca quantidades, tira e põe peças.
+   * O estoque acompanha a diferença; a diferença de valor vai para o pagamento escolhido (e a parcela dele no financeiro).
+   * Peça que já estava na venda mantém o preço da venda; peça nova entra pelo preço atual.
+   */
+  async editarItens(id: string, d: { itens: { codigoBarras: string; quantidade: number; desconto?: number }[]; pagamentoId?: string | null; motivo: string }, usuarioId: string, podePassarDesconto: boolean) {
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
+      if (!v) throw new NotFoundException('Venda não encontrada.');
+      if (v.status !== 'concluida') throw new BadRequestException('Venda cancelada não pode ser editada.');
+      const [nota] = await tx.select({ modelo: notasFiscais.modelo, numero: notasFiscais.numero }).from(notasFiscais).where(and(eq(notasFiscais.origemTipo, 'venda'), eq(notasFiscais.origemId, id), inArray(notasFiscais.status, ['pendente', 'processando', 'autorizada'])));
+      if (nota) throw new BadRequestException(`Esta venda já tem ${nota.modelo === 'nfe' ? 'NF-e' : 'NFC-e'}${nota.numero ? ` nº ${nota.numero}` : ''}: cancele a nota antes de editar as peças.`);
+      const antigos = await tx.select().from(vendaItens).where(eq(vendaItens.vendaId, id));
+      if (antigos.some((i) => i.devolvida > 0)) throw new BadRequestException('A venda já teve devolução: use a devolução ou troca de peças.');
+      if (!d.itens.length) throw new BadRequestException('A venda precisa de pelo menos uma peça. Para desfazer a venda inteira, cancele.');
+      const regras = await this.regras(tx);
+
+      const codigos = [...new Set(d.itens.map((i) => i.codigoBarras))];
+      const ps = await tx.select().from(produtos).where(inArray(produtos.codigoBarras, codigos));
+      const mapa = new Map(ps.map((p) => [p.codigoBarras, p]));
+      const faltando = codigos.filter((c) => !mapa.has(c));
+      if (faltando.length) throw new NotFoundException(`Código(s) não cadastrado(s): ${faltando.join(', ')}`);
+      const agrupado = new Map<string, { quantidade: number; desconto: number }>();
+      for (const i of d.itens) {
+        if (i.quantidade <= 0) continue;
+        const a = agrupado.get(i.codigoBarras) ?? { quantidade: 0, desconto: 0 };
+        agrupado.set(i.codigoBarras, { quantidade: a.quantidade + i.quantidade, desconto: a.desconto + (i.desconto ?? 0) });
+      }
+      if (!agrupado.size) throw new BadRequestException('A venda precisa de pelo menos uma peça. Para desfazer a venda inteira, cancele.');
+      const antigoPorProduto = new Map(antigos.map((i) => [i.produtoId, i]));
+      const linhas = [...agrupado].map(([codigo, x]) => {
+        const p = mapa.get(codigo)!;
+        const antes = antigoPorProduto.get(p.id);
+        const preco = antes ? antes.preco : v.tipo === 'revenda' ? p.precoAtacado ?? p.preco : p.preco;
+        const bruto = preco * x.quantidade;
+        if (x.desconto > bruto) throw new BadRequestException(`Desconto maior que o valor de ${p.descricao}.`);
+        return { produto: p, quantidade: x.quantidade, preco, custo: antes?.custo ?? p.custo, desconto: x.desconto, total: bruto - x.desconto };
+      });
+      const subtotal = linhas.reduce((a, l) => a + l.preco * l.quantidade, 0);
+      const descontoGeral = Math.max(0, v.desconto - antigos.reduce((a, i) => a + i.desconto, 0));
+      const desconto = linhas.reduce((a, l) => a + l.desconto, 0) + descontoGeral;
+      if (subtotal - desconto < 0) throw new BadRequestException('Desconto maior que o total da venda.');
+      if (v.tipo !== 'revenda' && desconto > aplicarPercentual(subtotal, regras.descontoMaximoPb) && desconto > v.desconto && !podePassarDesconto) {
+        throw new ForbiddenException(`Desconto acima do limite de ${regras.descontoMaximoPb / 100}%. Peça autorização da gerência.`);
+      }
+      const total = subtotal - desconto + v.frete + v.acrescimo;
+      const diferenca = total - v.total;
+
+      // Estoque: só a diferença de cada peça entra ou sai do local da venda.
+      const novoPorProduto = new Map(linhas.map((l) => [l.produto.id, l.quantidade]));
+      for (const pid of new Set([...antigoPorProduto.keys(), ...novoPorProduto.keys()])) {
+        const delta = (novoPorProduto.get(pid) ?? 0) - (antigoPorProduto.get(pid)?.quantidade ?? 0);
+        if (delta > 0) await this.estoque.mover(tx, { produtoId: pid, origemId: v.localId, quantidade: delta, tipo: 'venda', motivo: `Venda nº ${v.numero} (peça incluída na edição)`, referenciaTipo: 'venda', referenciaId: id, usuarioId });
+        if (delta < 0) await this.estoque.mover(tx, { produtoId: pid, destinoId: v.localId, quantidade: -delta, tipo: 'ajuste', motivo: `Edição da venda nº ${v.numero}: peça retirada`, referenciaTipo: 'venda', referenciaId: id, usuarioId });
+      }
+      await tx.delete(vendaItens).where(eq(vendaItens.vendaId, id));
+      for (const l of linhas) await tx.insert(vendaItens).values({ vendaId: id, produtoId: l.produto.id, quantidade: l.quantidade, preco: l.preco, custo: l.custo, desconto: l.desconto, total: l.total });
+
+      // Valor: a diferença vai para um pagamento (o único, ou o escolhido) e para a parcela dele no financeiro.
+      let ajuste = '';
+      if (diferenca !== 0) {
+        const pags = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
+        const p = d.pagamentoId ? pags.find((x) => x.id === d.pagamentoId) : pags.length === 1 ? pags[0] : null;
+        if (!p) throw new BadRequestException('O valor da venda mudou: escolha em qual pagamento entra a diferença.');
+        if (p.forma === 'credito_loja') throw new BadRequestException('A diferença não pode ir para o crédito da cliente: escolha outro pagamento.');
+        if (p.valor + diferenca <= 0) throw new BadRequestException('Com a diferença, este pagamento ficaria zerado ou negativo: escolha outro pagamento.');
+        await tx.update(vendaPagamentos).set({ valor: p.valor + diferenca }).where(eq(vendaPagamentos.id, p.id));
+        const ts = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id), eq(titulos.formaPagamento, p.forma), sql`${titulos.status} <> 'cancelado'`)).orderBy(desc(titulos.parcela));
+        const t = ts[0];
+        if (t) {
+          if (t.cobrancaExternaId && t.status !== 'pago') throw new BadRequestException('A parcela deste pagamento já tem boleto/Pix emitido no Asaas: cancele a cobrança antes de mudar o valor.');
+          if (t.valor + diferenca <= 0) throw new BadRequestException('Com a diferença, a última parcela ficaria zerada: escolha outro pagamento.');
+          await tx.update(titulos).set({ valor: t.valor + diferenca, ...(t.status === 'pago' ? { valorPago: (t.valorPago ?? t.valor) + diferenca } : {}) }).where(eq(titulos.id, t.id));
+        }
+        if (v.caixaId) {
+          const [c] = await tx.select().from(caixas).where(eq(caixas.id, v.caixaId));
+          if (c?.status === 'aberto') await tx.insert(caixaMovimentos).values({ caixaId: v.caixaId, tipo: 'venda', forma: p.forma, valor: diferenca, descricao: `Edição da venda nº ${v.numero}`, vendaId: id, usuarioId });
+          else ajuste = ' (o caixa do dia já estava fechado: confira a diferença na conferência)';
+        }
+      }
+      const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      const nota2 = `Peças editadas em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: ${reais(v.total)} → ${reais(total)}${ajuste}. ${d.motivo}`;
+      await tx.update(vendas).set({ subtotal, desconto, total, observacao: v.observacao ? `${v.observacao}\n${nota2}` : nota2 }).where(eq(vendas.id, id));
+      await this.auditoria.registrar({ usuarioId, acao: 'editar_itens', entidade: 'venda', entidadeId: id, dados: { antes: antigos.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })), depois: linhas.map((l) => ({ produtoId: l.produto.id, quantidade: l.quantidade })), totalAntes: v.total, total, motivo: d.motivo } }, tx);
+      return { ok: true, total, diferenca };
     });
   }
 

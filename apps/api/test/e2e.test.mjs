@@ -7051,3 +7051,28 @@ test('catálogo das revendedoras: regras de montagem, peça pedida fica separada
   const lista = Array.isArray(tits) ? tits : tits.itens;
   assert.ok(lista.some((x) => /PagBank · Visa/.test(x.descricao)), 'a parcela no financeiro leva a correção');
 });
+
+test('venda já lançada: editar e incluir peças (estoque e financeiro acompanham)', async () => {
+  const a = await ok('POST', '/produtos', { referencia: 'EDV-A', descricao: 'Brinco Edição Venda A', preco: 1000, custo: 300 });
+  const b = await ok('POST', '/produtos', { referencia: 'EDV-B', descricao: 'Anel Edição Venda B', preco: 2500, custo: 800 });
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 3 }, { codigoBarras: b.codigoBarras, quantidade: 2 }] });
+  const saldo = async (p) => (await ok('GET', `/produtos/codigo/${p.codigoBarras}?localId=${ctx.loja.id}`)).saldo;
+  const v = await ok('POST', '/vendas', { localId: ctx.loja.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'debito', valor: 1000, parcelas: 1 }] });
+  assert.equal(await saldo(a), 2);
+  const r = await ok('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }, { codigoBarras: b.codigoBarras, quantidade: 1 }], motivo: 'faltou lançar' });
+  assert.equal(r.total, 4500);
+  assert.equal(await saldo(a), 1);
+  assert.equal(await saldo(b), 1);
+  const det = await ok('GET', `/vendas/${v.id}`);
+  assert.equal(det.total, 4500);
+  assert.equal(det.pagamentos[0].valor, 4500);
+  const tits = await ok('GET', `/financeiro/titulos?busca=${encodeURIComponent(`Venda nº ${v.numero}`)}`);
+  const lista = (Array.isArray(tits) ? tits : tits.itens).filter((t) => t.status !== 'cancelado');
+  assert.equal(lista.reduce((s, t) => s + t.valor, 0), 4500, 'a parcela acompanha o novo total');
+  // Tira a peça B: volta ao estoque e o valor cai.
+  await ok('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }], motivo: 'cliente desistiu do anel' });
+  assert.equal(await saldo(b), 2);
+  assert.equal((await ok('GET', `/vendas/${v.id}`)).total, 2000);
+  const vazio = await chamar('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 0 }], motivo: 'teste' });
+  assert.equal(vazio.status, 400);
+});

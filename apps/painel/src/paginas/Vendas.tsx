@@ -197,6 +197,7 @@ export function DetalheVenda() {
               ))}
             </tbody>
           </table>
+          {ativa && !devolvendo && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && !v.itens.some((i: any) => i.devolvida > 0) && <EditarPecas venda={v} />}
         </div>
         <div className="coluna">
           {pode('fiscal', 'ver') && (
@@ -365,6 +366,91 @@ function PagamentoDaVenda({ p, venda }: { p: any; venda: any }) {
           <div className="flex" style={{ gap: 6 }}><button className="botao pequeno" disabled={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</button><button className="botao claro pequeno" onClick={() => setEditando(false)}>Cancelar</button></div>
         </div>
       )}
+    </div>
+  );
+}
+
+interface LinhaEd { codigoBarras: string; descricao: string; referencia: string | null; preco: number; quantidade: number; desconto: number; nova?: boolean; saldo?: number }
+
+/** Edita as peças de uma venda já lançada (sem nota emitida): muda quantidade, tira e inclui peças. */
+function EditarPecas({ venda }: { venda: any }) {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const inicial = (): LinhaEd[] => venda.itens.map((i: any) => ({ codigoBarras: i.codigoBarras, descricao: i.descricao, referencia: i.referencia, preco: i.preco, quantidade: i.quantidade, desconto: i.desconto ?? 0 }));
+  const [linhas, setLinhas] = useState<LinhaEd[]>(inicial);
+  const [codigo, setCodigo] = useState('');
+  const [erroCod, setErroCod] = useState('');
+  const [pagamentoId, setPagamentoId] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const descontoGeral = Math.max(0, venda.desconto - venda.itens.reduce((t: number, i: any) => t + (i.desconto ?? 0), 0));
+  const subtotal = linhas.reduce((t, l) => t + l.preco * l.quantidade, 0);
+  const total = subtotal - linhas.reduce((t, l) => t + (l.quantidade ? l.desconto : 0), 0) - descontoGeral + (venda.frete ?? 0) + (venda.acrescimo ?? 0);
+  const diferenca = total - venda.total;
+  const precisaPagamento = diferenca !== 0 && venda.pagamentos.length > 1;
+  const incluir = async () => {
+    const c = codigo.trim();
+    if (!c) return;
+    setErroCod('');
+    const ja = linhas.find((l) => l.codigoBarras === c);
+    if (ja) { setLinhas(linhas.map((l) => (l === ja ? { ...l, quantidade: l.quantidade + 1 } : l))); setCodigo(''); return; }
+    try {
+      const p = await api<any>(`/produtos/codigo/${encodeURIComponent(c)}?localId=${venda.localId}`);
+      const preco = venda.tipo === 'revenda' ? p.precoAtacado ?? p.preco : p.preco;
+      setLinhas([...linhas, { codigoBarras: p.codigoBarras, descricao: p.descricao, referencia: p.referencia, preco, quantidade: 1, desconto: 0, nova: true, saldo: p.saldo }]);
+      setCodigo('');
+    } catch (e: any) { setErroCod(e?.message ?? 'Peça não encontrada.'); }
+  };
+  const salvar = useMutation({
+    mutationFn: () => api<{ total: number; diferenca: number }>(`/vendas/${venda.id}/itens`, { metodo: 'PATCH', corpo: { itens: linhas.filter((l) => l.quantidade > 0).map((l) => ({ codigoBarras: l.codigoBarras, quantidade: l.quantidade, desconto: l.desconto })), pagamentoId: pagamentoId || null, motivo: motivo.trim() } }),
+    onSuccess: () => { setAberto(false); qc.invalidateQueries({ queryKey: ['venda', venda.id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
+  });
+  if (!aberto) return (
+    <div style={{ marginTop: 8 }}>
+      {salvar.isSuccess && <div className="aviso ok" style={{ marginBottom: 8 }}>Peças da venda atualizadas.</div>}
+      <button className="botao claro" onClick={() => { setLinhas(inicial()); setMotivo(''); setPagamentoId(''); salvar.reset(); setAberto(true); }}>Editar ou incluir peças</button>
+    </div>
+  );
+  return (
+    <div className="cartao coluna" style={{ marginTop: 10, gap: 10 }}>
+      <b>Editar peças da venda</b>
+      <span className="muted" style={{ fontSize: 13 }}>Mude a quantidade (0 tira a peça) ou bipe uma peça para incluir. O estoque acompanha a diferença. Só dá para editar enquanto a venda não tem nota fiscal.</span>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="tabela">
+          <thead><tr><th>Ref.</th><th>Descrição</th><th className="num">Preço</th><th className="num">Qtd.</th><th className="num">Total</th><th /></tr></thead>
+          <tbody>
+            {linhas.map((l, k) => (
+              <tr key={l.codigoBarras} style={l.quantidade === 0 ? { opacity: 0.45, textDecoration: 'line-through' } : undefined}>
+                <td>{l.referencia || '—'}<div className="muted" style={{ fontSize: 12 }}>{l.codigoBarras}</div></td>
+                <td>{l.descricao}{l.nova && <span className="etiqueta alerta" style={{ marginLeft: 6 }}>nova</span>}{l.nova && l.saldo != null && l.saldo <= 0 && <div className="menos" style={{ fontSize: 12 }}>Sem estoque neste local</div>}</td>
+                <td className="num">{reais(l.preco)}</td>
+                <td className="num"><input type="number" min={0} value={l.quantidade} onChange={(e) => setLinhas(linhas.map((x, i) => (i === k ? { ...x, quantidade: Math.max(0, Number(e.target.value) || 0) } : x)))} style={{ width: 64 }} /></td>
+                <td className="num">{reais(l.preco * l.quantidade - (l.quantidade ? l.desconto : 0))}</td>
+                <td>{l.quantidade > 0 ? <button className="botao claro pequeno" onClick={() => setLinhas(linhas.map((x, i) => (i === k ? { ...x, quantidade: 0 } : x)))}>Tirar</button> : <button className="botao claro pequeno" onClick={() => setLinhas(linhas.map((x, i) => (i === k ? { ...x, quantidade: 1 } : x)))}>Voltar</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <form className="flex" style={{ gap: 6, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void incluir(); }}>
+        <input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Bipe ou digite o código da peça para incluir" style={{ flex: '1 1 240px' }} />
+        <button className="botao claro" type="submit">Incluir</button>
+      </form>
+      {erroCod && <div className="menos" style={{ fontSize: 13 }}>{erroCod}</div>}
+      <div className="resumo-linha"><span>Total antes</span><span>{reais(venda.total)}</span></div>
+      <div className="resumo-linha"><b>Total novo</b><b>{reais(total)}</b></div>
+      {diferenca !== 0 && <div className={`aviso ${diferenca > 0 ? 'alerta' : 'info'}`} style={{ margin: 0 }}>{diferenca > 0 ? `A cliente paga mais ${reais(diferenca)}.` : `A cliente paga ${reais(-diferenca)} a menos.`} A diferença entra no pagamento {venda.pagamentos.length > 1 ? 'escolhido abaixo' : `(${nomeForma(venda.pagamentos[0]?.forma)})`} e na parcela dele no financeiro.</div>}
+      {precisaPagamento && (
+        <select value={pagamentoId} onChange={(e) => setPagamentoId(e.target.value)}>
+          <option value="">Em qual pagamento entra a diferença?</option>
+          {venda.pagamentos.filter((p: any) => p.forma !== 'credito_loja').map((p: any) => <option key={p.id} value={p.id}>{nomeForma(p.forma)} · {reais(p.valor)}</option>)}
+        </select>
+      )}
+      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (ex.: faltou lançar um brinco)" />
+      {salvar.error && <Erro erro={salvar.error} />}
+      <div className="flex" style={{ gap: 6 }}>
+        <button className="botao" disabled={salvar.isPending || motivo.trim().length < 3 || (precisaPagamento && !pagamentoId) || !linhas.some((l) => l.quantidade > 0)} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : 'Salvar peças'}</button>
+        <button className="botao claro" onClick={() => setAberto(false)}>Cancelar</button>
+      </div>
     </div>
   );
 }

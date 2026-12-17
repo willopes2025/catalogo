@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-17T07:10:00-03:00",
+  "atualizadoEm": "2026-12-17T10:55:00-03:00",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -8,6 +8,10 @@
         {
           "area": "Maletas",
           "texto": "Link da promissória/pedido enviado para a revendedora: além do texto, agora mostra as peças do pedido com foto, descrição, referência, código, quantidade e preço (como no PDF), e o total."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda já lançada (sem nota fiscal emitida): botão \"Editar ou incluir peças\" dentro da venda. Muda a quantidade, tira peças (quantidade 0) ou inclui peças bipando o código. O estoque acompanha a diferença e o novo valor vai para o pagamento (e a parcela no financeiro); com mais de uma forma de pagamento, a pessoa escolhe onde entra a diferença. Fica anotado na venda quem mudou, o valor antes e depois e o motivo."
         }
       ]
     },
