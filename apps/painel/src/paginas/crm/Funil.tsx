@@ -5,11 +5,13 @@ import { usarHabilitacao, type EstadoHabilitacao } from './Habilitacao';
 import { api, ErroApi, pode } from '../../api';
 import { reais } from '../../formato';
 import { Campo, Carregando, Erro } from '../../componentes/ui';
+import { LinhaFiltro, useFiltroColunas } from '../../componentes/Peca';
 import { ha, iniciais, telefoneBonito, usarAtendentes, usarCampos, usarFunis, useRelogio, valorLegivel, type Etapa, type Funil as TFunil } from './comum';
 
 interface Card { id: string; numero: number; titulo: string; valor: number; funilId: string; etapaId: string; status: string; etiquetas: string[]; responsavelId: string | null; responsavel: string | null; contato: string; telefone: string; entrouNaEtapaEm: string; naoLidas: number; tarefas: number; tarefaVencida: boolean; camposExtras?: Record<string, string>; contatoExtras?: Record<string, string>; distribuicao?: string | null; consultora?: string | null; habilitacaoFaltam?: number }
 
 const CHAVE_FUNIL = 'aritana.crm.funil';
+const CHAVE_VISAO = 'aritana.crm.visao';
 
 /** Quadro do funil, com arrastar e soltar entre etapas. */
 export function Funil() {
@@ -34,6 +36,9 @@ export function Funil() {
   const [perda, setPerda] = useState<{ card: Card; etapa: Etapa } | null>(null);
   const [aprovar, setAprovar] = useState<Card | null>(null);
   const [travado, setTravado] = useState<{ card: Card; etapa: Etapa; erro: string } | null>(null);
+  const [visao, setVisao] = useState<'kanban' | 'lista'>(() => { try { return localStorage.getItem(CHAVE_VISAO) === 'lista' ? 'lista' : 'kanban'; } catch { return 'kanban'; } });
+  const trocarVisao = (v: 'kanban' | 'lista') => { setVisao(v); try { localStorage.setItem(CHAVE_VISAO, v); } catch { /* sem armazenamento */ } };
+  const [etapaLista, setEtapaLista] = useState('');
   const funil: TFunil | undefined = funis.data?.find((f) => f.id === funilId) ?? funis.data?.[0];
   /** Campos marcados para aparecer no quadro deste funil. */
   const noQuadro = (camposDefs.data ?? []).filter((c) => c.noQuadro && (c.entidade === 'contato' || !c.funilId || c.funilId === funil?.id));
@@ -78,6 +83,9 @@ export function Funil() {
     const card = cards.data?.find((c) => c.id === arrastando);
     setArrastando(null);
     setSobre(null);
+    moverPara(card, etapa);
+  };
+  const moverPara = (card: Card | undefined, etapa: Etapa) => {
     if (!card || card.etapaId === etapa.id) return;
     if (etapa.chave === 'aprovada' && funil.tipo === 'recrutamento') return setAprovar(card);
     if (etapa.tipo === 'perdido') return setPerda({ card, etapa });
@@ -99,8 +107,15 @@ export function Funil() {
           <option value="ninguem">Sem responsável</option>
           {atendentes.data?.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
         </select>
+        <div className="flex" style={{ gap: 4 }}>
+          <button className={`botao pequeno ${visao === 'kanban' ? '' : 'claro'}`} onClick={() => trocarVisao('kanban')}>Kanban</button>
+          <button className={`botao pequeno ${visao === 'lista' ? '' : 'claro'}`} onClick={() => trocarVisao('lista')}>Lista</button>
+        </div>
       </div>
       {(mover.error || cards.error) && <Erro erro={mover.error ?? cards.error} />}
+      {visao === 'lista' ? (
+        <ListaFunil funil={funil} cards={cards.data ?? []} etapa={etapaLista} setEtapa={setEtapaLista} noQuadro={noQuadro} abrir={(id) => navegar(`/crm/lead/${id}`)} mover={moverPara} novo={(id) => setNovo(id)} />
+      ) : (
       <div className="kanban">
         {funil.etapas.map((e) => {
           const lista = porEtapa.get(e.id) ?? [];
@@ -168,6 +183,7 @@ export function Funil() {
           );
         })}
       </div>
+      )}
       {novo && <NovoCard funil={funil} etapaId={novo} fechar={() => setNovo(null)} />}
       {perda && (
         <Motivo
@@ -182,6 +198,72 @@ export function Funil() {
       {aprovar && <Aprovar leadId={aprovar.id} nome={aprovar.titulo} fechar={() => setAprovar(null)} />}
       {travado && <AutorizarMovimento leadId={travado.card.id} etapa={travado.etapa} erro={travado.erro} fechar={(ok) => { setTravado(null); if (ok) { qc.invalidateQueries({ queryKey: ['crm'] }); } }} />}
     </div>
+  );
+}
+
+/** O funil em linhas: uma por card, com filtro e ordem em cada coluna e a etapa trocada ali mesmo. */
+function ListaFunil({ funil, cards, etapa, setEtapa, noQuadro, abrir, mover, novo }: { funil: TFunil; cards: Card[]; etapa: string; setEtapa: (e: string) => void; noQuadro: ReturnType<typeof usarCampos>['data']; abrir: (id: string) => void; mover: (c: Card, e: Etapa) => void; novo: (etapaId: string) => void }) {
+  const nomeEtapa = useMemo(() => new Map(funil.etapas.map((e) => [e.id, e.nome])), [funil]);
+  const ordemEtapa = useMemo(() => new Map(funil.etapas.map((e, i) => [e.id, i])), [funil]);
+  const campos = noQuadro ?? [];
+  const extra = (c: Card, d: (typeof campos)[number]) => valorLegivel(d, (d.entidade === 'lead' ? c.camposExtras : c.contatoExtras)?.[d.nome]) ?? '';
+  const visiveis = etapa ? cards.filter((c) => c.etapaId === etapa) : cards;
+  const colunas = useMemo(() => {
+    const cols: Record<string, (c: Card) => string | number | null> = {
+      nome: (c) => c.titulo,
+      contato: (c) => `${c.contato} ${c.telefone}`,
+      etapa: (c) => nomeEtapa.get(c.etapaId) ?? '',
+      responsavel: (c) => c.responsavel ?? 'Sem responsável',
+      valor: (c) => c.valor / 100,
+      tempo: (c) => ha(c.entrouNaEtapaEm),
+      tarefas: (c) => c.tarefas,
+      etiquetas: (c) => c.etiquetas.join(' '),
+    };
+    for (const d of campos) cols[`x:${d.nome}`] = (c) => extra(c, d);
+    return cols;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nomeEtapa, campos.map((d) => d.nome).join()]);
+  const ordemChaves = useMemo(() => ({ etapa: (c: Card) => ordemEtapa.get(c.etapaId) ?? 0, tempo: (c: Card) => -new Date(c.entrouNaEtapaEm).getTime(), valor: (c: Card) => c.valor }), [ordemEtapa]);
+  const tab = useFiltroColunas(visiveis, colunas, ['valor', 'tarefas'], ordemChaves);
+  const porEtapa = useMemo(() => { const m = new Map<string, number>(); for (const c of cards) m.set(c.etapaId, (m.get(c.etapaId) ?? 0) + 1); return m; }, [cards]);
+  return (
+    <>
+      <div className="flex" style={{ gap: 6, flexWrap: 'wrap', margin: '8px 0 10px' }}>
+        <button className={`botao pequeno ${etapa ? 'claro' : ''}`} onClick={() => setEtapa('')}>Todas ({cards.length})</button>
+        {funil.etapas.map((e) => <button key={e.id} className={`botao pequeno ${etapa === e.id ? '' : 'claro'}`} onClick={() => setEtapa(etapa === e.id ? '' : e.id)}>{e.nome} ({porEtapa.get(e.id) ?? 0})</button>)}
+        {pode('crm', 'criar') && <button className="botao claro pequeno" onClick={() => novo(etapa || funil.etapas.find((e) => e.tipo === 'aberta')?.id || funil.etapas[0].id)}>+ Novo card</button>}
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="tabela">
+          <thead>
+            <tr><th>Nome</th><th>Contato</th><th>Etapa</th><th>Responsável</th><th className="num">Valor</th><th>Na etapa há</th><th className="num">Tarefas</th><th>Etiquetas</th>{campos.map((d) => <th key={d.nome}>{d.nome}</th>)}</tr>
+            <LinhaFiltro celulas={['nome', 'contato', 'etapa', 'responsavel', 'valor', 'tempo', 'tarefas', 'etiquetas', ...campos.map((d) => `x:${d.nome}`)]} filtro={tab.filtro} setFiltro={tab.setFiltro} ordem={tab.ordem} ordenar={tab.ordenar} numericas={['valor', 'tarefas']} />
+          </thead>
+          <tbody>
+            {!tab.filtrados.length && <tr><td colSpan={8 + campos.length} className="vazio">Nenhum card{etapa ? ' nesta etapa' : ''}.</td></tr>}
+            {tab.filtrados.map((c) => (
+              <tr key={c.id} className="clicavel" onClick={() => abrir(c.id)}>
+                <td><b>{c.titulo}</b>{c.naoLidas > 0 && <span className="bolha-n" style={{ marginLeft: 6 }} title="Mensagens não lidas">{c.naoLidas}</span>}{c.habilitacaoFaltam != null && <div className="muted" style={{ fontSize: 12, color: c.habilitacaoFaltam ? 'var(--alerta)' : 'var(--ok)' }}>{c.habilitacaoFaltam ? `📂 Faltam ${c.habilitacaoFaltam}` : '📂 Documentação completa'}</div>}</td>
+                <td style={{ fontSize: 13 }}>{c.contato !== c.titulo && <div>{c.contato}</div>}<span className="muted">{telefoneBonito(c.telefone)}</span></td>
+                <td onClick={(ev) => ev.stopPropagation()}>
+                  {pode('crm', 'editar') ? (
+                    <select value={c.etapaId} onChange={(ev) => { const e = funil.etapas.find((x) => x.id === ev.target.value); if (e) mover(c, e); }} style={{ padding: '2px 6px', fontSize: 13, minWidth: 150 }}>
+                      {funil.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                    </select>
+                  ) : nomeEtapa.get(c.etapaId)}
+                </td>
+                <td>{c.responsavel ?? <span className="muted">Sem responsável</span>}{c.consultora && <div className="muted" style={{ fontSize: 12 }}>{c.distribuicao === 'aguardando' ? '⏳' : '📍'} {c.consultora}</div>}</td>
+                <td className="num">{c.valor ? reais(c.valor) : '—'}</td>
+                <td>{ha(c.entrouNaEtapaEm)}</td>
+                <td className="num" style={{ color: c.tarefaVencida ? 'var(--erro)' : undefined }}>{c.tarefas || '—'}</td>
+                <td>{c.etiquetas.length ? <div className="tags">{c.etiquetas.slice(0, 4).map((t) => <span key={t} className="tag">{t}</span>)}</div> : <span className="muted">—</span>}</td>
+                {campos.map((d) => <td key={d.nome} style={{ fontSize: 13 }}>{extra(c, d) || <span className="muted">—</span>}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
