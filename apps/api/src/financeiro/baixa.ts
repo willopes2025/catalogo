@@ -1,8 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import type { AuditoriaService } from '../comum/auditoria.service';
-import { titulos } from '../db/schema';
+import { planoContas, titulos } from '../db/schema';
 
 export interface DadosBaixa {
   pagoEm: string;
@@ -10,7 +10,7 @@ export interface DadosBaixa {
   contaId?: string | null;
   formaPagamento?: string;
   quitarComDesconto?: boolean;
-  /** Detalhe da baixa (como no Jueri). Desconto abate do título; acréscimo e juros/multa somam; a tarifa só fica registrada. */
+  /** Detalhe da baixa (como no Jueri). Desconto abate do título; acréscimo e juros/multa somam; a tarifa vira uma despesa paga pela mesma conta (sai do saldo e entra na DRE). */
   desconto?: number;
   acrescimo?: number;
   tarifa?: number;
@@ -43,6 +43,7 @@ export async function baixarTitulo(tx: Tx, id: string, d: DadosBaixa, usuarioId:
     .set({ status: 'pago', pagoEm: d.pagoEm, valor: parcial ? Math.max(0, coberto) : t.valor, valorPago, contaId: d.contaId ?? null, formaPagamento: d.formaPagamento ?? t.formaPagamento, ...detalhe })
     .where(eq(titulos.id, id))
     .returning();
+  if (tarifa > 0) await lancarTarifa(tx, baixado);
   let saldo = null;
   if (parcial) {
     const { id: _i, criadoEm: _c, cobrancaExternaId: _e, cobrancaUrl: _u, pixCopiaCola: _p, cobrancaTipo: _t, cobrancaValor: _v, cobrancaVencimento: _cv, ...resto } = t;
@@ -50,4 +51,40 @@ export async function baixarTitulo(tx: Tx, id: string, d: DadosBaixa, usuarioId:
   }
   await auditoria.registrar({ usuarioId, acao: 'baixar', entidade: 'titulo', entidadeId: id, dados: { ...d, parcial, saldoId: saldo?.id, ...extra } }, tx);
   return { ...baixado, saldo, cobrancaAnterior: t.cobrancaExternaId };
+}
+
+/**
+ * Tarifa da baixa (taxa da maquininha ou do banco): despesa já paga, na mesma conta e data do recebimento.
+ * Ex.: recebeu 663,73 com 19,91 de taxa → a conta mostra +663,73 e −19,91 (caiu 643,82) e a taxa entra na DRE.
+ */
+export async function lancarTarifa(tx: Tx, t: typeof titulos.$inferSelect) {
+  if (!t.tarifa || t.tarifa <= 0 || !t.pagoEm) return null;
+  const cartao = t.formaPagamento === 'credito' || t.formaPagamento === 'debito';
+  const [plano] = await tx.select({ id: planoContas.id }).from(planoContas).where(eq(planoContas.chave, 'taxas_cartao'));
+  const [despesa] = await tx
+    .insert(titulos)
+    .values({
+      empresaId: t.empresaId,
+      tipo: 'pagar',
+      descricao: `${cartao ? 'Taxa da maquininha' : 'Tarifa'} · ${t.descricao}`,
+      categoria: cartao ? 'Taxas de cartão' : 'Tarifas bancárias',
+      planoContaId: cartao ? plano?.id ?? null : null,
+      centroCustoId: t.centroCustoId,
+      valor: t.tarifa,
+      vencimento: t.pagoEm,
+      formaPagamento: 'debito_em_conta',
+      status: 'pago',
+      pagoEm: t.pagoEm,
+      valorPago: t.tarifa,
+      contaId: t.contaId,
+      origemTipo: 'tarifa_baixa',
+      origemId: t.id,
+    })
+    .returning();
+  return despesa;
+}
+
+/** No estorno da baixa, a tarifa lançada junto sai também. */
+export async function estornarTarifa(tx: Tx, tituloId: string) {
+  await tx.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.origemTipo, 'tarifa_baixa'), eq(titulos.origemId, tituloId), ne(titulos.status, 'cancelado')));
 }

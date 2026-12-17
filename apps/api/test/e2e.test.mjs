@@ -7242,6 +7242,24 @@ test('caixa retroativo da loja: abre caixa de um dia que passou, as vendas entra
   assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', caixaId: c.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'dinheiro', valor: 3990 }] })).status, 400, 'caixa fechado não recebe venda');
 });
 
+test('baixa com tarifa: a taxa vira despesa paga pela mesma conta e sai junto no estorno', async () => {
+  const emp = (await ok('GET', '/empresas'))[0];
+  const conta = await ok('POST', '/financeiro/contas', { empresaId: emp.id, nome: 'Conta tarifa teste', tipo: 'banco' });
+  const [t] = await ok('POST', '/financeiro/titulos', { empresaId: emp.id, tipo: 'receber', descricao: 'Acerto cartão tarifa', valor: 66373, vencimento: '2026-12-08', formaPagamento: 'credito' });
+  const saldoDa = async () => (await ok('GET', '/financeiro/contas')).find((c) => c.id === conta.id);
+  await ok('POST', `/financeiro/titulos/${t.id}/baixar`, { pagoEm: '2026-12-08', contaId: conta.id, tarifa: 1991 });
+  const c1 = await saldoDa();
+  assert.equal(Number(c1.saldo ?? c1.saldoHoje), 64382, 'caiu na conta o valor menos a taxa');
+  const pagos = await ok('GET', `/financeiro/titulos?tipo=pagar&aba=pagos&busca=${encodeURIComponent('Acerto cartão tarifa')}`);
+  const taxa = (pagos.itens ?? pagos).find((x) => /Taxa da maquininha/.test(x.descricao));
+  assert.ok(taxa, 'a taxa virou despesa');
+  assert.equal(taxa.valor, 1991);
+  assert.equal(taxa.pagoEm, '2026-12-08');
+  await ok('POST', `/financeiro/titulos/${t.id}/estornar`, { motivo: 'teste de estorno' });
+  const c2 = await saldoDa();
+  assert.equal(Number(c2.saldo ?? c2.saldoHoje), 0, 'estorno tira o recebimento e a taxa');
+});
+
 test('unificar empresas: a "Loja" com o mesmo CNPJ entra na Matriz sem perder lançamento, venda, conta nem local', async () => {
   const pg = createRequire(import.meta.url)('pg');
   const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });

@@ -91,7 +91,7 @@ export function Erro({ erro }: { erro: unknown }) {
   );
 }
 
-export function Campo({ rotulo, erro, ajuda, children, className }: { rotulo: string; erro?: string; ajuda?: string; children: ReactNode; className?: string }) {
+export function Campo({ rotulo, erro, ajuda, children, className }: { rotulo: string; erro?: string; ajuda?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className={`campo ${erro ? 'com-erro' : ''} ${className ?? ''}`}>
       <label>{rotulo}</label>

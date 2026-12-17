@@ -72,6 +72,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Buscar pela Assertiva não preenche mais o endereço do cadastro, porque ele quase sempre está desatualizado. O endereço da Assertiva fica guardado como endereço secundário, só para arquivo, e aparece num aviso logo acima da seção \"Endereço (do comprovante de residência)\". O endereço do cadastro, para onde vai a maleta, é o que a equipe digita a partir do comprovante de residência."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "A tarifa informada ao dar baixa (taxa da maquininha ou do banco) agora vira uma despesa paga pela mesma conta e na mesma data. Ela sai do saldo da conta e entra na DRE como \"Taxas de cartão\" (exemplo: recebeu 663,73 com 19,91 de taxa, então caem 643,82). As baixas antigas que só tinham a tarifa anotada foram acertadas. No estorno, a taxa sai junto. Na baixa, o campo da tarifa mostra quanto cai na conta, e a data de pagamento oferece \"Recebeu no dia do vencimento? Usar esta data\"."
         }
       ]
     },

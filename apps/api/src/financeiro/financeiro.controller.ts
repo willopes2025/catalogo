@@ -12,7 +12,7 @@ import { hoje } from '../maletas/maletas.service';
 import { AsaasService } from '../integracoes/asaas.service';
 import { PlanoContasService } from './plano.service';
 import { LancamentosService, tituloSchema } from './lancamentos.service';
-import { baixarTitulo } from './baixa';
+import { baixarTitulo, estornarTarifa } from './baixa';
 import { ComprovanteService } from './comprovante.service';
 import { buscaNome } from '../comum/busca-nome';
 
@@ -412,7 +412,11 @@ export class FinanceiroController {
     if (!t || t.status !== 'pago') throw new BadRequestException('Só títulos pagos podem ter a baixa estornada.');
     if (t.cobrancaExternaId && (t.formaPagamento === 'pix' || t.formaPagamento === 'boleto')) throw new BadRequestException('Este título foi pago pelo Asaas; o estorno é feito no próprio Asaas.');
     if (t.origemTipo === 'venda' && (t.formaPagamento === 'dinheiro' || t.formaPagamento === 'pix')) throw new BadRequestException('Recebimento de venda no caixa: use o cancelamento ou a devolução da venda.');
-    const [r] = await this.db.update(titulos).set({ status: 'aberto', pagoEm: null, valorPago: null, contaId: null }).where(eq(titulos.id, id)).returning();
+    const r = await this.db.transaction(async (tx) => {
+      const [x] = await tx.update(titulos).set({ status: 'aberto', pagoEm: null, valorPago: null, contaId: null, tarifa: null }).where(eq(titulos.id, id)).returning();
+      await estornarTarifa(tx, id);
+      return x;
+    });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'estornar', entidade: 'titulo', entidadeId: id, dados: { motivo, pagoEm: t.pagoEm, valorPago: t.valorPago } });
     return r;
   }
