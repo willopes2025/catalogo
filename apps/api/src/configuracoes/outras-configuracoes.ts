@@ -102,6 +102,12 @@ export const CONFIGS = {
         'Olá, {{primeiro_nome}}! Para seguir com o seu cadastro de revendedora Aritana, falta:\n{{pendencias}}\n\nEnvie por este link, de forma rápida e segura (dá para tirar a foto na hora):\n{{link}}\n\nQualquer dúvida, é só responder aqui.',
       mensagemRecusa: 'Olá, {{primeiro_nome}}! O documento "{{documento}}" não pôde ser aceito: {{motivo}}.\n\nEnvie de novo por aqui: {{link}}',
       avisarAprovacao: true,
+      /**
+       * true: documentação completa leva o card para o contrato, que é gerado e enviado sozinho.
+       * false: a equipe move o card para a etapa do contrato e gera os links (contrato e pedido) e manda ela mesma;
+       * o card só vai para a etapa seguinte quando o contrato e o pedido estiverem assinados.
+       */
+      contratoAutomatico: true as boolean,
       mensagemAprovada: 'Parabéns, {{primeiro_nome}}! 🎉 Seu cadastro de revendedora Aritana foi aprovado. Nossa equipe já vai preparar o seu primeiro pedido.',
     },
     schema: z.object({
@@ -126,6 +132,7 @@ export const CONFIGS = {
       mensagemPendencias: z.string().trim().min(10).max(2000),
       mensagemRecusa: z.string().trim().min(10).max(2000),
       avisarAprovacao: z.boolean(),
+      contratoAutomatico: z.boolean().default(true),
       mensagemAprovada: z.string().trim().min(5).max(2000),
     }),
   },

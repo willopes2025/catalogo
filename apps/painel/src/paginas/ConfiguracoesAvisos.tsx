@@ -353,6 +353,7 @@ interface CfgHabilitacao {
   mensagemPendencias: string;
   mensagemRecusa: string;
   avisarAprovacao: boolean;
+  contratoAutomatico?: boolean;
   mensagemAprovada: string;
 }
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -412,6 +413,7 @@ function HabilitacaoCfg() {
       </div>
       <Campo rotulo="Mensagem do que falta ({{primeiro_nome}}, {{pendencias}}, {{link}})" className="l4"><textarea rows={5} value={v.mensagemPendencias} onChange={(e) => setV({ ...v, mensagemPendencias: e.target.value })} /></Campo>
       <Campo rotulo="Mensagem de documento recusado ({{documento}}, {{motivo}}, {{link}})" className="l4"><textarea rows={3} value={v.mensagemRecusa} onChange={(e) => setV({ ...v, mensagemRecusa: e.target.value })} /></Campo>
+      <label className="check l4"><input type="checkbox" checked={v.contratoAutomatico !== false} onChange={(e) => setV({ ...v, contratoAutomatico: e.target.checked })} /> Gerar e enviar o contrato sozinho quando a documentação ficar completa (desmarcado: a equipe move o card para a etapa do contrato, gera os links do contrato e do pedido e manda ela mesma; o card avança quando os dois forem assinados)</label>
       <label className="check l4"><input type="checkbox" checked={v.avisarAprovacao} onChange={(e) => setV({ ...v, avisarAprovacao: e.target.checked })} /> Avisar a candidata na aprovação final</label>
       {v.avisarAprovacao && <Campo rotulo="Mensagem da aprovação ({{primeiro_nome}})" className="l4"><textarea rows={3} value={v.mensagemAprovada} onChange={(e) => setV({ ...v, mensagemAprovada: e.target.value })} /></Campo>}
       <Salvar s={salvar} valor={{ ...v, documentos: v.documentos.filter((d) => d.nome.trim()).map((d) => ({ ...d, chave: d.chave || chaveDe(d.nome) })) }} />

@@ -63,6 +63,23 @@ export class MaletasService {
     private readonly plano: PlanoContasService,
   ) {}
 
+  /**
+   * Candidata ainda em análise, mas com a documentação aprovada e o card na etapa do contrato (modo em que a equipe
+   * gera os links do contrato e do pedido): o primeiro pedido já pode ser montado, para ela assinar junto com o contrato.
+   */
+  private async pedidoNaHabilitacao(pessoaId: string, tx: Tx) {
+    const cfg = await this.config.ler('habilitacao', tx);
+    if (!cfg.ativo || cfg.contratoAutomatico !== false) return false;
+    const r = await tx.execute(sql`
+      select 1 from crm_leads l
+      join crm_funis f on f.id = l.funil_id and f.tipo = 'recrutamento'
+      join crm_etapas e on e.id = l.etapa_id
+      where l.status = 'aberto' and e.chave in ('contrato', 'aprovacao_final')
+        and (l.pessoa_id = ${pessoaId} or l.candidatura_id in (select id from candidaturas where pessoa_id = ${pessoaId}))
+      limit 1`);
+    return ((r as unknown as { rows?: unknown[] }).rows ?? (r as unknown as unknown[])).length > 0;
+  }
+
   /** Situação de crédito da representante: limite, quanto está usado e pendências. */
   async situacao(representanteId: string, tx?: Tx) {
     const db = tx ?? this.db;
@@ -122,7 +139,8 @@ export class MaletasService {
       // Trava a representante: duas maletas montadas ao mesmo tempo não podem furar o limite juntas.
       await tx.select({ id: pessoas.id }).from(pessoas).where(eq(pessoas.id, d.representanteId)).for('update');
       const sit = await this.situacao(d.representanteId, tx);
-      if (sit.representante.status !== 'ativo') throw new BadRequestException('A representante precisa estar ativa (aprovada na triagem).');
+      if (sit.representante.status !== 'ativo' && !(sit.representante.status === 'triagem' && (await this.pedidoNaHabilitacao(d.representanteId, tx))))
+        throw new BadRequestException('A representante precisa estar ativa (aprovada na triagem).');
       if (sit.representante.modeloTrabalho && sit.representante.modeloTrabalho !== 'consignado') {
         throw new BadRequestException(`A representante está no modelo ${sit.representante.modeloTrabalho}, não no consignado.`);
       }

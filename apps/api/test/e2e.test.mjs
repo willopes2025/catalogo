@@ -1454,6 +1454,77 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
   }
 });
 
+test('habilitação no modo manual: equipe move para o contrato, gera os links do contrato e do pedido, e o card avança com os dois assinados', async () => {
+  const cfg0 = await ok('GET', '/configuracoes/chave/habilitacao');
+  await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: true, comercial: [], juridico: [], contratoAutomatico: false, referencias: 0 });
+  try {
+    const funil = (await ok('GET', '/crm/funis')).find((f) => f.tipo === 'recrutamento');
+    const etapa = (ch) => funil.etapas.find((e) => e.chave === ch);
+    await ok('POST', '/crm/leads', { funilId: funil.id, etapaId: etapa('entrevista').id, nome: 'Candidata Manual Links', telefone: '(27) 99777-5432', email: 'manual.links@exemplo.com' });
+    let card = null;
+    for (let i = 0; i < 30 && !card; i++) {
+      card = (await ok('GET', `/crm/leads?funilId=${funil.id}&busca=Manual Links`))[0] ?? null;
+      if (!card) await new Promise((r) => setTimeout(r, 100));
+    }
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovacao_comercial').id });
+    const ap = await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-comercial`, { modeloTrabalho: 'consignado' });
+    const cpfNovo = (() => {
+      const n = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
+      const dv = (a) => { const r = (a.reduce((t, x, i) => t + x * (a.length + 1 - i), 0) * 10) % 11; return r === 10 ? 0 : r; };
+      n.push(dv(n)); n.push(dv(n));
+      return n.join('');
+    })();
+    await ok('PATCH', `/pessoas/${ap.pessoaId}`, { documento: cpfNovo, nascimento: '1991-04-02', email: 'manual.links@exemplo.com', cep: '29880000', logradouro: 'Rua A', numero: '1', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Mucurici', uf: 'ES', rg: '1234567' });
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    for (const item of ['rg', 'cpf', 'comprovante_residencia']) await ok('POST', `/crm/leads/${card.id}/habilitacao/documentos`, { item, mime: 'image/png', base64: png });
+    let h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    for (const i of h.itens) for (const a of i.arquivos.filter((x) => x.status === 'enviado')) await ok('PATCH', `/crm/habilitacao/documentos/${a.id}`, { aprovado: true });
+    await new Promise((r) => setTimeout(r, 400));
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.equal(h.completo, true);
+    assert.equal(h.contratoAutomatico, false);
+    assert.equal(h.etapa, 'documentos', 'documentação completa não move o card sozinho');
+    assert.equal(h.contrato, null, 'nem gera o contrato');
+    // A equipe move para a etapa do contrato: nada é gerado sozinho.
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('contrato').id });
+    await new Promise((r) => setTimeout(r, 300));
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.equal(h.contrato, null);
+    assert.equal(h.pedido, null);
+    assert.equal((await chamar('POST', `/crm/leads/${card.id}/habilitacao/pedido/link`, {})).status, 400, 'sem pedido montado ainda');
+    const lc = await ok('POST', `/crm/leads/${card.id}/habilitacao/contrato/link`, {});
+    assert.match(lc.link, /\/assinar\//);
+    assert.equal((await ok('POST', `/crm/leads/${card.id}/habilitacao/contrato/link`, {})).link, lc.link, 'o mesmo link, sem gerar outro');
+    // O pedido já pode ser montado com ela em análise (card na etapa do contrato).
+    const m = await ok('POST', '/maletas', { representanteId: ap.pessoaId, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 1 }], liberarExcecao: true });
+    const lp = await ok('POST', `/crm/leads/${card.id}/habilitacao/pedido/link`, {});
+    assert.match(lp.link, /\/assinar\//);
+    assert.equal(lp.numero, m.numero);
+    h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
+    assert.equal(h.pedido.numero, m.numero);
+    assert.equal(h.pedido.documento.status, 'pendente');
+    const assinar = async (link) => {
+      const t = link.split('/').pop();
+      const cod = await ok('POST', `/publico/documentos/${t}/codigo`, { via: 'email' });
+      await ok('POST', `/publico/documentos/${t}/assinar`, { codigo: cod.codigoDev, nome: 'Candidata Manual Links', cpf: cpfNovo, aceite: true });
+    };
+    await assinar(lc.link);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('contrato').id, 'só o contrato assinado: continua esperando o pedido');
+    await assinar(lp.link);
+    let etapaId = null;
+    for (let i = 0; i < 30 && etapaId !== etapa('aprovacao_final').id; i++) {
+      etapaId = (await ok('GET', `/crm/leads/${card.id}`)).etapaId;
+      if (etapaId !== etapa('aprovacao_final').id) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(etapaId, etapa('aprovacao_final').id, 'contrato e pedido assinados → etapa seguinte');
+    await ok('POST', `/crm/leads/${card.id}/habilitacao/aprovar-final`, {});
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovada').id);
+  } finally {
+    await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: false });
+  }
+});
+
 test('habilitação: diretoria autoriza mover card travado, documento leva o card para Documentação e histórico de documentos do pedido', async () => {
   const cfg0 = await ok('GET', '/configuracoes/chave/habilitacao');
   await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: true, comercial: [], juridico: [], gestao: [] });

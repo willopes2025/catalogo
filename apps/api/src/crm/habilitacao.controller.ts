@@ -89,6 +89,20 @@ export class HabilitacaoController {
     return this.svc.garantirContrato(id, u.id, true);
   }
 
+  /** Gera o link do contrato sem mandar (a equipe copia e envia). */
+  @Post('leads/:id/habilitacao/contrato/link')
+  @Permissao('crm', 'editar')
+  linkContrato(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.linkContrato(id, u.id);
+  }
+
+  /** Gera o link do pedido (promissória da maleta mais recente, com as peças) sem mandar. */
+  @Post('leads/:id/habilitacao/pedido/link')
+  @Permissao('crm', 'editar')
+  linkPedido(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.linkPedido(id, u.id);
+  }
+
   @Post('leads/:id/habilitacao/contrato/cancelar')
   @Permissao('crm', 'editar')
   cancelarContrato(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {

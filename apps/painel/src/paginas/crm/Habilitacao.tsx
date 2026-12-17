@@ -25,6 +25,8 @@ export interface EstadoHabilitacao {
   aConferir: number;
   completo: boolean;
   contrato: { id: string; status: string; assinadoEm: string | null; link: string } | null;
+  contratoAutomatico?: boolean;
+  pedido?: { numero: number; maletaId: string; documento: { status: string; assinadoEm: string | null; link: string } | null } | null;
   dadosFaltando?: string[];
   excecao?: { em: string; por: string | null; motivo: string | null } | null;
   lembretes: number;
@@ -56,7 +58,9 @@ function Passos({ h }: { h: EstadoHabilitacao }) {
   const passos: [string, boolean, string][] = [
     ['Aprovação comercial', !!h.comercial, h.comercial ? `${h.comercial.por ?? ''} · ${dataHora(h.comercial.em)}` : 'Comercial'],
     ['Documentos e referências', h.completo, h.completo ? 'Completo' : h.aConferir ? `${h.aConferir} para conferir` : `${h.pendencias.length} pendência(s)`],
-    ['Contrato assinado', h.contrato?.status === 'assinado', h.contrato ? (h.contrato.status === 'assinado' ? dataHora(h.contrato.assinadoEm) : 'Aguardando assinatura') : 'Sai com a documentação completa'],
+    h.contratoAutomatico === false
+      ? ['Contrato e pedido assinados', h.contrato?.status === 'assinado' && h.pedido?.documento?.status === 'assinado', `Contrato: ${h.contrato ? (h.contrato.status === 'assinado' ? 'assinado' : 'aguardando') : 'sem link'} · Pedido: ${h.pedido ? (h.pedido.documento ? (h.pedido.documento.status === 'assinado' ? 'assinado' : 'aguardando') : 'sem link') : 'não montado'}`]
+      : ['Contrato assinado', h.contrato?.status === 'assinado', h.contrato ? (h.contrato.status === 'assinado' ? dataHora(h.contrato.assinadoEm) : 'Aguardando assinatura') : 'Sai com a documentação completa'],
     ['Aprovação final', !!h.final, h.final ? `${h.final.por ?? ''} · ${dataHora(h.final.em)}` : 'Jurídico'],
   ];
   return (
@@ -80,6 +84,14 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
   const [refs, setRefs] = useState<{ nome: string; telefone: string; relacao: string }[] | null>(null);
   const [excecao, setExcecao] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [copiadoLink, setCopiadoLink] = useState<string | null>(null);
+  const copiarTexto = async (texto: string, qual: string) => {
+    try { await navigator.clipboard.writeText(texto); setCopiadoLink(qual); setTimeout(() => setCopiadoLink(null), 2500); } catch { window.prompt('Copie o link:', texto); }
+  };
+  const gerarLink = useMutation({
+    mutationFn: async (qual: 'contrato' | 'pedido') => ({ qual, r: await api<{ link: string }>(`/crm/leads/${leadId}/habilitacao/${qual}/link`, { metodo: 'POST', corpo: {} }) }),
+    onSuccess: ({ qual, r }) => { atualizar(); copiarTexto(r.link, qual); },
+  });
   const [usar, setUsar] = useState<{ mensagemId: string; item: string } | null>(null);
   const atualizar = () => {
     qc.invalidateQueries({ queryKey: ['crm', 'habilitacao', leadId] });
@@ -224,9 +236,15 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
               </div>
             )}
             {h.excecao && <div className="aviso" style={{ marginBottom: 10 }}>Liberada sem a documentação completa por {h.excecao.por} em {dataHora(h.excecao.em)}{h.excecao.motivo ? `: ${h.excecao.motivo}` : ''}.</div>}
-            {!h.completo && !h.excecao ? (
+            {h.contratoAutomatico === false && (h.completo || h.excecao) && h.contrato?.status !== 'assinado' && (
+              <LinksContratoPedido h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
+            )}
+            {h.contratoAutomatico === false && h.contrato?.status === 'assinado' && h.pedido?.documento?.status !== 'assinado' && (
+              <LinksContratoPedido h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
+            )}
+            {h.contratoAutomatico === false && (h.completo || h.excecao) ? null : !h.completo && !h.excecao ? (
               <>
-                <p className="muted">O contrato é gerado e enviado sozinho quando todos os documentos estiverem aprovados e as referências preenchidas.</p>
+                <p className="muted">{h.contratoAutomatico === false ? 'Com os documentos aprovados e as referências preenchidas, mova o card para a etapa do contrato e gere aqui os links do contrato e do pedido.' : 'O contrato é gerado e enviado sozinho quando todos os documentos estiverem aprovados e as referências preenchidas.'}</p>
                 {h.podeJuridico && h.comercial && (
                   excecao === null ? <button className="botao claro pequeno" onClick={() => setExcecao('')}>Caso excepcional: seguir sem a documentação completa</button> : (
                     <div className="coluna" style={{ gap: 6 }}>
@@ -252,7 +270,7 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
             )}
             {h.final ? (
               <div className="aviso ok" style={{ marginTop: 10 }}>Aprovada por {h.final.por} em {dataHora(h.final.em)}. Revendedora ativa e liberada para o pedido. {h.pessoa && <Link to={`/rede/${h.pessoa.id}`}>Abrir a ficha</Link>}</div>
-            ) : h.contrato?.status === 'assinado' && (
+            ) : h.contrato?.status === 'assinado' && (h.contratoAutomatico !== false || h.pedido?.documento?.status === 'assinado') && (
               h.podeJuridico ? (
                 <div style={{ marginTop: 10 }}>
                   <button className="botao" disabled={acao.isPending} onClick={() => window.confirm('Dar a aprovação final? A revendedora fica ativa e o primeiro pedido é liberado.') && acao.mutate({ rota: `/crm/leads/${leadId}/habilitacao/aprovar-final` })}>Aprovação final: liberar pedido</button>
@@ -262,6 +280,53 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Modo manual: a equipe gera e copia os links do contrato e do pedido e manda ela mesma para a candidata. */
+function LinksContratoPedido({ h, gerar, gerando, erro, copiar, copiado }: { h: EstadoHabilitacao; gerar: (q: 'contrato' | 'pedido') => void; gerando: boolean; erro: unknown; copiar: (t: string, q: string) => void; copiado: string | null }) {
+  const c = h.contrato;
+  const p = h.pedido;
+  const sit = (st?: string) => (st === 'assinado' ? <span className="etiqueta ok">Assinado</span> : <span className="etiqueta alerta">Aguardando assinatura</span>);
+  const ambos = c && p?.documento && c.status !== 'assinado' && p.documento.status !== 'assinado';
+  return (
+    <div className="coluna" style={{ gap: 8, marginBottom: 10 }}>
+      <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <b style={{ minWidth: 70 }}>Contrato</b>
+        {c ? (
+          <>
+            {sit(c.status)}
+            {c.status !== 'assinado' && <button className="botao pequeno" onClick={() => copiar(c.link, 'contrato')}>{copiado === 'contrato' ? 'Link copiado ✓' : 'Copiar link do contrato'}</button>}
+            <button className="link" onClick={() => window.open(c.link, '_blank')}>Ver</button>
+          </>
+        ) : (
+          <button className="botao pequeno" disabled={gerando || !!h.dadosFaltando?.length} title={h.dadosFaltando?.length ? 'Complete o cadastro antes' : undefined} onClick={() => gerar('contrato')}>Gerar link do contrato</button>
+        )}
+      </div>
+      <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <b style={{ minWidth: 70 }}>Pedido</b>
+        {!p ? (
+          <span className="muted">Aparece aqui quando o pedido (maleta) dela for montado.</span>
+        ) : p.documento ? (
+          <>
+            <span className="muted">nº {p.numero}</span>
+            {sit(p.documento.status)}
+            {p.documento.status !== 'assinado' && <button className="botao pequeno" onClick={() => copiar(p.documento!.link, 'pedido')}>{copiado === 'pedido' ? 'Link copiado ✓' : 'Copiar link do pedido'}</button>}
+            <button className="link" onClick={() => window.open(p.documento!.link, '_blank')}>Ver</button>
+          </>
+        ) : (
+          <>
+            <span className="muted">nº {p.numero}</span>
+            <button className="botao pequeno" disabled={gerando} onClick={() => gerar('pedido')}>Gerar link do pedido</button>
+          </>
+        )}
+      </div>
+      {ambos && (
+        <button className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => copiar(`Contrato: ${c!.link}\nPedido nº ${p!.numero}: ${p!.documento!.link}`, 'ambos')}>{copiado === 'ambos' ? 'Os dois links copiados ✓' : 'Copiar os dois links'}</button>
+      )}
+      {!!erro && <Erro erro={erro} />}
+      <p className="muted" style={{ fontSize: 12, margin: 0 }}>Quando o contrato e o pedido estiverem assinados, o card vai sozinho para a etapa seguinte.</p>
     </div>
   );
 }

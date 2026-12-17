@@ -32,6 +32,7 @@ import {
   habilitacaoReferencias,
   habilitacoes,
   grupos,
+  maletas,
   pessoas,
   usuarios,
 } from '../db/schema';
@@ -304,6 +305,8 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       aConferir: s.aConferir.length,
       completo: s.completo,
       contrato: contrato ? { id: contrato.id, status: contrato.status, assinadoEm: contrato.assinadoEm, link: `${urlPublica()}/assinar/${contrato.token}` } : null,
+      contratoAutomatico: cfg.contratoAutomatico,
+      pedido: await this.pedidoAtual(l).then((p) => (p ? { numero: p.maleta.numero, maletaId: p.maleta.id, documento: p.documento ? { status: p.documento.status, assinadoEm: p.documento.assinadoEm, link: `${urlPublica()}/assinar/${p.documento.token}` } : null } : null)),
       // Dados do cadastro que o contrato precisa e estão vazios (o contrato não sai sem eles).
       dadosFaltando: pessoaId && contrato?.status !== 'assinado' ? await this.dadosFaltando(leadId).catch(() => []) : [],
       excecao: h.excecaoEm ? { em: h.excecaoEm, por: await nomes(h.excecaoPor), motivo: h.excecaoMotivo } : null,
@@ -568,6 +571,11 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     if (!s.completo) return false;
     const alvo = await this.etapaChave(l.funilId, 'contrato');
     if (!alvo) return false;
+    if (!(await this.cfg()).contratoAutomatico) {
+      // Modo manual: a equipe move o card para a etapa do contrato quando pedir o pedido da candidata.
+      await this.crm.evento(leadId, 'sistema', `📂 Documentação completa. Mova o card para "${alvo.nome}" para gerar os links do contrato e do pedido.`, usuarioId);
+      return false;
+    }
     await this.crm.evento(leadId, 'sistema', '📂 Documentação completa: indo para o contrato.', usuarioId);
     await this.crm.moverLead(leadId, alvo.id, { usuarioId, origem: 'habilitacao' });
     await this.garantirContrato(leadId, usuarioId);
@@ -595,6 +603,7 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'liberar_excecao', entidade: 'habilitacao', entidadeId: leadId, dados: { motivo } });
     const l = await this.lead(leadId);
     const etapa = await this.etapaDoLead(l);
+    if (!(await this.cfg()).contratoAutomatico) return { ok: true, assinado: false };
     if (etapa?.chave === 'documentos') await this.irPara(leadId, 'contrato', u.id);
     return this.garantirContrato(leadId, u.id, true).catch((e) => ({ ok: false, motivo: (e as Error).message }));
   }
@@ -642,7 +651,50 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     return this.documentosSvc.faltando(pessoaId, 'contrato');
   }
 
-  private async gerarContrato(leadId: string, usuarioId: string | null, reenviar: boolean) {
+  /** Modo manual: gera o contrato (se ainda não houver) sem mandar; a equipe copia o link e envia. */
+  async linkContrato(leadId: string, usuarioId: string) {
+    const r = await this.gerarContrato(leadId, usuarioId, false, false);
+    if (!r.ok) throw new BadRequestException(r.motivo ?? 'O contrato não foi gerado.');
+    const c = await this.contratoAtual(await this.lead(leadId));
+    if (!c) throw new BadRequestException('Contrato não encontrado.');
+    return { link: `${urlPublica()}/assinar/${c.token}`, status: c.status };
+  }
+
+  /** A maleta (pedido) mais recente da candidata e o documento dela (promissória com o pedido), se houver. */
+  private async pedidoAtual(l: Lead) {
+    const pessoaId = await this.pessoaDoLead(l);
+    if (!pessoaId) return null;
+    const [m] = await this.db
+      .select({ id: maletas.id, numero: maletas.numero, status: maletas.status })
+      .from(maletas)
+      .where(and(eq(maletas.representanteId, pessoaId), inArray(maletas.status, ['aberta', 'acertada'])))
+      .orderBy(desc(maletas.criadoEm))
+      .limit(1);
+    if (!m) return null;
+    const [d] = await this.db
+      .select({ id: documentos.id, status: documentos.status, token: documentos.token, assinadoEm: documentos.assinadoEm })
+      .from(documentos)
+      .where(and(eq(documentos.maletaId, m.id), eq(documentos.tipo, 'promissoria'), inArray(documentos.status, ['pendente', 'assinado'])))
+      .orderBy(sql`${documentos.status} = 'assinado' desc`, desc(documentos.criadoEm))
+      .limit(1);
+    return { pessoaId, maleta: m, documento: d ?? null };
+  }
+
+  /** Gera (se ainda não houver) o link do pedido da candidata: a promissória da maleta, com as peças. Não manda. */
+  async linkPedido(leadId: string, usuarioId: string) {
+    const p = await this.pedidoAtual(await this.lead(leadId));
+    if (!p) throw new BadRequestException('Ainda não há pedido (maleta) montado para ela.');
+    let d = p.documento;
+    if (!d) {
+      const g = await this.documentosSvc.gerar(this.db, { pessoaId: p.pessoaId, tipo: 'promissoria', maletaId: p.maleta.id }, usuarioId);
+      if (!g) throw new BadRequestException('Não há modelo de nota promissória ativo.');
+      d = { id: g.id, status: g.status, token: g.token, assinadoEm: g.assinadoEm };
+      await this.crm.evento(leadId, 'sistema', `📦 Link do pedido nº ${p.maleta.numero} gerado para assinatura.`, usuarioId);
+    }
+    return { link: `${urlPublica()}/assinar/${d.token}`, status: d.status, numero: p.maleta.numero };
+  }
+
+  private async gerarContrato(leadId: string, usuarioId: string | null, reenviar: boolean, enviar = true) {
     const l = await this.lead(leadId);
     const pessoaId = await this.pessoaDoLead(l);
     if (!pessoaId) throw new BadRequestException('Falta a aprovação comercial (a revendedora ainda não foi criada).');
@@ -671,8 +723,12 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     if (!c) return { ok: false, motivo: 'contrato não encontrado' };
     await this.db.update(habilitacoes).set({ contratoId: c.id, atualizadoEm: new Date() }).where(eq(habilitacoes.leadId, leadId));
     if (c.status === 'assinado') {
-      await this.irPara(leadId, 'aprovacao_final', usuarioId);
+      if (enviar) await this.irPara(leadId, 'aprovacao_final', usuarioId);
       return { ok: true, assinado: true };
+    }
+    if (!enviar) {
+      if (novo) await this.crm.evento(leadId, 'sistema', '📝 Link do contrato gerado para assinatura.', usuarioId);
+      return { ok: true, assinado: false };
     }
     if (novo || reenviar) {
       const r = await this.envioDoc.enviarLink(c.id, { whatsapp: true, email: true }, usuarioId);
@@ -689,6 +745,8 @@ export class HabilitacaoService implements OnApplicationBootstrap {
   }
 
   private async aoAssinar(d: { documentoId: string; pessoaId: string; tipo: string }) {
+    const manual = !(await this.cfg()).contratoAutomatico;
+    if (manual && (d.tipo === 'contrato' || d.tipo === 'promissoria')) await this.talvezAssinouTudo(d.pessoaId, d.tipo);
     if (d.tipo !== 'contrato') return;
     // Gatilho "Contrato assinado": vale para o card aberto da pessoa em qualquer funil de recrutamento (ex.: mandar o vídeo do app).
     const abertos = await this.db
@@ -703,12 +761,36 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       .innerJoin(crmFunis, eq(crmFunis.id, crmLeads.funilId))
       .innerJoin(crmEtapas, eq(crmEtapas.id, crmLeads.etapaId))
       .where(and(eq(crmFunis.tipo, 'recrutamento'), eq(crmLeads.status, 'aberto'), sql`(${crmLeads.pessoaId} = ${d.pessoaId} or ${crmLeads.candidaturaId} in (select id from candidaturas where pessoa_id = ${d.pessoaId}))`, inArray(crmEtapas.chave, ['documentos', 'contrato'])));
+    if (manual) return;
     for (const l of ls) {
       const s = await this.situacao(l.id);
       if (!s.completo) continue;
       await this.crm.evento(l.id, 'sistema', '✍️ Contrato assinado pela candidata. Falta a aprovação final.');
       await this.irPara(l.id, 'aprovacao_final', null);
       await this.tarefaParaJuridico(l.id, 'Aprovação final do cadastro', 1);
+    }
+  }
+
+  /** Modo manual: contrato e pedido assinados → o card vai para a etapa seguinte (Contrato e pedido assinados). */
+  private async talvezAssinouTudo(pessoaId: string, tipo: string) {
+    const ls = await this.db
+      .select({ id: crmLeads.id })
+      .from(crmLeads)
+      .innerJoin(crmFunis, eq(crmFunis.id, crmLeads.funilId))
+      .innerJoin(crmEtapas, eq(crmEtapas.id, crmLeads.etapaId))
+      .where(and(eq(crmFunis.tipo, 'recrutamento'), eq(crmLeads.status, 'aberto'), sql`(${crmLeads.pessoaId} = ${pessoaId} or ${crmLeads.candidaturaId} in (select id from candidaturas where pessoa_id = ${pessoaId}))`, eq(crmEtapas.chave, 'contrato')));
+    for (const { id } of ls) {
+      const l = await this.lead(id);
+      const c = await this.contratoAtual(l);
+      const p = await this.pedidoAtual(l);
+      const pedidoOk = p?.documento?.status === 'assinado';
+      if (c?.status === 'assinado' && pedidoOk) {
+        await this.crm.evento(id, 'sistema', `✍️ Contrato e pedido nº ${p!.maleta.numero} assinados pela candidata.`);
+        await this.irPara(id, 'aprovacao_final', null);
+        await this.tarefaParaJuridico(id, 'Aprovação final do cadastro', 1);
+      } else {
+        await this.crm.evento(id, 'sistema', tipo === 'contrato' ? `✍️ Contrato assinado. ${p ? `Falta assinar o pedido nº ${p.maleta.numero}.` : 'Falta o pedido: gere o link quando ele estiver montado.'}` : `✍️ Pedido${p ? ` nº ${p.maleta.numero}` : ''} assinado. Falta assinar o contrato.`);
+      }
     }
   }
 
@@ -850,6 +932,10 @@ export class HabilitacaoService implements OnApplicationBootstrap {
       });
       if (enviou && !enviou.enviado) await this.talvezAvancar(leadId, null);
     } else if (e.chave === 'contrato') {
+      if (!cfg.contratoAutomatico) {
+        await this.crm.evento(leadId, 'sistema', '📝 Documentação ok. Gere o link do contrato e, quando o pedido estiver montado, o link do pedido (aba Habilitação do card).');
+        return;
+      }
       await this.garantirContrato(leadId, null).catch((err) => this.crm.evento(leadId, 'sistema', `Contrato: ${(err as Error).message}`));
     }
   }

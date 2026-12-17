@@ -24,6 +24,14 @@
         {
           "area": "Maletas",
           "texto": "Ao montar a maleta a partir de uma solicitação, aparece a opção \"Dar o pedido como atendido ao montar\". Ela já vem marcada quando todas as peças do pedido estão na lista, mesmo que a montagem tenha começado só pelas separadas e o resto tenha sido bipado depois. Antes, nesse caso, o pedido ficava \"Em separação\" mesmo com a maleta pronta."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Recrutamento: as etapas mudaram de nome para \"Gerar contrato e pedido\", \"Contrato e pedido assinados\" e \"Pedido liberado para envio\"."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Novo jeito de mandar contrato e pedido (liga em Configurações › Avisos e regras › Habilitação). Com os documentos aprovados, a equipe move o card para \"Gerar contrato e pedido\", e nada é enviado sozinho. Na aba Habilitação do card ficam \"Gerar link do contrato\" e, quando o pedido dela já estiver montado, \"Gerar link do pedido\", com botões para copiar um link ou os dois. O primeiro pedido já pode ser montado com a candidata nessa etapa. Quando ela assina os dois, o card vai sozinho para \"Contrato e pedido assinados\"."
         }
       ]
     },
