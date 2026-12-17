@@ -56,6 +56,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Frente de caixa: novo botão \"Abrir caixa de outro dia\", para lançar as vendas de um dia que já passou (até 90 dias). Esse caixa fica à parte e não mexe no caixa de hoje. No topo dá para trocar entre \"Hoje\" e \"Dia dd/mm\". As vendas lançadas nele entram com a data daquele dia nos relatórios e no financeiro. Ele é fechado na aba \"Caixa do dia\" e aparece em \"Caixas anteriores\" com a etiqueta \"retroativo\"."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Uma empresa só: a \"Loja\" era o mesmo CNPJ da Matriz cadastrado duas vezes e foi unificada na Matriz, sem perder nada. Lançamentos, vendas, pedidos, locais e contas passam para a Matriz, e o \"Caixa da loja\" entra no \"Caixa\", com todo o histórico. A Loja fica guardada como inativa. Lojas e eventos seguem separados pelos centros de custo, e as contas (Sicoob, Asaas e Caixa) valem para o negócio todo."
         }
       ]
     },

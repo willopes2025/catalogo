@@ -7241,3 +7241,29 @@ test('caixa retroativo da loja: abre caixa de um dia que passou, as vendas entra
   assert.ok(!(await ok('GET', `/caixas/retroativos?localId=${ctx.loja.id}`)).some((x) => x.id === c.id), 'fechado sai da lista');
   assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', caixaId: c.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'dinheiro', valor: 3990 }] })).status, 400, 'caixa fechado não recebe venda');
 });
+
+test('unificar empresas: a "Loja" com o mesmo CNPJ entra na Matriz sem perder lançamento, venda, conta nem local', async () => {
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+  await banco.connect();
+  try {
+    const conta = async () => (await banco.query(`select (select count(*)::int from titulos) t, (select coalesce(sum(valor),0)::bigint from titulos) sv, (select count(*)::int from vendas) v, (select coalesce(sum(total),0)::bigint from vendas) tv, (select count(*)::int from locais_estoque) l, (select count(*)::int from contas) c`)).rows[0];
+    const antes = await conta();
+    const emps0 = await ok('GET', '/empresas');
+    assert.ok(emps0.length >= 2, 'o teste tem a Matriz e a Loja');
+    const sql = (await import('node:fs')).readFileSync(new URL('../drizzle/0084_unificar_empresas.sql', import.meta.url), 'utf8');
+    await banco.query(sql);
+    await banco.query(sql); // rodar de novo não muda nada
+    const depois = await conta();
+    assert.deepEqual(depois, antes, 'nada se perde');
+    const emps = await ok('GET', '/empresas');
+    assert.equal(emps.length, 1, 'só a Matriz fica ativa');
+    assert.equal((await ok('GET', '/empresas?todas=1')).length, emps0.length, 'a Loja fica guardada como inativa');
+    const { rows } = await banco.query(`select count(*)::int n from titulos t join empresas e on e.id = t.empresa_id where not e.ativo`);
+    assert.equal(rows[0].n, 0, 'nenhum lançamento ficou na empresa inativa');
+    const caixas = (await banco.query(`select count(*)::int n from contas where tipo = 'caixa' and ativo and nome = 'Caixa'`)).rows[0].n;
+    assert.equal(caixas, 1, 'um Caixa só');
+  } finally {
+    await banco.end();
+  }
+});

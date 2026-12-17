@@ -380,7 +380,7 @@ function CartaoIntegracao({ i }: { i: any }) {
 
 export function Empresas() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['empresas'], queryFn: () => api<any[]>('/empresas') });
+  const q = useQuery({ queryKey: ['empresas', 'todas'], queryFn: () => api<any[]>('/empresas?todas=1') });
   const [edit, setEdit] = useState<Record<string, any>>({});
   const cnpj = useConsulta('cnpj');
   const salvar = useMutation({

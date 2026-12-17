@@ -1,5 +1,5 @@
 import { mudarVisao, usarVisao } from '../visao';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BaixarApp } from './BaixarApp';
 import { MODULOS } from '@aritana/regras';
@@ -173,6 +173,8 @@ function SeletorVisao() {
   const visao = usarVisao();
   const empresas = useQuery({ queryKey: ['empresas'], queryFn: () => api<{ id: string; nome: string; cnpj: string | null; ativo: boolean }[]>('/empresas'), staleTime: 300_000 });
   const lista = (empresas.data ?? []).filter((e) => e.ativo);
+  // Visão guardada de uma empresa que não existe mais (ex.: a Loja unificada na Matriz): volta para o consolidado.
+  useEffect(() => { if (empresas.data && visao && (lista.length < 2 || !lista.some((e) => e.id === visao))) mudarVisao(''); }, [empresas.data, visao]);
   if (lista.length < 2) return null;
   const cnpj = (c: string | null) => (c && c.length === 14 ? ` · ${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : '');
   return (

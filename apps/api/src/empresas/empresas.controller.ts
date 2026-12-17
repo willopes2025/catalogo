@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../comum/db.module';
@@ -30,9 +30,10 @@ const empresaSchema = z
 export class EmpresasController {
   constructor(@Inject(DB) private readonly db: Db, private readonly auditoria: AuditoriaService) {}
 
+  /** Só as ativas (a "Loja" unificada na Matriz sai das listas); `todas=1` mostra também as inativas. */
   @Get()
-  listar() {
-    return this.db.select().from(empresas).orderBy(asc(empresas.tipo), asc(empresas.nome));
+  listar(@Query('todas') todas?: string) {
+    return this.db.select().from(empresas).where(todas === '1' ? undefined : eq(empresas.ativo, true)).orderBy(asc(empresas.tipo), asc(empresas.nome));
   }
 
   /** Lojas (pontos de venda fixos), com a empresa (CNPJ) por onde vendem. Inclui as desativadas. */
