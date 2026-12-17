@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-17T10:55:00-03:00",
+  "atualizadoEm": "2026-12-17",
   "sistema": "aritana.wideic.com",
   "entregas": [
     {
@@ -12,6 +12,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Venda já lançada (sem nota fiscal emitida): botão \"Editar ou incluir peças\" dentro da venda. Muda a quantidade, tira peças (quantidade 0) ou inclui peças bipando o código. O estoque acompanha a diferença e o novo valor vai para o pagamento (e a parcela no financeiro); com mais de uma forma de pagamento, a pessoa escolhe onde entra a diferença. Fica anotado na venda quem mudou, o valor antes e depois e o motivo."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Acerto com mais de uma forma de pagamento: em Maletas › Acerto, seção \"3. Pagamento\", marque \"Mais de uma forma de pagamento\" e divida o total (ex.: parte no Pix já recebido e o resto no boleto em 2x). A última forma fica sempre com o que falta; cada forma vira suas parcelas no financeiro e só as de boleto geram boleto."
         }
       ]
     },

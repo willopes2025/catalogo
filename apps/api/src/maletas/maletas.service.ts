@@ -41,6 +41,8 @@ export interface DadosAcerto {
   primeiroVencimento?: string;
   formaPagamento: 'pix' | 'boleto' | 'cartao' | 'dinheiro';
   pagoAgora: boolean;
+  /** Várias formas no mesmo acerto; quando vem, substitui formaPagamento/parcelas/pagoAgora. */
+  pagamentos?: { formaPagamento: 'pix' | 'boleto' | 'cartao' | 'dinheiro'; valor: number; parcelas: number; primeiroVencimento?: string; pagoAgora: boolean }[];
   usarCredito: boolean;
   /** Atraso combinado com a revendedora: sem multa, sem juros e sem baixar o limite por atraso. */
   dispensarAtraso?: boolean;
@@ -441,10 +443,24 @@ export class MaletasService {
     // Frete (envio ou retirada da maleta): soma no que a consultora paga.
     const frete = Math.max(0, Math.round(d.frete ?? 0));
     if (frete > 0) Object.assign(resultado, { frete, totalAPagar: resultado.totalAPagar + frete });
-    if (d.parcelas > regras.parcelasMaximas) throw new BadRequestException(`Máximo de ${regras.parcelasMaximas} parcelas.`);
-    if (d.forma === 'avista' && d.parcelas > 1) throw new BadRequestException('Pagamento à vista não pode ser parcelado.');
-    const primeiro = d.primeiroVencimento ?? dataAcerto;
-    const parcelas = gerarParcelas(resultado.totalAPagar, d.parcelas, primeiro);
+    // Formas de pagamento: uma só (o jeito de sempre) ou várias que, somadas, pagam o total.
+    const formas = d.pagamentos?.length
+      ? d.pagamentos
+      : [{ formaPagamento: d.formaPagamento, valor: resultado.totalAPagar, parcelas: d.parcelas, primeiroVencimento: d.primeiroVencimento, pagoAgora: d.pagoAgora }];
+    if (d.pagamentos?.length && resultado.totalAPagar > 0) {
+      const soma = d.pagamentos.reduce((a, p) => a + p.valor, 0);
+      if (soma !== resultado.totalAPagar) throw new BadRequestException(`As formas de pagamento somam ${(soma / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}, mas o acerto é ${(resultado.totalAPagar / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Ajuste os valores.`);
+    }
+    for (const f of formas) {
+      if (f.parcelas > regras.parcelasMaximas) throw new BadRequestException(`Máximo de ${regras.parcelasMaximas} parcelas.`);
+      if (d.forma === 'avista' && f.parcelas > 1) throw new BadRequestException('Pagamento à vista não pode ser parcelado.');
+      if (f.pagoAgora && f.parcelas > 1) throw new BadRequestException('"Já pago" só vale para pagamento sem parcelas.');
+    }
+    const multi = formas.length > 1;
+    const NOME: Record<string, string> = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão', dinheiro: 'Dinheiro' };
+    const parcelas = resultado.totalAPagar <= 0 ? [] : formas.flatMap((f) =>
+      gerarParcelas(multi ? f.valor : resultado.totalAPagar, f.parcelas, f.primeiroVencimento ?? dataAcerto).map((p) => ({ ...p, total: f.parcelas, forma: f.formaPagamento, pago: f.pagoAgora && f.parcelas === 1, rotulo: multi ? NOME[f.formaPagamento] : null })),
+    );
     // Desempenho da maleta inteira (somando acertos parciais anteriores): é ele que decide o limite no fechamento,
     // não só o último pedaço acertado.
     const enviado = doBanco.reduce((a, b) => a + b.preco * b.enviada, 0);
@@ -522,19 +538,19 @@ export class MaletasService {
         await tx.insert(creditos).values({ pessoaId: m.representanteId, valor: -resultado.creditoUsado, descricao: `Usado no acerto da maleta nº ${m.numero}`, origemTipo: 'acerto', origemId: acerto.id, usuarioId });
       }
       for (const p of parcelas) {
-        const pago = d.pagoAgora && parcelas.length === 1;
+        const pago = p.pago;
         await tx.insert(titulos).values({
           empresaId: m.empresaId,
           tipo: 'receber',
           pessoaId: m.representanteId,
-          descricao: `Acerto da maleta nº ${m.numero}${parcelas.length > 1 ? ` (${p.numero}/${parcelas.length})` : ''}`,
+          descricao: `Acerto da maleta nº ${m.numero}${p.rotulo ? ` · ${p.rotulo}` : ''}${p.total > 1 ? ` (${p.numero}/${p.total})` : ''}`,
           categoria: 'Acerto de maleta',
           ...(await this.plano.daChave('recebimentos')),
           valor: p.valor,
           vencimento: p.vencimento,
           parcela: p.numero,
-          totalParcelas: parcelas.length,
-          formaPagamento: d.formaPagamento,
+          totalParcelas: p.total,
+          formaPagamento: p.forma,
           status: pago ? 'pago' : 'aberto',
           pagoEm: pago ? dataAcerto : null,
           valorPago: pago ? p.valor : null,

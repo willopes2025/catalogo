@@ -169,8 +169,21 @@ export function Acerto() {
     [op, linhas, comissaoTexto, freteTexto],
   );
   const sim = useQuery({ queryKey: ['simular', id, corpo], queryFn: () => api<any>(`/maletas/${id}/simular-acerto`, { corpo }), enabled: linhas.length > 0, placeholderData: (p) => p, retry: false });
+  // Mais de uma forma de pagamento: a última linha fica com o que falta para fechar o total.
+  const [dividir, setDividir] = useState(false);
+  const [divisao, setDivisao] = useState<{ forma: string; valorTexto: string; parcelas: number; venc: string; pago: boolean }[]>([
+    { forma: 'pix', valorTexto: '', parcelas: 1, venc: '', pago: false },
+    { forma: 'boleto', valorTexto: '', parcelas: 1, venc: '', pago: false },
+  ]);
+  const totalAPagar: number = sim.data?.resultado?.totalAPagar ?? 0;
+  const valoresDivisao = divisao.map((l, i) => (i < divisao.length - 1 ? Math.max(0, paraCentavos(l.valorTexto || '0') || 0) : 0));
+  valoresDivisao[divisao.length - 1] = totalAPagar - valoresDivisao.slice(0, -1).reduce((a, b) => a + b, 0);
+  const divisaoOk = !dividir || (valoresDivisao.every((v) => v > 0) && totalAPagar > 0);
+  const corpoFechar = dividir && totalAPagar > 0
+    ? { ...corpo, pagamentos: divisao.map((l, i) => ({ formaPagamento: l.forma, valor: valoresDivisao[i], parcelas: op.forma === 'avista' ? 1 : l.parcelas, primeiroVencimento: l.venc || undefined, pagoAgora: l.pago && (op.forma === 'avista' || l.parcelas === 1) })) }
+    : corpo;
   const fechar = useMutation({
-    mutationFn: () => api<any>(`/maletas/${id}/acerto`, { corpo }),
+    mutationFn: () => api<any>(`/maletas/${id}/acerto`, { corpo: corpoFechar }),
     onSuccess: () => {
       // A simulação não vale mais depois de fechar: remove em vez de recalcular.
       qc.removeQueries({ queryKey: ['simular', id] });
@@ -261,16 +274,41 @@ export function Acerto() {
           </div>
           {faltando > 0 && !op.parcial && <div className="aviso alerta">{faltando} peça(s) sem destino. Marque como vendida, devolvida ou perdida, ou faça acerto parcial.</div>}
           {fechar.error && <Erro erro={fechar.error} />}
-          <button className="botao" disabled={!r || fechar.isPending || (faltando > 0 && !op.parcial) || sim.error instanceof ErroApi} onClick={() => fechar.mutate()}>
+          {dividir && !divisaoOk && <div className="aviso alerta">Confira as formas de pagamento: cada uma precisa de um valor maior que zero, e juntas pagam {reais(totalAPagar)}.</div>}
+          <button className="botao" disabled={!r || fechar.isPending || (faltando > 0 && !op.parcial) || sim.error instanceof ErroApi || !divisaoOk} onClick={() => fechar.mutate()}>
             {fechar.isPending ? 'Fechando…' : op.parcial ? 'Registrar acerto parcial' : 'Fechar acerto'}
           </button>
           <p className="muted">Ao fechar: as devolvidas voltam ao estoque, as vendidas e perdidas saem, os títulos são gerados no financeiro e o limite é atualizado.</p>
           <div className="cartao form" style={{ gridTemplateColumns: '1fr 1fr' }}>
             <div className="secao" style={{ gridColumn: "1 / -1" }}>3. Pagamento</div>
             <Campo rotulo="Forma" ajuda="Define a comissão (à vista ou a prazo)"><select value={op.forma} onChange={(e) => setOp({ ...op, forma: e.target.value as 'avista', parcelas: e.target.value === 'avista' ? 1 : op.parcelas })}><option value="avista">À vista</option><option value="prazo">A prazo</option></select></Campo>
-            <Campo rotulo="Meio"><select value={op.formaPagamento} onChange={(e) => setOp({ ...op, formaPagamento: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option></select></Campo>
-            <Campo rotulo="Parcelas"><select value={op.parcelas} disabled={op.forma === 'avista'} onChange={(e) => setOp({ ...op, parcelas: Number(e.target.value) })}>{Array.from({ length: sim.data?.regras?.parcelasMaximas ?? 3 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></Campo>
-            <Campo rotulo="1º vencimento"><input type="date" value={op.primeiroVencimento} onChange={(e) => setOp({ ...op, primeiroVencimento: e.target.value })} /></Campo>
+            <div className="campo l2"><label className="check"><input type="checkbox" checked={dividir} onChange={(e) => setDividir(e.target.checked)} /> Mais de uma forma de pagamento (ex.: parte no Pix, parte no boleto)</label></div>
+            {!dividir ? (
+              <>
+                <Campo rotulo="Meio"><select value={op.formaPagamento} onChange={(e) => setOp({ ...op, formaPagamento: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option></select></Campo>
+                <Campo rotulo="Parcelas"><select value={op.parcelas} disabled={op.forma === 'avista'} onChange={(e) => setOp({ ...op, parcelas: Number(e.target.value) })}>{Array.from({ length: sim.data?.regras?.parcelasMaximas ?? 3 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></Campo>
+                <Campo rotulo="1º vencimento"><input type="date" value={op.primeiroVencimento} onChange={(e) => setOp({ ...op, primeiroVencimento: e.target.value })} /></Campo>
+              </>
+            ) : (
+              <div className="l2 coluna" style={{ gap: 8 }}>
+                {divisao.map((l, i) => {
+                  const ultima = i === divisao.length - 1;
+                  const muda = (n: Partial<typeof l>) => setDivisao(divisao.map((x, k) => (k === i ? { ...x, ...n } : x)));
+                  return (
+                    <div key={i} style={{ border: '1px solid var(--linha)', borderRadius: 8, padding: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 6, alignItems: 'end' }}>
+                      <Campo rotulo={`Forma ${i + 1}`}><select value={l.forma} onChange={(e) => muda({ forma: e.target.value })}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option></select></Campo>
+                      <Campo rotulo="Valor (R$)" ajuda={ultima ? 'O que falta' : undefined}>{ultima ? <input value={(valoresDivisao[i] / 100).toFixed(2).replace('.', ',')} readOnly style={{ background: 'var(--fundo-suave, #f4efe8)' }} /> : <input value={l.valorTexto} onChange={(e) => muda({ valorTexto: e.target.value })} inputMode="decimal" placeholder="0,00" />}</Campo>
+                      <Campo rotulo="Parcelas"><select value={op.forma === 'avista' ? 1 : l.parcelas} disabled={op.forma === 'avista'} onChange={(e) => muda({ parcelas: Number(e.target.value) })}>{Array.from({ length: sim.data?.regras?.parcelasMaximas ?? 3 }, (_, k) => <option key={k + 1} value={k + 1}>{k + 1}x</option>)}</select></Campo>
+                      <Campo rotulo="1º vencimento"><input type="date" value={l.venc} onChange={(e) => muda({ venc: e.target.value })} /></Campo>
+                      {(op.forma === 'avista' || l.parcelas === 1) && l.forma !== 'boleto' && <label className="check" style={{ margin: 0 }}><input type="checkbox" checked={l.pago} onChange={(e) => muda({ pago: e.target.checked })} /> Já recebido</label>}
+                      {divisao.length > 2 && <button type="button" className="botao claro pequeno" onClick={() => setDivisao(divisao.filter((_, k) => k !== i))}>Tirar</button>}
+                    </div>
+                  );
+                })}
+                {divisao.length < 6 && <button type="button" className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => setDivisao([...divisao.slice(0, -1), { forma: 'dinheiro', valorTexto: '', parcelas: 1, venc: '', pago: false }, divisao[divisao.length - 1]])}>+ Outra forma</button>}
+                <span className="muted" style={{ fontSize: 12 }}>Total do acerto: {reais(totalAPagar)}. Cada forma vira sua própria parcela no financeiro; as de boleto já saem com o boleto emitido.</span>
+              </div>
+            )}
             <Campo rotulo="Modalidade"><select value={op.modalidade} onChange={(e) => setOp({ ...op, modalidade: e.target.value })}><option value="presencial">Presencial</option><option value="video">Por vídeo</option><option value="envio">Por envio</option></select></Campo>
             <div className="campo l2"><label>&nbsp;</label>
               <div className="flex" style={{ flexWrap: 'wrap' }}>

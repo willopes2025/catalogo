@@ -50,6 +50,11 @@ const acertoSchema = z.object({
   dispensarAtraso: z.boolean().default(false),
   comissaoPb: z.number().int().min(0).max(10000).nullable().optional(),
   frete: z.number().int().min(0).max(10_000_000).default(0),
+  /** Mais de uma forma de pagamento no mesmo acerto (ex.: parte no Pix agora, parte no boleto em 2x). Somadas, pagam o total. */
+  pagamentos: z
+    .array(z.object({ formaPagamento: z.enum(['pix', 'boleto', 'cartao', 'dinheiro']), valor: z.number().int().positive(), parcelas: z.number().int().min(1).default(1), primeiroVencimento: dataISO.optional(), pagoAgora: z.boolean().default(false) }))
+    .max(6)
+    .optional(),
 });
 
 const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string().uuid(), vendida: qtd, devolvida: qtd })) });
@@ -220,8 +225,9 @@ export class MaletasController {
     await this.asaas.cancelarPrebaixaMaleta(id).catch(() => undefined);
     // Acerto a pagar no boleto: já emite o boleto de cada parcela pela diferença (se o Asaas estiver ligado).
     const boletos: { tituloId: string; url?: string | null; erro?: string }[] = [];
-    if (d.formaPagamento === 'boleto' && !d.pagoAgora && this.asaas.configurado) {
-      const abertos = await this.db.select({ id: titulos.id }).from(titulos).where(and(eq(titulos.origemTipo, 'acerto'), eq(titulos.origemId, r.acerto.id), eq(titulos.status, 'aberto'))).orderBy(asc(titulos.vencimento));
+    const temBoleto = d.pagamentos?.length ? d.pagamentos.some((p) => p.formaPagamento === 'boleto' && !p.pagoAgora) : d.formaPagamento === 'boleto' && !d.pagoAgora;
+    if (temBoleto && this.asaas.configurado) {
+      const abertos = await this.db.select({ id: titulos.id }).from(titulos).where(and(eq(titulos.origemTipo, 'acerto'), eq(titulos.origemId, r.acerto.id), eq(titulos.status, 'aberto'), eq(titulos.formaPagamento, 'boleto'))).orderBy(asc(titulos.vencimento));
       for (const t of abertos)
         try {
           const b = await this.asaas.cobrar(t.id, 'BOLETO', u.id);

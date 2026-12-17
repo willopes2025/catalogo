@@ -283,6 +283,26 @@ test('conferência da maleta: saída (tira o que faltou) e volta com pré-baixa 
   assert.equal((await ok('GET', `/maletas/${m.id}`)).status, 'acertada');
 });
 
+test('acerto com mais de uma forma de pagamento: cada forma vira suas parcelas', async () => {
+  const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 2 }] });
+  const det = await ok('GET', `/maletas/${m.id}`);
+  const a = det.itens.find((i) => i.codigoBarras === ctx.prods[0].codigoBarras);
+  const base = { forma: 'prazo', modalidade: 'presencial', parcial: false, itens: [{ produtoId: a.produtoId, vendida: 2, devolvida: 0, perdida: 0 }], parcelas: 1, formaPagamento: 'pix', pagoAgora: false, usarCredito: false };
+  const sim = await ok('POST', `/maletas/${m.id}/simular-acerto`, base);
+  const total = sim.resultado.totalAPagar;
+  assert.ok(total > 200);
+  const errado = await chamar('POST', `/maletas/${m.id}/acerto`, { ...base, pagamentos: [{ formaPagamento: 'pix', valor: 100, parcelas: 1, pagoAgora: true }, { formaPagamento: 'dinheiro', valor: 100, parcelas: 1 }] });
+  assert.equal(errado.status, 400, 'soma diferente do total é recusada');
+  const ac = await ok('POST', `/maletas/${m.id}/acerto`, { ...base, pagamentos: [{ formaPagamento: 'pix', valor: 100, parcelas: 1, pagoAgora: true }, { formaPagamento: 'dinheiro', valor: total - 100, parcelas: 2 }] });
+  const tits = (await ok('GET', `/maletas/${m.id}`)).parcelasAcerto.filter((t) => t.acertoId === ac.acerto.id);
+  assert.equal(tits.length, 3);
+  assert.equal(tits.reduce((s2, t) => s2 + t.valor, 0), total);
+  const pix = tits.filter((t) => t.formaPagamento === 'pix');
+  assert.equal(pix.length, 1);
+  assert.equal(pix[0].status, 'pago');
+  assert.ok(tits.filter((t) => t.formaPagamento === 'dinheiro').every((t) => t.status === 'aberto' && /Dinheiro \(\d\/2\)/.test(t.descricao)));
+});
+
 test('estorno parcial com o acerto ainda não pago: refaz a conta e baixa a parcela (sem virar crédito), no acerto em que a peça foi vendida', async () => {
   const m = await ok('POST', '/maletas', { representanteId: ctx.rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 2 }, { codigoBarras: ctx.prods[1].codigoBarras, quantidade: 1 }] });
   const det = await ok('GET', `/maletas/${m.id}`);
