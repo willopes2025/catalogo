@@ -16,6 +16,10 @@
         {
           "area": "Maletas",
           "texto": "Acerto com mais de uma forma de pagamento: em Maletas › Acerto, seção \"3. Pagamento\", marque \"Mais de uma forma de pagamento\" e divida o total (ex.: parte no Pix já recebido e o resto no boleto em 2x). A última forma fica sempre com o que falta; cada forma vira suas parcelas no financeiro e só as de boleto geram boleto."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Nota promissória da maleta com o texto definitivo (saiu o aviso de \"modelo provisório\"). O pedido aparece no documento só como resumo (número, quantidade de peças e total), e as peças ficam logo abaixo em fotos, com quantidade, preço e código, sem a lista de nomes."
         }
       ]
     },

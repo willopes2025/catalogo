@@ -122,24 +122,23 @@ CONSIGNATÁRIA: {{nome}}`,
     tipo: 'promissoria' as const,
     modeloTrabalho: null,
     titulo: 'Nota promissória · Maleta nº {{maleta_numero}}',
-    conteudo: `MODELO PROVISÓRIO — substituir pelo texto aprovado pelo jurídico da Aritana.
-
-NOTA PROMISSÓRIA
+    conteudo: `NOTA PROMISSÓRIA Nº {{maleta_numero}}
 
 Valor: {{maleta_valor}}
 Vencimento: {{maleta_data_limite}}
 
-No dia {{maleta_data_limite}}, pagarei por esta nota promissória a {{empresa_nome}}, CNPJ {{empresa_cnpj}}, ou à sua ordem, a quantia de {{maleta_valor}} ({{maleta_valor_extenso}}), referente às {{maleta_pecas}} peças recebidas em consignação na maleta nº {{maleta_numero}}, retirada em {{maleta_data_retirada}}.
-
-Do valor acima serão abatidas, no acerto, as peças devolvidas e a comissão a que tenho direito, conforme o contrato de revenda em consignação.
+No dia {{maleta_data_limite}}, pagarei por esta única via de NOTA PROMISSÓRIA a {{empresa_nome}}, inscrita no CNPJ sob o nº {{empresa_cnpj}}, ou à sua ordem, a quantia de {{maleta_valor}} ({{maleta_valor_extenso}}), em moeda corrente nacional.
 
 Pagável em {{empresa_cidade}}.
 
-Emitente: {{nome}}
+Esta nota promissória é emitida em garantia do Contrato Estimatório para Vendas em Consignação com Reserva de Domínio firmado entre as partes (Cláusula 16ª) e corresponde ao valor das {{maleta_pecas}} peças recebidas em consignação na maleta nº {{maleta_numero}}, retirada em {{maleta_data_retirada}}, conforme o pedido abaixo, que faz parte deste título. No acerto, serão abatidas do valor as peças devolvidas e a comissão a que a emitente tem direito, conforme o contrato.
+
+EMITENTE
+Nome: {{nome}}
 CPF: {{cpf}}
 Endereço: {{endereco}}, {{cidade}}/{{uf}}
 
-{{cidade}}, {{data_extenso}}.`,
+Emitida em {{cidade}}, {{data_extenso}}.`,
   },
   {
     tipo: 'aditivo' as const,

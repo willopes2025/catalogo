@@ -39,10 +39,9 @@ export function Assinar() {
                 <div style={{ aspectRatio: '1', background: '#f1ebe2', display: 'grid', placeItems: 'center' }}>
                   {i.foto ? <img src={i.foto} alt={i.descricao} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span className="muted" style={{ fontSize: 12 }}>sem foto</span>}
                 </div>
-                <div style={{ padding: 8, fontSize: 13, lineHeight: 1.35 }}>
-                  <div>{i.descricao}</div>
-                  <div className="muted" style={{ fontSize: 12 }}>{i.ref ? `ref. ${i.ref} · ` : ''}cód. {i.codigo}</div>
-                  <div style={{ marginTop: 4 }}><b>{i.qtd}x {reais(i.preco)}</b></div>
+                <div style={{ padding: '6px 8px', fontSize: 12, lineHeight: 1.3, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                  <b>{i.qtd}x {reais(i.preco)}</b>
+                  <span className="muted">cód. {i.codigo}</span>
                 </div>
               </div>
             ))}

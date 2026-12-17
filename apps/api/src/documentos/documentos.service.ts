@@ -104,20 +104,12 @@ export class DocumentosService {
         maleta_data_retirada: dataBR(m.dataRetirada),
         maleta_data_limite: dataBR(m.dataLimite),
       });
-      // O pedido (relação das peças) entra no mesmo documento: a assinatura da promissória vale para o pedido também.
-      const its = await tx
-        .select({ qtd: maletaItens.enviada, preco: maletaItens.preco, descricao: produtos.descricao, codigo: produtos.codigoBarras, ref: produtos.referencia })
-        .from(maletaItens)
-        .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))
-        .where(and(eq(maletaItens.maletaId, maletaId), sql`${maletaItens.enviada} > 0`))
-        .orderBy(asc(produtos.descricao));
+      // O pedido entra no documento só como resumo: as peças (foto, código, quantidade e preço) aparecem
+      // logo abaixo do texto, na página de assinatura, a partir da própria maleta.
       v.pedido = [
         `PEDIDO Nº ${m.numero} — ${t.pecas} peça(s) — ${formatarReais(t.valor)}`,
         `Retirada em ${dataBR(m.dataRetirada)} · acerto até ${dataBR(m.dataLimite)}`,
-        '',
-        ...its.map((i) => `• ${i.qtd}x ${i.descricao}${i.ref ? ` (ref. ${i.ref})` : ''} · cód. ${i.codigo} · ${formatarReais(i.preco)} un. = ${formatarReais(i.qtd * i.preco)}`),
-        '',
-        `TOTAL DO PEDIDO: ${t.pecas} peça(s) · ${formatarReais(t.valor)}`,
+        'As peças do pedido, com foto, código, quantidade e preço, estão logo abaixo deste documento e fazem parte dele.',
       ].join('\n');
     }
     return { pessoa: p, valores: v };
@@ -173,7 +165,7 @@ export class DocumentosService {
     }
     let conteudo = preencherModelo(modelo.conteudo, valores);
     // Promissória de maleta: se o modelo não tem o lugar do pedido ({{pedido}}), o pedido vai no fim, antes da assinatura digital.
-    if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nRELAÇÃO DAS PEÇAS RECEBIDAS (parte integrante desta nota promissória)\n\n${valores.pedido}`;
+    if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nPEDIDO (parte integrante desta nota promissória)\n\n${valores.pedido}`;
     const titulo = preencherModelo(modelo.titulo, valores);
     // Um documento pendente do mesmo tipo e maleta é substituído pelo novo.
     await tx
@@ -213,7 +205,7 @@ export class DocumentosService {
       const regras = await this.config.regrasDaRepresentante(d.pessoaId, this.db as unknown as Tx);
       const { valores } = await this.valores(this.db, d.pessoaId, d.maletaId ?? null, regras);
       let conteudo = preencherModelo(modelo.conteudo, valores);
-      if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nRELAÇÃO DAS PEÇAS RECEBIDAS (parte integrante desta nota promissória)\n\n${valores.pedido}`;
+      if (d.tipo === 'promissoria' && valores.pedido && !/\{\{\s*pedido\s*\}\}/i.test(modelo.conteudo)) conteudo += `\n\n────────────────────────\nPEDIDO (parte integrante desta nota promissória)\n\n${valores.pedido}`;
       const titulo = preencherModelo(modelo.titulo, valores);
       if (conteudo === d.conteudo && titulo === d.titulo) continue;
       await this.db.update(documentos).set({ conteudo, titulo, hash: sha256(`${titulo}\n\n${conteudo}`) }).where(and(eq(documentos.id, d.id), eq(documentos.status, 'pendente')));

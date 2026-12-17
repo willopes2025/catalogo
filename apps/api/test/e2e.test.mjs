@@ -399,7 +399,8 @@ test('promissória da maleta traz valor por extenso e dados da representante', a
   assert.match(doc.conteudo, /reais/);
   assert.match(doc.conteudo, /390\.533\.447-05/);
   assert.equal(doc.hash.length, 64);
-  assert.match(doc.conteudo, /RELAÇÃO DAS PEÇAS RECEBIDAS[\s\S]*PEDIDO Nº \d+[\s\S]*• \d+x [\s\S]*TOTAL DO PEDIDO/, 'o pedido vai junto na promissória (uma assinatura para os dois)');
+  assert.match(doc.conteudo, /PEDIDO \(parte integrante[\s\S]*PEDIDO Nº \d+[\s\S]*logo abaixo deste documento/, 'o pedido vai junto na promissória (uma assinatura para os dois)');
+  assert.doesNotMatch(doc.conteudo, /• \d+x /, 'as peças não vão listadas no texto, só na grade de fotos');
 });
 
 test('contrato: geração, código por e-mail e assinatura com evidências', async () => {
