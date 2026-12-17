@@ -137,7 +137,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir }: { localId: string; t
     <div className="pdv">
       <div className="cartao">
         <AvisoRascunho em={rItens.restaurado} descartar={() => { rItens.descartar(); setCliente(null); }} texto={`Continuando a venda de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s)`} />
-        <Leitor itens={itens} mudar={setItens} usarAtacado={tipo === 'revenda'} localId={localId} />
+        <Leitor itens={itens} mudar={setItens} usarAtacado={tipo === 'revenda'} localId={localId} buscarTodas />
       </div>
       <div className="coluna pdv-lado">
         <div className="cartao coluna">

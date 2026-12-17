@@ -40,8 +40,9 @@ export function DetalheMaleta() {
     mutationFn: (alvo: { url: string; corpo?: any }) => api(alvo.url, { corpo: alvo.corpo ?? {} }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notas-maleta', id] }),
   });
+  const [semEstoque, setSemEstoque] = useState(false);
   const troca = useMutation({
-    mutationFn: () => api(`/maletas/${id}/${modo}`, { corpo: { itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })) } }),
+    mutationFn: () => api(`/maletas/${id}/${modo}`, { corpo: { itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), ...(modo === 'incluir' && semEstoque ? { semEstoque: true } : {}) } }),
     onSuccess: () => { rTroca.descartar(); setModo('ver'); setAlterou(true); qc.invalidateQueries({ queryKey: ['maleta', id] }); },
   });
   const cancelar = useMutation({
@@ -151,7 +152,12 @@ export function DetalheMaleta() {
         <div className="cartao coluna" style={{ marginBottom: 14 }}>
           <h3>{modo === 'incluir' ? 'Incluir peças (troca no meio do ciclo)' : 'Retirar peças que voltam para a matriz'}</h3>
           {rTroca.restaurado && troc?.modo === modo && itens.length > 0 && <AvisoRascunho em={rTroca.restaurado} descartar={rTroca.descartar} texto={`Continuando de onde parou: ${itens.reduce((a, i) => a + i.quantidade, 0)} peça(s) já bipada(s)`} />}
-          <Leitor itens={itens} mudar={setItens} exigirSaldo={modo === 'incluir'} localId={modo === 'incluir' ? m.origemId ?? undefined : undefined} opcoes={modo === 'retirar' ? pecasDaMaleta : undefined} />
+          {modo === 'incluir' && (
+            <label className="check" style={{ margin: 0 }}>
+              <input type="checkbox" checked={semEstoque} onChange={(e) => setSemEstoque(e.target.checked)} /> Incluir mesmo sem estoque no local de saída (o saldo fica negativo e é acertado no inventário)
+            </label>
+          )}
+          <Leitor itens={itens} mudar={setItens} exigirSaldo={modo === 'incluir' && !semEstoque} buscarTodas={modo === 'incluir' && semEstoque} localId={modo === 'incluir' ? m.origemId ?? undefined : undefined} opcoes={modo === 'retirar' ? pecasDaMaleta : undefined} />
           {troca.error && <Erro erro={troca.error} />}
           <div className="flex"><button className="botao" disabled={!itens.length || troca.isPending} onClick={() => troca.mutate()}>Confirmar</button><button className="botao claro" onClick={() => { if (!itens.length || window.confirm('Desistir e apagar as peças já bipadas?')) { rTroca.descartar(); setModo('ver'); } }}>Desistir</button></div>
         </div>

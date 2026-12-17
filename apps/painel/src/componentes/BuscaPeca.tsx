@@ -18,6 +18,7 @@ export function BuscaPeca({
   aoEscolher,
   opcoes,
   localId,
+  mostrarSemSaldo = false,
   placeholder = 'Bipe a peça ou digite o nome (ex.: anel ouro)',
   botao = 'Incluir',
   entradaRef,
@@ -27,6 +28,8 @@ export function BuscaPeca({
   aoEscolher: (p: PecaSugerida) => void;
   opcoes?: PecaSugerida[];
   localId?: string;
+  /** Com `localId`: mostra também as peças sem saldo no local (com a quantidade de lá), em vez de escondê-las. */
+  mostrarSemSaldo?: boolean;
   placeholder?: string;
   botao?: string;
   entradaRef?: RefObject<HTMLInputElement>;
@@ -52,7 +55,7 @@ export function BuscaPeca({
     const t = setTimeout(async () => {
       setBuscando(true);
       try {
-        const r = await api<{ itens: any[] }>(`/produtos?${new URLSearchParams({ busca: termo, ...(localId ? { localId, comSaldo: '1' } : {}) })}`);
+        const r = await api<{ itens: any[] }>(`/produtos?${new URLSearchParams({ busca: termo, ...(localId ? { localId, ...(mostrarSemSaldo ? {} : { comSaldo: '1' }) } : {}) })}`);
         if (vivo) {
           setLista(r.itens.slice(0, 30).map((p) => ({ produtoId: p.id, codigoBarras: p.codigoBarras, referencia: p.referencia, descricao: p.descricao, foto: p.foto, preco: p.preco, categoria: p.categoria, quantidade: localId ? p.saldoLocal : p.estoque })));
           setAtiva(0);
@@ -67,7 +70,7 @@ export function BuscaPeca({
       vivo = false;
       clearTimeout(t);
     };
-  }, [termo, procurar, opcoes, localId]);
+  }, [termo, procurar, opcoes, localId, mostrarSemSaldo]);
 
   // Leitor sempre pronto: o que for digitado (ou bipado) com o cursor fora de um campo de texto vai direto para cá,
   // sem precisar clicar no campo depois de "Registrar", "Incluir", escolher o local etc.
@@ -125,6 +128,7 @@ export function BuscaPeca({
         />
         <button type="button" className="botao" onClick={confirmar}>{botao}</button>
       </div>
+      {procurar && buscando && !lista.length && <div className="sugestoes"><div className="sugestao muted" style={{ cursor: 'default' }}>Procurando “{termo}”…</div></div>}
       {procurar && (lista.length > 0 || !buscando) && (
         <div className="sugestoes" role="listbox">
           {lista.map((p, i) => (
@@ -136,11 +140,11 @@ export function BuscaPeca({
               </div>
               <div style={{ textAlign: 'right', fontSize: 13 }}>
                 {p.preco !== undefined && <div>{reais(p.preco)}</div>}
-                {p.quantidade !== undefined && p.quantidade !== null && <small className="muted">{p.quantidade} {opcoes ? 'na lista' : localId ? 'aqui' : 'em estoque'}</small>}
+                {p.quantidade !== undefined && p.quantidade !== null && <small className={p.quantidade <= 0 && !opcoes ? 'menos' : 'muted'}>{p.quantidade <= 0 && !opcoes ? 'sem estoque aqui' : `${p.quantidade} ${opcoes ? 'na lista' : localId ? 'aqui' : 'em estoque'}`}</small>}
               </div>
             </div>
           ))}
-          {!lista.length && <div className="sugestao muted" style={{ cursor: 'default' }}>Nenhuma peça com “{termo}”{localId ? ' com saldo neste local' : opcoes ? ' nesta lista' : ''}.</div>}
+          {!lista.length && <div className="sugestao muted" style={{ cursor: 'default' }}>Nenhuma peça com “{termo}”{localId && !mostrarSemSaldo ? ' com saldo neste local' : opcoes ? ' nesta lista' : ''}.</div>}
         </div>
       )}
       {depois}

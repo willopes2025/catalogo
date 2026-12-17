@@ -36,6 +36,18 @@
         {
           "area": "Vendas e loja",
           "texto": "Aba Vendas renovada. Tem busca única por nº da venda, cliente, CPF, peça (nome, referência ou código), vendedor(a) ou valor (ex.: 39,90), atalhos de período (Hoje, Ontem, Esta semana, Últimos 7 dias, Este mês, Mês passado) e filtros por forma de pagamento, maquininha e nota fiscal. A lista mostra todas as vendas em páginas (antes parava em 300) e ganhou as colunas Peças, Pagamento e Nota, além da opção de agrupar por dia com subtotal. O painel no topo traz total, nº de vendas, ticket médio, peças, descontos e vendas sem nota, comparando com o período anterior, e mais o gráfico por dia, rankings por loja ou evento, vendedor(a) e forma de pagamento (clicar filtra a lista) e as peças mais vendidas. O botão \"Fechamento\" gera o resumo para copiar no WhatsApp."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda avulsa e de revenda: ao digitar o nome da peça (ex.: \"anel\"), aparecem as opções com foto para incluir, inclusive as sem estoque no local (marcadas \"sem estoque aqui\"). Enquanto procura, aparece \"Procurando…\". A venda avulsa agora começa saindo do \"Depósito da matriz\", e não mais de \"Avarias e garantia\"."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Editar venda já lançada: dá para procurar a peça pelo nome, incluir peça sem estoque (marcando \"Incluir mesmo sem estoque\"), dar desconto ou acréscimo no total (ex.: a peça é 39,90 e ela pagou 40,00) e refazer o pagamento. O pagamento lançado é estornado no caixa e no financeiro, e as formas informadas (uma ou várias, com parcelas e maquininha) são lançadas de novo. O sistema só salva quando os pagamentos fecham o total."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Incluir peças num pedido aberto: a opção \"Incluir mesmo sem estoque no local de saída\" deixa a peça entrar no pedido. O saldo fica negativo e é acertado no inventário."
         }
       ]
     },

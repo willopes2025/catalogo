@@ -165,8 +165,8 @@ export class MaletasController {
   @Post(':id/incluir')
   @Permissao('maletas', 'editar')
   incluir(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = validar(z.object({ itens: itensSchema, liberarExcecao: z.boolean().optional() }), body);
-    return this.svc.incluirItens(id, d.itens, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'), d.liberarExcecao);
+    const d = validar(z.object({ itens: itensSchema, liberarExcecao: z.boolean().optional(), semEstoque: z.boolean().optional() }), body);
+    return this.svc.incluirItens(id, d.itens, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'), d.liberarExcecao, d.semEstoque === true);
   }
 
   @Post(':id/retirar')

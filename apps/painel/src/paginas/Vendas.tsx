@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
-import { dataHora, documento, reais } from '../formato';
+import { centavosParaTexto, dataHora, documento, paraCentavos, reais } from '../formato';
 import { Abas, Campo, Carregando, Erro, Topo } from '../componentes/ui';
 import { FORMAS, PontoDeVenda } from '../componentes/PontoDeVenda';
 import { NotaDaVenda } from '../componentes/NotaDaVenda';
 import { FotoPeca } from '../componentes/Peca';
+import { BuscaPeca } from '../componentes/BuscaPeca';
 import { PedidosLink } from './PedidosLink';
 import { usarVisao } from '../visao';
 import { BotaoExportar } from '../componentes/BotaoExportar';
@@ -383,7 +384,8 @@ export function NovaVenda() {
   // Só os locais em que este usuário vende (configurado em Configurações › Usuários).
   const locais = useQuery({ queryKey: ['locais', 'venda'], queryFn: () => api<any[]>('/vendas/locais') });
   const [localId, setLocalId] = useState('');
-  const id = localId || (locais.data?.find((l) => l.tipo === 'deposito') ?? locais.data?.[0])?.id || '';
+  // Padrão: o depósito da matriz (não o de avarias/garantia).
+  const id = localId || (locais.data?.find((l) => l.tipo === 'deposito' && !/avaria|garantia/i.test(l.nome)) ?? locais.data?.find((l) => !/avaria|garantia/i.test(l.nome)) ?? locais.data?.[0])?.id || '';
   return (
     <>
       <Topo eb="Vendas" titulo={tipo === 'revenda' ? 'Venda de revenda' : 'Venda avulsa'} sub={tipo === 'revenda' ? 'Compra da representante no modelo revenda, pelo preço de atacado, sem pedido mínimo.' : 'Venda direta da matriz para uma cliente.'} acoes={(locais.data?.length ?? 0) > 1 ? <select value={id} onChange={(e) => setLocalId(e.target.value)}>{locais.data?.map((l) => <option key={l.id} value={l.id}>Sai de: {l.nome}</option>)}</select> : locais.data?.[0] ? <span className="etiqueta neutra">Sai de: {locais.data[0].nome}</span> : null} />
@@ -639,15 +641,31 @@ function EditarPecas({ venda }: { venda: any }) {
   const [linhas, setLinhas] = useState<LinhaEd[]>(inicial);
   const [codigo, setCodigo] = useState('');
   const [erroCod, setErroCod] = useState('');
+  const [semEstoque, setSemEstoque] = useState(false);
   const [pagamentoId, setPagamentoId] = useState('');
   const [motivo, setMotivo] = useState('');
-  const descontoGeral = Math.max(0, venda.desconto - venda.itens.reduce((t: number, i: any) => t + (i.desconto ?? 0), 0));
+  const descontoGeral0 = Math.max(0, venda.desconto - venda.itens.reduce((t: number, i: any) => t + (i.desconto ?? 0), 0));
+  const [descTexto, setDescTexto] = useState(centavosParaTexto(descontoGeral0));
+  const [acrTexto, setAcrTexto] = useState(centavosParaTexto(venda.acrescimo ?? 0));
+  const descontoGeral = Math.max(0, paraCentavos(descTexto || '0') || 0);
+  const acrescimo = Math.max(0, paraCentavos(acrTexto || '0') || 0);
   const subtotal = linhas.reduce((t, l) => t + l.preco * l.quantidade, 0);
-  const total = subtotal - linhas.reduce((t, l) => t + (l.quantidade ? l.desconto : 0), 0) - descontoGeral + (venda.frete ?? 0) + (venda.acrescimo ?? 0);
+  const total = subtotal - linhas.reduce((t, l) => t + (l.quantidade ? l.desconto : 0), 0) - descontoGeral + (venda.frete ?? 0) + acrescimo;
   const diferenca = total - venda.total;
-  const precisaPagamento = diferenca !== 0 && venda.pagamentos.length > 1;
-  const incluir = async () => {
-    const c = codigo.trim();
+  // Pagamento: o que foi lançado é estornado e as formas abaixo são lançadas de novo (no caixa e no financeiro).
+  type Pag = { forma: string; valorTexto: string; parcelas: number; maquininha: string };
+  const pagsIniciais = (): Pag[] => venda.pagamentos.map((p: any) => ({ forma: p.forma, valorTexto: centavosParaTexto(p.valor), parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? '' }));
+  const [pags, setPags] = useState<Pag[]>(pagsIniciais);
+  const valorPag = (x: Pag) => Math.max(0, paraCentavos(x.valorTexto || '0') || 0);
+  const somaPags = pags.reduce((t, x) => t + valorPag(x), 0);
+  const faltaPagar = total - somaPags;
+  const mudouPagamento = JSON.stringify(pags.map((x) => [x.forma, valorPag(x), x.parcelas, x.maquininha])) !== JSON.stringify(venda.pagamentos.map((p: any) => [p.forma, p.valor, p.parcelas ?? 1, p.maquininha ?? '']));
+  const refazerPagamento = diferenca !== 0 || mudouPagamento;
+  const regrasVenda = useQuery({ queryKey: ['regras-venda'], queryFn: () => api<any>('/configuracoes/regras-venda'), enabled: aberto });
+  const maquininhas: string[] = regrasVenda.data?.maquininhas?.length ? regrasVenda.data.maquininhas : ['PagBank', 'Stone', 'InfinitePay'];
+  const setPag = (i: number, n: Partial<Pag>) => setPags(pags.map((x, k) => (k === i ? { ...x, ...n } : x)));
+  const incluir = async (cod?: string) => {
+    const c = (cod ?? codigo).trim();
     if (!c) return;
     setErroCod('');
     const ja = linhas.find((l) => l.codigoBarras === c);
@@ -660,13 +678,13 @@ function EditarPecas({ venda }: { venda: any }) {
     } catch (e: any) { setErroCod(e?.message ?? 'Peça não encontrada.'); }
   };
   const salvar = useMutation({
-    mutationFn: () => api<{ total: number; diferenca: number }>(`/vendas/${venda.id}/itens`, { metodo: 'PATCH', corpo: { itens: linhas.filter((l) => l.quantidade > 0).map((l) => ({ codigoBarras: l.codigoBarras, quantidade: l.quantidade, desconto: l.desconto })), pagamentoId: pagamentoId || null, motivo: motivo.trim() } }),
+    mutationFn: () => api<{ total: number; diferenca: number }>(`/vendas/${venda.id}/itens`, { metodo: 'PATCH', corpo: { itens: linhas.filter((l) => l.quantidade > 0).map((l) => ({ codigoBarras: l.codigoBarras, quantidade: l.quantidade, desconto: l.desconto })), motivo: motivo.trim(), ...(semEstoque ? { semEstoque: true } : {}), descontoGeral, acrescimo, ...(refazerPagamento ? { pagamentos: pags.filter((x) => valorPag(x) > 0).map((x) => ({ forma: x.forma, valor: valorPag(x), parcelas: x.forma === 'credito' || x.forma === 'boleto' ? x.parcelas : 1, maquininha: (x.forma === 'debito' || x.forma === 'credito' || x.forma === 'pix') && x.maquininha ? x.maquininha : null })) } : {}) } }),
     onSuccess: () => { setAberto(false); qc.invalidateQueries({ queryKey: ['venda', venda.id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
   });
   if (!aberto) return (
     <div style={{ marginTop: 8 }}>
       {salvar.isSuccess && <div className="aviso ok" style={{ marginBottom: 8 }}>Peças da venda atualizadas.</div>}
-      <button className="botao claro" onClick={() => { setLinhas(inicial()); setMotivo(''); setPagamentoId(''); salvar.reset(); setAberto(true); }}>Editar ou incluir peças</button>
+      <button className="botao claro" onClick={() => { setLinhas(inicial()); setMotivo(''); setPagamentoId(''); setPags(pagsIniciais()); setDescTexto(centavosParaTexto(descontoGeral0)); setAcrTexto(centavosParaTexto(venda.acrescimo ?? 0)); salvar.reset(); setAberto(true); }}>Editar peças, valor ou pagamento</button>
     </div>
   );
   return (
@@ -690,24 +708,41 @@ function EditarPecas({ venda }: { venda: any }) {
           </tbody>
         </table>
       </div>
-      <form className="flex" style={{ gap: 6, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void incluir(); }}>
-        <input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Bipe ou digite o código da peça para incluir" style={{ flex: '1 1 240px' }} />
-        <button className="botao claro" type="submit">Incluir</button>
-      </form>
+      <BuscaPeca aoCodigo={(c) => void incluir(c)} aoEscolher={(p) => void incluir(p.codigoBarras)} localId={venda.localId} mostrarSemSaldo placeholder="Bipe a peça ou digite o nome para incluir (ex.: anel ouro)" />
       {erroCod && <div className="menos" style={{ fontSize: 13 }}>{erroCod}</div>}
+      {linhas.some((l) => l.nova && l.quantidade > 0 && l.saldo != null && l.saldo < l.quantidade) && (
+        <label className="check" style={{ margin: 0 }}>
+          <input type="checkbox" checked={semEstoque} onChange={(e) => setSemEstoque(e.target.checked)} /> Incluir mesmo sem estoque neste local (o saldo fica negativo e é acertado no inventário)
+        </label>
+      )}
+      <div className="grade" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+        <Campo rotulo="Desconto (R$)" ajuda="Desconto no total da venda"><input value={descTexto} onChange={(e) => setDescTexto(e.target.value)} inputMode="decimal" placeholder="0,00" /></Campo>
+        <Campo rotulo="Acréscimo (R$)" ajuda="Ex.: a peça é 39,90 e ela pagou 40,00"><input value={acrTexto} onChange={(e) => setAcrTexto(e.target.value)} inputMode="decimal" placeholder="0,00" /></Campo>
+      </div>
       <div className="resumo-linha"><span>Total antes</span><span>{reais(venda.total)}</span></div>
       <div className="resumo-linha"><b>Total novo</b><b>{reais(total)}</b></div>
-      {diferenca !== 0 && <div className={`aviso ${diferenca > 0 ? 'alerta' : 'info'}`} style={{ margin: 0 }}>{diferenca > 0 ? `A cliente paga mais ${reais(diferenca)}.` : `A cliente paga ${reais(-diferenca)} a menos.`} A diferença entra no pagamento {venda.pagamentos.length > 1 ? 'escolhido abaixo' : `(${nomeForma(venda.pagamentos[0]?.forma)})`} e na parcela dele no financeiro.</div>}
-      {precisaPagamento && (
-        <select value={pagamentoId} onChange={(e) => setPagamentoId(e.target.value)}>
-          <option value="">Em qual pagamento entra a diferença?</option>
-          {venda.pagamentos.filter((p: any) => p.forma !== 'credito_loja').map((p: any) => <option key={p.id} value={p.id}>{nomeForma(p.forma)} · {reais(p.valor)}</option>)}
-        </select>
-      )}
+      <div className="cartao coluna" style={{ gap: 8, padding: '10px 12px' }}>
+        <b>Pagamento</b>
+        <span className="muted" style={{ fontSize: 12 }}>{refazerPagamento ? 'Ao salvar, o pagamento lançado é estornado (caixa e financeiro) e estas formas são lançadas de novo.' : 'Sem mudança no valor: o pagamento fica como está. Mude aqui se ela pagou de outro jeito.'}</span>
+        {pags.map((x, i) => (
+          <div key={i} className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select value={x.forma} onChange={(e) => setPag(i, { forma: e.target.value })} style={{ maxWidth: 170 }}>{FORMAS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+            <input value={x.valorTexto} onChange={(e) => setPag(i, { valorTexto: e.target.value })} inputMode="decimal" placeholder="0,00" style={{ maxWidth: 110 }} />
+            {(x.forma === 'credito' || x.forma === 'boleto') && <select value={x.parcelas} onChange={(e) => setPag(i, { parcelas: Number(e.target.value) })} style={{ maxWidth: 90 }}>{Array.from({ length: 12 }, (_, k) => <option key={k + 1} value={k + 1}>{k + 1}x</option>)}</select>}
+            {(x.forma === 'debito' || x.forma === 'credito' || x.forma === 'pix') && <select value={x.maquininha} onChange={(e) => setPag(i, { maquininha: e.target.value })} style={{ maxWidth: 160 }}><option value="">{x.forma === 'pix' ? 'Pix direto na conta' : 'Maquininha'}</option>{maquininhas.map((m) => <option key={m} value={m}>{m}</option>)}</select>}
+            {pags.length > 1 && <button className="botao claro pequeno" onClick={() => setPags(pags.filter((_, k) => k !== i))}>Tirar</button>}
+          </div>
+        ))}
+        <div className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {pags.length < 6 && <button className="botao claro pequeno" onClick={() => setPags([...pags, { forma: 'pix', valorTexto: faltaPagar > 0 ? centavosParaTexto(faltaPagar) : '', parcelas: 1, maquininha: '' }])}>+ Outra forma</button>}
+          {faltaPagar !== 0 && pags.length > 0 && <button className="botao claro pequeno" onClick={() => setPag(pags.length - 1, { valorTexto: centavosParaTexto(Math.max(0, valorPag(pags[pags.length - 1]) + faltaPagar)) })}>Ajustar a última forma para fechar {reais(total)}</button>}
+          <span className={faltaPagar === 0 ? 'muted' : 'menos'} style={{ fontSize: 13 }}>{faltaPagar === 0 ? `Pagamentos: ${reais(somaPags)} ✓` : faltaPagar > 0 ? `Falta lançar ${reais(faltaPagar)}` : `Passou ${reais(-faltaPagar)} do total`}</span>
+        </div>
+      </div>
       <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (ex.: faltou lançar um brinco)" />
       {salvar.error && <Erro erro={salvar.error} />}
       <div className="flex" style={{ gap: 6 }}>
-        <button className="botao" disabled={salvar.isPending || motivo.trim().length < 3 || (precisaPagamento && !pagamentoId) || !linhas.some((l) => l.quantidade > 0)} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : 'Salvar peças'}</button>
+        <button className="botao" disabled={salvar.isPending || motivo.trim().length < 3 || (refazerPagamento && faltaPagar !== 0) || !linhas.some((l) => l.quantidade > 0)} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : 'Salvar alterações'}</button>
         <button className="botao claro" onClick={() => setAberto(false)}>Cancelar</button>
       </div>
     </div>

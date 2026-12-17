@@ -211,50 +211,57 @@ export class VendasService {
         await this.estoque.mover(tx, { produtoId: l.produto.id, origemId: local.id, quantidade: l.quantidade, tipo: 'venda', motivo: `Venda nº ${venda.numero}${d.semEstoque ? ' · vendida sem estoque (acertar no inventário)' : ''}`, referenciaTipo: 'venda', referenciaId: venda.id, usuarioId, permitirNegativo: !!d.semEstoque });
       }
 
-      const h = dataVenda ?? hoje();
-      for (const p of d.pagamentos) {
-        const liquido = p.forma === 'dinheiro' ? p.valor - Math.min(troco, p.valor) : p.valor;
-        const contaPix = p.forma === 'pix' ? await contaDoPix(tx, local.empresaId, p.contaId, p.maquininha) : null;
-        await tx.insert(vendaPagamentos).values({ vendaId: venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null, contaId: contaPix, bandeira: p.forma === 'debito' || p.forma === 'credito' ? p.bandeira || null : null });
-        if (caixaId) await tx.insert(caixaMovimentos).values({ caixaId, tipo: 'venda', forma: p.forma, valor: liquido, descricao: `Venda nº ${venda.numero}`, vendaId: venda.id, usuarioId });
-        if (p.forma === 'credito_loja') {
-          await tx.insert(creditos).values({ pessoaId: cliente!.id, valor: -liquido, descricao: `Usado na venda nº ${venda.numero}`, origemTipo: 'venda', origemId: venda.id, usuarioId });
-          continue;
-        }
-        // Títulos: dinheiro e Pix entram pagos (na conta configurada para cada um); cartão vira previsão de recebimento da maquininha; boleto fica com a cliente.
-        const contaRecebe = p.forma === 'pix' ? contaPix ?? (await contaDaVenda(tx, local.empresaId, 'pix')) : p.forma === 'dinheiro' ? await contaDaVenda(tx, local.empresaId, 'dinheiro') : null;
-        const n = p.forma === 'boleto' || p.forma === 'credito' ? Math.max(1, p.parcelas ?? 1) : 1;
-        const base = Math.floor(liquido / n);
-        for (let i = 0; i < n; i++) {
-          const valor = base + (i === 0 ? liquido - base * n : 0);
-          const venc =
-            p.forma === 'debito' ? somarDias(h, regras.prazoDebitoDias) : p.forma === 'credito' ? somarDias(h, regras.prazoCreditoDias * (i + 1)) : p.forma === 'boleto' ? somarDias(h, 30 * (i + 1)) : h;
-          const pago = p.forma === 'dinheiro' || p.forma === 'pix';
-          await tx.insert(titulos).values({
-            empresaId: local.empresaId,
-            tipo: 'receber',
-            // Cartão: quem paga é a operadora da maquininha, não a cliente.
-            pessoaId: p.forma === 'debito' || p.forma === 'credito' ? null : cliente?.id ?? null,
-            descricao: `Venda nº ${venda.numero} · ${NOME_FORMA[p.forma]}${n > 1 ? ` (${i + 1}/${n})` : ''}${p.maquininha ? ` · ${p.maquininha}` : ''}${p.bandeira && (p.forma === 'debito' || p.forma === 'credito') ? ` · ${p.bandeira}` : ''}`,
-            categoria: d.tipo === 'revenda' ? 'Revenda' : 'Venda loja',
-            ...(await this.plano.daChave('recebimentos')),
-            valor,
-            vencimento: venc,
-            parcela: i + 1,
-            totalParcelas: n,
-            formaPagamento: p.forma,
-            status: pago ? 'pago' : 'aberto',
-            pagoEm: pago ? h : null,
-            valorPago: pago ? valor : null,
-            contaId: pago ? contaRecebe : null,
-            origemTipo: 'venda',
-            origemId: venda.id,
-          });
-        }
-      }
+      await this.registrarPagamentos(tx, { venda, empresaId: local.empresaId, caixaId, clienteId: cliente?.id ?? null, tipo: d.tipo, pagamentos: d.pagamentos, troco, dia: dataVenda ?? hoje(), regras, usuarioId });
       await this.auditoria.registrar({ usuarioId, acao: 'venda', entidade: 'venda', entidadeId: venda.id, dados: { total, desconto, frete, acrescimo, itens: linhas.length, dataVenda } }, tx);
       return venda;
     });
+  }
+
+  /** Grava os pagamentos da venda: caixa (se houver), crédito da cliente e títulos no financeiro. */
+  private async registrarPagamentos(
+    tx: Tx,
+    o: { venda: { id: string; numero: number }; empresaId: string; caixaId: string | null; clienteId: string | null; tipo: string; pagamentos: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; autorizacao?: string | null; contaId?: string | null; bandeira?: string | null }[]; troco: number; dia: string; regras: Awaited<ReturnType<VendasService['regras']>>; usuarioId: string },
+  ) {
+    for (const p of o.pagamentos) {
+      const liquido = p.forma === 'dinheiro' ? p.valor - Math.min(o.troco, p.valor) : p.valor;
+      const contaPix = p.forma === 'pix' ? await contaDoPix(tx, o.empresaId, p.contaId, p.maquininha) : null;
+      await tx.insert(vendaPagamentos).values({ vendaId: o.venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null, contaId: contaPix, bandeira: p.forma === 'debito' || p.forma === 'credito' ? p.bandeira || null : null });
+      if (o.caixaId) await tx.insert(caixaMovimentos).values({ caixaId: o.caixaId, tipo: 'venda', forma: p.forma, valor: liquido, descricao: `Venda nº ${o.venda.numero}`, vendaId: o.venda.id, usuarioId: o.usuarioId });
+      if (p.forma === 'credito_loja') {
+        await tx.insert(creditos).values({ pessoaId: o.clienteId!, valor: -liquido, descricao: `Usado na venda nº ${o.venda.numero}`, origemTipo: 'venda', origemId: o.venda.id, usuarioId: o.usuarioId });
+        continue;
+      }
+      // Títulos: dinheiro e Pix entram pagos (na conta configurada para cada um); cartão vira previsão de recebimento da maquininha; boleto fica com a cliente.
+      const contaRecebe = p.forma === 'pix' ? contaPix ?? (await contaDaVenda(tx, o.empresaId, 'pix')) : p.forma === 'dinheiro' ? await contaDaVenda(tx, o.empresaId, 'dinheiro') : null;
+      const n = p.forma === 'boleto' || p.forma === 'credito' ? Math.max(1, p.parcelas ?? 1) : 1;
+      const base = Math.floor(liquido / n);
+      for (let i = 0; i < n; i++) {
+        const valor = base + (i === 0 ? liquido - base * n : 0);
+        const venc =
+          p.forma === 'debito' ? somarDias(o.dia, o.regras.prazoDebitoDias) : p.forma === 'credito' ? somarDias(o.dia, o.regras.prazoCreditoDias * (i + 1)) : p.forma === 'boleto' ? somarDias(o.dia, 30 * (i + 1)) : o.dia;
+        const pago = p.forma === 'dinheiro' || p.forma === 'pix';
+        await tx.insert(titulos).values({
+          empresaId: o.empresaId,
+          tipo: 'receber',
+          // Cartão: quem paga é a operadora da maquininha, não a cliente.
+          pessoaId: p.forma === 'debito' || p.forma === 'credito' ? null : o.clienteId,
+          descricao: `Venda nº ${o.venda.numero} · ${NOME_FORMA[p.forma]}${n > 1 ? ` (${i + 1}/${n})` : ''}${p.maquininha ? ` · ${p.maquininha}` : ''}${p.bandeira && (p.forma === 'debito' || p.forma === 'credito') ? ` · ${p.bandeira}` : ''}`,
+          categoria: o.tipo === 'revenda' ? 'Revenda' : 'Venda loja',
+          ...(await this.plano.daChave('recebimentos')),
+          valor,
+          vencimento: venc,
+          parcela: i + 1,
+          totalParcelas: n,
+          formaPagamento: p.forma,
+          status: pago ? 'pago' : 'aberto',
+          pagoEm: pago ? o.dia : null,
+          valorPago: pago ? valor : null,
+          contaId: pago ? contaRecebe : null,
+          origemTipo: 'venda',
+          origemId: o.venda.id,
+        });
+      }
+    }
   }
 
   /**
@@ -391,7 +398,7 @@ export class VendasService {
    * O estoque acompanha a diferença; a diferença de valor vai para o pagamento escolhido (e a parcela dele no financeiro).
    * Peça que já estava na venda mantém o preço da venda; peça nova entra pelo preço atual.
    */
-  async editarItens(id: string, d: { itens: { codigoBarras: string; quantidade: number; desconto?: number }[]; pagamentoId?: string | null; motivo: string }, usuarioId: string, podePassarDesconto: boolean) {
+  async editarItens(id: string, d: { itens: { codigoBarras: string; quantidade: number; desconto?: number }[]; pagamentoId?: string | null; motivo: string; semEstoque?: boolean; descontoGeral?: number; acrescimo?: number; pagamentos?: { forma: Forma; valor: number; parcelas?: number; maquininha?: string | null; contaId?: string | null; bandeira?: string | null }[] }, usuarioId: string, podePassarDesconto: boolean) {
     return this.db.transaction(async (tx) => {
       const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
       if (!v) throw new NotFoundException('Venda não encontrada.');
@@ -425,28 +432,58 @@ export class VendasService {
         return { produto: p, quantidade: x.quantidade, preco, custo: antes?.custo ?? p.custo, desconto: x.desconto, total: bruto - x.desconto };
       });
       const subtotal = linhas.reduce((a, l) => a + l.preco * l.quantidade, 0);
-      const descontoGeral = Math.max(0, v.desconto - antigos.reduce((a, i) => a + i.desconto, 0));
+      const descontoGeral = d.descontoGeral ?? Math.max(0, v.desconto - antigos.reduce((a, i) => a + i.desconto, 0));
+      const acrescimo = d.acrescimo ?? v.acrescimo;
       const desconto = linhas.reduce((a, l) => a + l.desconto, 0) + descontoGeral;
       if (subtotal - desconto < 0) throw new BadRequestException('Desconto maior que o total da venda.');
       if (v.tipo !== 'revenda' && desconto > aplicarPercentual(subtotal, regras.descontoMaximoPb) && desconto > v.desconto && !podePassarDesconto) {
         throw new ForbiddenException(`Desconto acima do limite de ${regras.descontoMaximoPb / 100}%. Peça autorização da gerência.`);
       }
-      const total = subtotal - desconto + v.frete + v.acrescimo;
+      const total = subtotal - desconto + v.frete + acrescimo;
       const diferenca = total - v.total;
+      if (total <= 0) throw new BadRequestException('O total da venda ficaria zerado.');
 
       // Estoque: só a diferença de cada peça entra ou sai do local da venda.
       const novoPorProduto = new Map(linhas.map((l) => [l.produto.id, l.quantidade]));
       for (const pid of new Set([...antigoPorProduto.keys(), ...novoPorProduto.keys()])) {
         const delta = (novoPorProduto.get(pid) ?? 0) - (antigoPorProduto.get(pid)?.quantidade ?? 0);
-        if (delta > 0) await this.estoque.mover(tx, { produtoId: pid, origemId: v.localId, quantidade: delta, tipo: 'venda', motivo: `Venda nº ${v.numero} (peça incluída na edição)`, referenciaTipo: 'venda', referenciaId: id, usuarioId });
+        if (delta > 0) await this.estoque.mover(tx, { produtoId: pid, origemId: v.localId, quantidade: delta, tipo: 'venda', motivo: `Venda nº ${v.numero} (peça incluída na edição${d.semEstoque ? ', sem estoque no local' : ''})`, referenciaTipo: 'venda', referenciaId: id, usuarioId, permitirNegativo: d.semEstoque === true });
         if (delta < 0) await this.estoque.mover(tx, { produtoId: pid, destinoId: v.localId, quantidade: -delta, tipo: 'ajuste', motivo: `Edição da venda nº ${v.numero}: peça retirada`, referenciaTipo: 'venda', referenciaId: id, usuarioId });
       }
       await tx.delete(vendaItens).where(eq(vendaItens.vendaId, id));
       for (const l of linhas) await tx.insert(vendaItens).values({ vendaId: id, produtoId: l.produto.id, quantidade: l.quantidade, preco: l.preco, custo: l.custo, desconto: l.desconto, total: l.total });
 
-      // Valor: a diferença vai para um pagamento (o único, ou o escolhido) e para a parcela dele no financeiro.
       let ajuste = '';
-      if (diferenca !== 0) {
+      if (d.pagamentos) {
+        // Pagamento refeito: estorna o que foi lançado (caixa, crédito da cliente e parcelas) e lança as formas novas.
+        const soma = d.pagamentos.reduce((a, p) => a + p.valor, 0);
+        if (soma !== total) throw new BadRequestException(`Os pagamentos somam ${(soma / 100).toFixed(2).replace('.', ',')}, mas a venda ficou em ${(total / 100).toFixed(2).replace('.', ',')}.`);
+        if (d.pagamentos.some((p) => p.forma === 'boleto' || p.forma === 'credito_loja') && !v.clienteId) throw new BadRequestException('Para boleto, crediário ou crédito da cliente, a venda precisa ter a cliente.');
+        const tsAntigos = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id), sql`${titulos.status} <> 'cancelado'`));
+        if (tsAntigos.some((t) => t.cobrancaExternaId && t.status !== 'pago')) throw new BadRequestException('Uma parcela desta venda tem boleto/Pix emitido no Asaas: cancele a cobrança antes de refazer o pagamento.');
+        const pagsAntigos = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
+        let caixaAberto: string | null = null;
+        if (v.caixaId) {
+          const [c] = await tx.select().from(caixas).where(eq(caixas.id, v.caixaId));
+          if (c?.status === 'aberto') caixaAberto = v.caixaId;
+          else ajuste = ' (o caixa do dia já estava fechado: confira a diferença na conferência)';
+        }
+        if (caixaAberto) for (const p of pagsAntigos) await tx.insert(caixaMovimentos).values({ caixaId: caixaAberto, tipo: 'cancelamento', forma: p.forma, valor: -p.valor, descricao: `Estorno do pagamento (edição da venda nº ${v.numero})`, vendaId: id, usuarioId });
+        await tx.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id), sql`${titulos.status} <> 'cancelado'`));
+        await tx.delete(creditos).where(and(eq(creditos.origemTipo, 'venda'), eq(creditos.origemId, id), sql`${creditos.valor} < 0`));
+        await tx.delete(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
+        const [loc] = await tx.select({ empresaId: locaisEstoque.empresaId }).from(locaisEstoque).where(eq(locaisEstoque.id, v.localId));
+        if (d.pagamentos.some((p) => p.forma === 'credito_loja')) {
+          const [sc] = await tx.select({ saldo: sql<number>`coalesce(sum(${creditos.valor}),0)::int` }).from(creditos).where(eq(creditos.pessoaId, v.clienteId!));
+          const usar = d.pagamentos.filter((p) => p.forma === 'credito_loja').reduce((a, p) => a + p.valor, 0);
+          if (usar > sc.saldo) throw new BadRequestException(`A cliente tem só ${(sc.saldo / 100).toFixed(2).replace('.', ',')} de crédito.`);
+        }
+        const diaVenda = new Date(v.criadoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+        await this.registrarPagamentos(tx, { venda: v, empresaId: loc.empresaId, caixaId: caixaAberto, clienteId: v.clienteId, tipo: v.tipo, pagamentos: d.pagamentos, troco: 0, dia: diaVenda, regras, usuarioId });
+        const nomes = (l: { forma: string; valor: number }[]) => l.map((p) => `${NOME_FORMA[p.forma as Forma] ?? p.forma} ${(p.valor / 100).toFixed(2).replace('.', ',')}`).join(' + ');
+        ajuste = ` · pagamento refeito: ${nomes(pagsAntigos)} → ${nomes(d.pagamentos)}${ajuste}`;
+      } else if (diferenca !== 0) {
+        // Valor: a diferença vai para um pagamento (o único, ou o escolhido) e para a parcela dele no financeiro.
         const pags = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
         const p = d.pagamentoId ? pags.find((x) => x.id === d.pagamentoId) : pags.length === 1 ? pags[0] : null;
         if (!p) throw new BadRequestException('O valor da venda mudou: escolha em qual pagamento entra a diferença.');
@@ -468,7 +505,7 @@ export class VendasService {
       }
       const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
       const nota2 = `Peças editadas em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: ${reais(v.total)} → ${reais(total)}${ajuste}. ${d.motivo}`;
-      await tx.update(vendas).set({ subtotal, desconto, total, observacao: v.observacao ? `${v.observacao}\n${nota2}` : nota2 }).where(eq(vendas.id, id));
+      await tx.update(vendas).set({ subtotal, desconto, acrescimo, total, observacao: v.observacao ? `${v.observacao}\n${nota2}` : nota2 }).where(eq(vendas.id, id));
       await this.auditoria.registrar({ usuarioId, acao: 'editar_itens', entidade: 'venda', entidadeId: id, dados: { antes: antigos.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })), depois: linhas.map((l) => ({ produtoId: l.produto.id, quantidade: l.quantidade })), totalAntes: v.total, total, motivo: d.motivo } }, tx);
       return { ok: true, total, diferenca };
     });

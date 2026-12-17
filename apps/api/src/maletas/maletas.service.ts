@@ -224,7 +224,7 @@ export class MaletasService {
   }
 
   /** Troca no meio do ciclo: inclui peças (respeitando o crédito). */
-  async incluirItens(id: string, itens: ItemCodigo[], usuarioId: string, podeLiberarExcecao: boolean, liberarExcecao = false) {
+  async incluirItens(id: string, itens: ItemCodigo[], usuarioId: string, podeLiberarExcecao: boolean, liberarExcecao = false, semEstoque = false) {
     return this.db.transaction(async (tx) => {
       const m = await this.maletaAberta(tx, id);
       await tx.select({ id: pessoas.id }).from(pessoas).where(eq(pessoas.id, m.representanteId)).for('update');
@@ -239,9 +239,9 @@ export class MaletasService {
           .insert(maletaItens)
           .values({ maletaId: id, produtoId: i.produto.id, preco: i.produto.preco, custo: i.produto.custo, enviada: i.quantidade })
           .onConflictDoUpdate({ target: [maletaItens.maletaId, maletaItens.produtoId], set: { enviada: sql`${maletaItens.enviada} + ${i.quantidade}` } });
-        await this.estoque.mover(tx, { produtoId: i.produto.id, origemId: m.origemId, destinoId: m.localId, quantidade: i.quantidade, tipo: 'maleta_envio', motivo: 'Inclusão durante o ciclo', referenciaTipo: 'maleta', referenciaId: id, usuarioId });
+        await this.estoque.mover(tx, { produtoId: i.produto.id, origemId: m.origemId, destinoId: m.localId, quantidade: i.quantidade, tipo: 'maleta_envio', motivo: semEstoque ? 'Inclusão durante o ciclo (sem estoque no local: acertar no inventário)' : 'Inclusão durante o ciclo', referenciaTipo: 'maleta', referenciaId: id, usuarioId, permitirNegativo: semEstoque });
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'incluir_itens', entidade: 'maleta', entidadeId: id, dados: { itens } }, tx);
+      await this.auditoria.registrar({ usuarioId, acao: 'incluir_itens', entidade: 'maleta', entidadeId: id, dados: { itens, semEstoque } }, tx);
       await this.documentos.gerar(tx, { pessoaId: m.representanteId, tipo: 'promissoria', maletaId: id }, usuarioId, false);
       return { ok: true };
     });

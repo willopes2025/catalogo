@@ -7189,4 +7189,33 @@ test('venda já lançada: editar e incluir peças (estoque e financeiro acompanh
   assert.equal((await ok('GET', `/vendas/${v.id}`)).total, 2000);
   const vazio = await chamar('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 0 }], motivo: 'teste' });
   assert.equal(vazio.status, 400);
+  // Peça sem estoque no local: só entra marcando "mesmo sem estoque" (o saldo fica negativo).
+  const c = await ok('POST', '/produtos', { referencia: 'EDV-C', descricao: 'Colar Edição Venda C', preco: 3000, custo: 900 });
+  const sem = await chamar('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }, { codigoBarras: c.codigoBarras, quantidade: 1 }], motivo: 'incluir colar' });
+  assert.equal(sem.status, 400, 'sem estoque, recusa');
+  await ok('PATCH', `/vendas/${v.id}/itens`, { itens: [{ codigoBarras: a.codigoBarras, quantidade: 2 }, { codigoBarras: c.codigoBarras, quantidade: 1 }], motivo: 'incluir colar', semEstoque: true });
+  assert.equal(await saldo(c), -1, 'saldo negativo, acertado no inventário');
+  assert.equal((await ok('GET', `/vendas/${v.id}`)).total, 5000);
+  // Acréscimo (pagou 50,10) e pagamento refeito: o lançado é estornado e as formas novas entram no financeiro.
+  const itensV = [{ codigoBarras: a.codigoBarras, quantidade: 2 }, { codigoBarras: c.codigoBarras, quantidade: 1 }];
+  assert.equal((await chamar('PATCH', `/vendas/${v.id}/itens`, { itens: itensV, motivo: 'pagou a mais', acrescimo: 10, pagamentos: [{ forma: 'debito', valor: 2500 }] })).status, 400, 'pagamentos precisam fechar o total');
+  await ok('PATCH', `/vendas/${v.id}/itens`, { itens: itensV, motivo: 'pagou a mais', acrescimo: 10, pagamentos: [{ forma: 'debito', valor: 2500 }, { forma: 'pix', valor: 2510 }] });
+  const dv = await ok('GET', `/vendas/${v.id}`);
+  assert.equal(dv.total, 5010);
+  assert.deepEqual(dv.pagamentos.map((x) => [x.forma, x.valor]).sort(), [['debito', 2500], ['pix', 2510]]);
+  const lista2 = async (aba) => { const r = await ok('GET', `/financeiro/titulos?aba=${aba}&busca=${encodeURIComponent(`Venda nº ${v.numero}`)}`); return Array.isArray(r) ? r : r.itens; };
+  const ativos = [...(await lista2('abertos')), ...(await lista2('pagos'))];
+  assert.equal(ativos.reduce((t, x) => t + x.valor, 0), 5010, 'só as parcelas novas valem');
+  assert.ok(ativos.some((t) => t.formaPagamento === 'pix' && t.status === 'pago'));
+  // Pedido (maleta) aberto: incluir peça sem estoque no local de saída.
+  const cpfR = (() => { const n = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10)); const dv = (x) => { const r = (x.reduce((t, y, i) => t + y * (x.length + 1 - i), 0) * 10) % 11; return r === 10 ? 0 : r; }; n.push(dv(n)); n.push(dv(n)); return n.join(''); })();
+  const repE = await ok('POST', '/pessoas', { tipo: 'representante', nome: 'Rep Edição Pedido', documento: cpfR, telefone1: '27999991234', email: 'rep.edicao@exemplo.com', cep: '29880000', logradouro: 'Rua B', numero: '2', bairro: 'Centro', estadoCivil: 'solteira', profissao: 'manicure', cidade: 'Mucurici', uf: 'ES', modeloTrabalho: 'consignado', limiteCredito: 100000, status: 'ativo' });
+  await ok('PATCH', `/pessoas/${repE.id}`, { status: 'ativo' });
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }] });
+  const m = await ok('POST', '/maletas', { representanteId: repE.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: a.codigoBarras, quantidade: 1 }], liberarExcecao: true });
+  const d = await ok('POST', '/produtos', { referencia: 'EDV-D', descricao: 'Pulseira Edição Maleta D', preco: 1500, custo: 400 });
+  assert.equal((await chamar('POST', `/maletas/${m.id}/incluir`, { itens: [{ codigoBarras: d.codigoBarras, quantidade: 1 }], liberarExcecao: true })).status, 400, 'sem estoque, recusa');
+  await ok('POST', `/maletas/${m.id}/incluir`, { itens: [{ codigoBarras: d.codigoBarras, quantidade: 1 }], liberarExcecao: true, semEstoque: true });
+  assert.ok((await ok('GET', `/maletas/${m.id}`)).itens.some((i) => i.codigoBarras === d.codigoBarras && i.enviada === 1), 'a peça entrou no pedido');
+  assert.equal((await ok('GET', `/produtos/codigo/${d.codigoBarras}?localId=${ctx.deposito.id}`)).saldo, -1);
 });

@@ -46,7 +46,7 @@ function bipeDeErro() {
   }
 }
 
-export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, localId, opcoes, exigirSaldo = false }: { itens: ItemLido[]; mudar: (i: ItemLido[]) => void; editavelQtd?: boolean; usarAtacado?: boolean; /** Procura pela descrição só o que tem saldo neste local. */ localId?: string; /** Procura pela descrição só nesta lista (ex.: peças da maleta). */ opcoes?: PecaSugerida[]; /** Recusa na hora (com aviso sonoro) a peça sem estoque no local. */ exigirSaldo?: boolean }) {
+export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, localId, opcoes, exigirSaldo = false, buscarTodas = false }: { itens: ItemLido[]; mudar: (i: ItemLido[]) => void; editavelQtd?: boolean; usarAtacado?: boolean; /** Procura pela descrição só o que tem saldo neste local. */ localId?: string; /** Procura pela descrição só nesta lista (ex.: peças da maleta). */ opcoes?: PecaSugerida[]; /** Recusa na hora (com aviso sonoro) a peça sem estoque no local. */ exigirSaldo?: boolean; /** Na busca pelo nome, mostra também as peças sem saldo no local. */ buscarTodas?: boolean }) {
   const precoDe = (i: ItemLido) => (usarAtacado ? i.precoAtacado ?? i.preco : i.preco);
   const [erro, setErro] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<string | null>(null);
@@ -85,7 +85,7 @@ export function Leitor({ itens, mudar, editavelQtd = true, usarAtacado = false, 
 
   return (
     <div className="coluna">
-      <BuscaPeca entradaRef={ref} aoCodigo={ler} aoEscolher={(p) => ler(p.codigoBarras)} localId={localId} opcoes={opcoes} />
+      <BuscaPeca entradaRef={ref} aoCodigo={ler} aoEscolher={(p) => ler(p.codigoBarras)} localId={localId} mostrarSemSaldo={buscarTodas} opcoes={opcoes} />
       {erro && <div className="aviso erro">{erro}</div>}
       {!erro && ultimo && <div className="muted">Última peça: <b>{ultimo}</b></div>}
       {itens.length > 0 && (

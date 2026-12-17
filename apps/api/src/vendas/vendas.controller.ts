@@ -278,7 +278,7 @@ export class VendasController {
   async editarItens(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const v = await this.svc.obter(id);
     this.exigir(u, v.tipo, 'editar');
-    const d = validar(z.object({ itens: z.array(z.object({ codigoBarras: z.string().trim().min(1).max(60), quantidade: z.number().int().min(0).max(9999), desconto: z.number().int().min(0).optional() })).min(1).max(500), pagamentoId: z.string().uuid().nullable().optional(), motivo: z.string().trim().min(3, 'Diga o motivo da edição').max(300) }), body);
+    const d = validar(z.object({ itens: z.array(z.object({ codigoBarras: z.string().trim().min(1).max(60), quantidade: z.number().int().min(0).max(9999), desconto: z.number().int().min(0).optional() })).min(1).max(500), pagamentoId: z.string().uuid().nullable().optional(), motivo: z.string().trim().min(3, 'Diga o motivo da edição').max(300), semEstoque: z.boolean().optional(), descontoGeral: centavos.optional(), acrescimo: centavos.optional(), pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.refine((v) => v > 0, 'Valor do pagamento'), parcelas: z.number().int().min(1).max(12).optional(), maquininha: z.string().max(40).nullable().optional(), contaId: z.string().uuid().nullable().optional(), bandeira: z.string().trim().max(30).nullable().optional() })).min(1).max(6).optional() }), body);
     return this.svc.editarItens(id, d, u.id, temPermissao(u.permissoes, 'configuracoes', 'editar'));
   }
 
