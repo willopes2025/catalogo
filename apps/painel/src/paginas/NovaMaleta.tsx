@@ -44,6 +44,9 @@ export function NovaMaleta() {
   // Veio de "Solicitações das representantes": as peças que ela escolheu entram na lista (dá para ajustar).
   const pedidoId = params.get('pedido');
   const doPedido = useQuery({ queryKey: ['pedido-pecas', pedidoId, params.get('separadas')], queryFn: () => api<{ numero: number; status: string; observacao: string | null; pecas: ItemLido[]; indisponiveis: number; totalPedido: number }>(`/portal/admin/pedidos/${pedidoId}/pecas${params.get('separadas') ? '?separadas=1' : ''}`), enabled: !!pedidoId });
+  // O pedido inteiro (não só as separadas), para saber se a maleta cobriu tudo o que ela pediu.
+  const pedidoTodo = useQuery({ queryKey: ['pedido-pecas', pedidoId, 'todas'], queryFn: () => api<{ status: string; pecas: ItemLido[] }>(`/portal/admin/pedidos/${pedidoId}/pecas`), enabled: !!pedidoId });
+  const [fecharPedido, setFecharPedido] = useState<boolean | null>(null);
   const [pedidoCarregado, setPedidoCarregado] = useState(false);
   useEffect(() => {
     if (doPedido.data && !pedidoCarregado) {
@@ -75,13 +78,16 @@ export function NovaMaleta() {
     if (s.representante.modeloTrabalho !== 'consignado') motivos.push(`Modelo de trabalho: ${s.representante.modeloTrabalho}.`);
   }
   const podeExcecao = pode('configuracoes', 'editar');
+  // Peças do pedido que ainda não estão na lista da maleta (comparando pelo código e pela quantidade).
+  const faltamDoPedido = (pedidoTodo.data?.pecas ?? []).reduce((t, p) => t + Math.max(0, p.quantidade - itens.filter((i) => i.codigoBarras === p.codigoBarras).reduce((a, i) => a + i.quantidade, 0)), 0);
+  const marcarAtendido = pedidoId && pedidoTodo.data?.status === 'novo' ? (fecharPedido ?? faltamDoPedido === 0) : false;
 
   const criar = useMutation({
     mutationFn: () => api<{ id: string; numero?: number }>('/maletas', { corpo: { representanteId: repId, origemId, entrega, observacao: obs || null, itens: itens.map((i) => ({ codigoBarras: i.codigoBarras, quantidade: i.quantidade })), liberarExcecao: excecao, ...(pendente && liberacao ? { liberarPendencia: { ...(liberacao.email.trim() ? { email: liberacao.email.trim(), senha: liberacao.senha } : {}), motivo: liberacao.motivo } } : {}) } }),
     onSuccess: async (m: { id: string; numero?: number }) => {
       // O pedido da representante fica como atendido, com o número da maleta na resposta para ela.
-      // Só fecha o pedido dela quando todas as peças entraram (montando só as separadas, o resto continua aguardando).
-      if (pedidoId && doPedido.data?.status === 'novo' && doPedido.data.pecas.length + doPedido.data.indisponiveis >= doPedido.data.totalPedido) await api(`/portal/admin/pedidos/${pedidoId}`, { corpo: { status: 'atendido', resposta: `Suas peças entraram no pedido${m.numero ? ` nº ${m.numero}` : ''}.` } }).catch(() => undefined);
+      // Fecha quando todas as peças do pedido entraram na maleta, ou quando quem montou marcou para fechar mesmo faltando.
+      if (marcarAtendido) await api(`/portal/admin/pedidos/${pedidoId}`, { corpo: { status: 'atendido', resposta: `Suas peças entraram no pedido${m.numero ? ` nº ${m.numero}` : ''}.` } }).catch(() => undefined);
       apagarRascunho(`${chaveRascunho}.itens`);
       apagarRascunho(`${chaveRascunho}.dados`);
       navegar(`/maletas/${m.id}?avisar=montagem`);
@@ -125,7 +131,14 @@ export function NovaMaleta() {
                 <div className="flex" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                   <Campo rotulo="Valor da maleta (R$)" ajuda="Em branco: a média das últimas dela"><input inputMode="decimal" placeholder="automático" value={alvo} onChange={(e) => setAlvo(e.target.value)} style={{ width: 150 }} /></Campo>
                   <Campo rotulo="Pedido (opcional)" ajuda="Ex.: mais colares, peças até R$ 100" className="l2"><input value={pedido} maxLength={500} onChange={(e) => setPedido(e.target.value)} style={{ minWidth: 240 }} /></Campo>
-                  <button className="botao" disabled={!repId || !origemId || sugerir.isPending} title={!repId ? 'Escolha a representante primeiro' : undefined} onClick={() => (!itens.length || window.confirm('Trocar as peças que já estão na lista pela sugestão da IA?')) && sugerir.mutate()}>{sugerir.isPending ? 'Pensando…' : 'Sugerir'}</button>
+                  {pedidoId && pedidoTodo.data?.status === 'novo' && (
+            <label className="check" style={{ margin: '4px 0 8px' }}>
+              <input type="checkbox" checked={marcarAtendido} onChange={(e) => setFecharPedido(e.target.checked)} />
+              {' '}Dar o pedido nº {doPedido.data?.numero ?? ''} como atendido ao montar
+              {faltamDoPedido > 0 ? <span className="muted"> (faltam {faltamDoPedido} peça(s) do pedido nesta maleta; deixe desmarcado se elas ainda vão sair em outra)</span> : <span className="muted"> (todas as peças do pedido estão na lista)</span>}
+            </label>
+          )}
+          <button className="botao" disabled={!repId || !origemId || sugerir.isPending} title={!repId ? 'Escolha a representante primeiro' : undefined} onClick={() => (!itens.length || window.confirm('Trocar as peças que já estão na lista pela sugestão da IA?')) && sugerir.mutate()}>{sugerir.isPending ? 'Pensando…' : 'Sugerir'}</button>
                 </div>
                 {sugerir.error && <Erro erro={sugerir.error} />}
                 {sugerir.data && (
