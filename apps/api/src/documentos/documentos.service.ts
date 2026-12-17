@@ -245,6 +245,15 @@ export class DocumentosService {
       pedeCpf: !!cpf,
       assinadoEm: d.assinadoEm,
       assinaturaNome: d.assinaturaNome,
+      // O pedido com a foto de cada peça (como no PDF), para quem abre o link conferir o que está recebendo.
+      pecas: d.maletaId && d.tipo === 'promissoria'
+        ? (await this.db
+            .select({ qtd: maletaItens.enviada, preco: maletaItens.preco, descricao: produtos.descricao, codigo: produtos.codigoBarras, ref: produtos.referencia, fotos: produtos.fotos })
+            .from(maletaItens)
+            .innerJoin(produtos, eq(produtos.id, maletaItens.produtoId))
+            .where(and(eq(maletaItens.maletaId, d.maletaId), sql`${maletaItens.enviada} > 0`))
+            .orderBy(asc(produtos.descricao))).map(({ fotos, ...i }) => ({ ...i, foto: fotos?.[0] ?? null }))
+        : [],
     };
   }
 

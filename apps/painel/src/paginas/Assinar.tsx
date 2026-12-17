@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { api } from '../api';
-import { dataHora } from '../formato';
+import { dataHora, reais } from '../formato';
 import { Carregando, Erro } from '../componentes/ui';
 
 /** Página de assinatura eletrônica que a representante abre pelo link. */
@@ -29,6 +29,26 @@ export function Assinar() {
         <p style={{ color: '#d9cfc1', fontSize: 14 }}>Leia com atenção. Para assinar, você recebe um código no WhatsApp ou no e-mail.</p>
       </div>
       <div className="cartao" style={{ marginTop: 14, whiteSpace: 'pre-wrap', lineHeight: 1.6, fontSize: 15 }}>{d.conteudo}</div>
+      {d.pecas?.length > 0 && (
+        <div className="cartao" style={{ marginTop: 14 }}>
+          <h2 style={{ fontSize: 18, marginBottom: 4 }}>Peças do pedido</h2>
+          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{d.pecas.reduce((t: number, i: any) => t + i.qtd, 0)} peça(s) · {reais(d.pecas.reduce((t: number, i: any) => t + i.qtd * i.preco, 0))}</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+            {d.pecas.map((i: any, k: number) => (
+              <div key={k} style={{ border: '1px solid var(--linha)', borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
+                <div style={{ aspectRatio: '1', background: '#f1ebe2', display: 'grid', placeItems: 'center' }}>
+                  {i.foto ? <img src={i.foto} alt={i.descricao} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span className="muted" style={{ fontSize: 12 }}>sem foto</span>}
+                </div>
+                <div style={{ padding: 8, fontSize: 13, lineHeight: 1.35 }}>
+                  <div>{i.descricao}</div>
+                  <div className="muted" style={{ fontSize: 12 }}>{i.ref ? `ref. ${i.ref} · ` : ''}cód. {i.codigo}</div>
+                  <div style={{ marginTop: 4 }}><b>{i.qtd}x {reais(i.preco)}</b></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {d.status === 'assinado' ? (
         <div className="aviso ok" style={{ marginTop: 14 }}>
           Assinado por <b>{d.assinaturaNome}</b> em {dataHora(d.assinadoEm)}.<br />
