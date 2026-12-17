@@ -90,7 +90,8 @@ type Valor = string | number | null | undefined;
  * Filtro digitado no cabeçalho da tabela: um campo por coluna (ex.: digite "anel" em Descrição, ">0" em Vendida),
  * e a ordem por qualquer coluna (A→Z, Z→A, menor→maior, maior→menor).
  */
-export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) => Valor>, numericas: string[] = []) {
+/** `chavesOrdem`: como ordenar uma coluna quando o texto mostrado não ordena bem (ex.: data dd/mm/aaaa, valor em reais). */
+export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) => Valor>, numericas: string[] = [], chavesOrdem?: Record<string, (i: T) => string | number | null | undefined>) {
   const [filtro, setFiltro] = useState<Record<string, string>>({});
   const [ordem, setOrdem] = useState<{ col: string; dir: 'asc' | 'desc' } | null>(null);
   const filtrados = useMemo(() => {
@@ -102,17 +103,19 @@ export function useFiltroColunas<T>(itens: T[], colunas: Record<string, (i: T) =
       return casa(val == null ? '' : String(val), v);
     }));
     if (!ordem || !colunas[ordem.col]) return f;
-    const pega = colunas[ordem.col];
+    const pega = chavesOrdem?.[ordem.col] ?? colunas[ordem.col];
     const sinal = ordem.dir === 'asc' ? 1 : -1;
     return [...f].sort((a, b) => {
       const va = pega(a);
       const vb = pega(b);
-      const na = comoNumero(va);
-      const nb = comoNumero(vb);
+      const na = typeof va === 'number' ? va : chavesOrdem?.[ordem.col] ? null : comoNumero(va);
+      const nb = typeof vb === 'number' ? vb : chavesOrdem?.[ordem.col] ? null : comoNumero(vb);
+      if (va == null && vb != null) return 1;
+      if (vb == null && va != null) return -1;
       if (na !== null && nb !== null) return (na - nb) * sinal;
       return String(va ?? '').localeCompare(String(vb ?? ''), 'pt-BR', { sensitivity: 'base', numeric: true }) * sinal;
     });
-  }, [itens, filtro, colunas, ordem, numericas.join()]);
+  }, [itens, filtro, colunas, ordem, numericas.join(), chavesOrdem]);
   const ativo = Object.values(filtro).some((v) => v.trim());
   /** Clique na coluna: crescente → decrescente → sem ordem. */
   const ordenar = (col: string) => setOrdem((o) => (!o || o.col !== col ? { col, dir: 'asc' } : o.dir === 'asc' ? { col, dir: 'desc' } : null));

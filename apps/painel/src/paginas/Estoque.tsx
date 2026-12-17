@@ -84,7 +84,7 @@ function Saldos({ locais }: { locais: Local[] }) {
         <table className="tabela">
           <thead>
             <tr><th></th><th>Código</th><th>Ref.</th><th>Descrição</th><th>Categoria</th><th className="num">Mínimo</th><th className="num">Quantidade</th><th className="num">Em maletas</th><th className="num">Valor (venda)</th></tr>
-            <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'categoria', null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} />
+            <LinhaFiltro celulas={[null, 'codigo', 'ref', 'descricao', 'categoria', null, null, null, null]} filtro={tabela.filtro} setFiltro={tabela.setFiltro} ordem={tabela.ordem} ordenar={tabela.ordenar} />
           </thead>
           <tbody>
             {tabela.filtrados.map((s) => (

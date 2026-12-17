@@ -48,6 +48,10 @@
         {
           "area": "Maletas",
           "texto": "Incluir peças num pedido aberto: a opção \"Incluir mesmo sem estoque no local de saída\" deixa a peça entrar no pedido. O saldo fica negativo e é acertado no inventário."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Financeiro (Em aberto, Vencidos e Pagos): cada coluna ganhou o botão ⇅ ao lado do filtro, para ordenar em crescente ou decrescente (clique de novo para tirar). Vencimento ordena pela data, Valor pelo número e Situação deixa os mais atrasados primeiro. O Estoque ganhou o mesmo botão."
         }
       ]
     },

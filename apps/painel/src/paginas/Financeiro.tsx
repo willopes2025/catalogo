@@ -91,7 +91,13 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
     Valor: (t) => `${reais(t.valor)} ${(t.valor / 100).toFixed(2)}`,
     Situação: (t) => (t.status === 'pago' ? `pago ${data(t.pagoEm)}` : t.diasAtraso > 0 ? `vencido ${t.diasAtraso} dias atrasado` : 'a vencer'),
   }), []);
-  const tab = useFiltroColunas(q.data?.itens ?? [], colunasFiltro);
+  // Ordem de verdade para data, valor e situação (o texto da coluna não ordena bem).
+  const ordemColunas = useMemo<Record<string, (t: any) => string | number | null>>(() => ({
+    Vencimento: (t) => t.vencimento ?? null,
+    Valor: (t) => t.valor ?? 0,
+    Situação: (t) => (t.status === 'pago' ? `2 ${t.pagoEm ?? ''}` : t.diasAtraso > 0 ? `0 ${String(9999 - t.diasAtraso).padStart(4, '0')}` : `1 ${t.vencimento ?? ''}`),
+  }), []);
+  const tab = useFiltroColunas(q.data?.itens ?? [], colunasFiltro, [], ordemColunas);
   const linhas = tab.filtrados;
   // Exportar o que está na tela (abas, busca, período, evento e filtros do cabeçalho), sem o limite de 500 da lista.
   const exportar = useMutation({
@@ -268,7 +274,7 @@ function Titulos({ secoes }: { secoes: React.ReactNode }) {
       {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : q.data!.itens.length === 0 ? <div className="cartao vazio">Nada nesta aba.</div> : (
         <table className="tabela">
           <thead><tr>{pode('financeiro', 'editar') && <th style={{ width: 28 }}><input type="checkbox" aria-label="Marcar todos" checked={marcados.length > 0 && linhas.every((t) => marcados.includes(t.id))} onChange={(e) => setMarcados(e.target.checked ? linhas.map((t) => t.id) : [])} /></th>}<th>Vencimento</th><th>Descrição</th><th>Conta do plano</th><th>{tipo === 'receber' ? 'Quem paga' : 'Fornecedor'}</th><th>Forma</th><th className="num">Valor</th><th>Situação</th><th>{tab.ativo && <button className="link" onClick={tab.limpar}>Limpar filtros</button>}</th></tr>
-            <LinhaFiltro celulas={[...(pode('financeiro', 'editar') ? [null] : []), 'Vencimento', 'Descrição', 'Conta', 'Pessoa', 'Forma', 'Valor', 'Situação', null]} filtro={tab.filtro} setFiltro={tab.setFiltro} />
+            <LinhaFiltro celulas={[...(pode('financeiro', 'editar') ? [null] : []), 'Vencimento', 'Descrição', 'Conta', 'Pessoa', 'Forma', 'Valor', 'Situação', null]} filtro={tab.filtro} setFiltro={tab.setFiltro} ordem={tab.ordem} ordenar={tab.ordenar} />
           </thead>
           <tbody>
             {linhas.length === 0 && <tr><td colSpan={9} className="muted">Nenhum lançamento com esses filtros.</td></tr>}
