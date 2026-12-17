@@ -7242,6 +7242,32 @@ test('caixa retroativo da loja: abre caixa de um dia que passou, as vendas entra
   assert.equal((await chamar('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', caixaId: c.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'dinheiro', valor: 3990 }] })).status, 400, 'caixa fechado não recebe venda');
 });
 
+test('venda lançada no caixa de hoje mas é de ontem: trocar a data tira do caixa de hoje e põe no caixa de ontem', async () => {
+  const p = await ok('POST', '/produtos', { referencia: 'TIRA-1', descricao: 'Anel Tirar do Caixa', preco: 2990, custo: 800 });
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 3 }] });
+  let hojeCx = await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`);
+  if (!hojeCx?.aberto) await ok('POST', '/caixas/abrir', { localId: ctx.loja.id, valorAbertura: 0 });
+  hojeCx = await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`);
+  const dia = (n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10);
+  const ontem = dia(5);
+  const retro = await ok('POST', '/caixas/abrir', { localId: ctx.loja.id, data: ontem });
+  const venda = () => ok('POST', '/vendas', { localId: ctx.loja.id, tipo: 'balcao', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'debito', valor: 2990 }] });
+  const v1 = await venda();
+  assert.equal((await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`)).vendas, hojeCx.vendas + 1);
+  const r = await ok('PATCH', `/vendas/${v1.id}/data`, { data: ontem, motivo: 'esqueceu de trocar a data' });
+  assert.equal(r.caixa.para, retro.id, 'foi para o caixa de ontem');
+  assert.equal((await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`)).vendas, hojeCx.vendas, 'saiu do caixa de hoje');
+  assert.equal((await ok('GET', `/caixas/atual?localId=${ctx.loja.id}&caixaId=${retro.id}`)).vendas, 1);
+  // Tirar do caixa à mão: fica fora de caixa (sem caixa retroativo do dia).
+  const v2 = await venda();
+  assert.equal((await chamar('POST', `/vendas/${v2.id}/tirar-do-caixa`, { motivo: '' })).status, 400);
+  const t = await ok('POST', `/vendas/${v2.id}/tirar-do-caixa`, { motivo: 'lançada no caixa errado' });
+  assert.equal(t.para, null);
+  assert.equal((await ok('GET', `/caixas/atual?localId=${ctx.loja.id}`)).vendas, hojeCx.vendas);
+  assert.equal((await ok('GET', `/vendas/${v2.id}`)).total, 2990, 'a venda continua valendo');
+  assert.equal((await chamar('POST', `/vendas/${v2.id}/tirar-do-caixa`, { motivo: 'de novo' })).status, 400, 'já está fora');
+});
+
 test('baixa com tarifa: a taxa vira despesa paga pela mesma conta e sai junto no estorno', async () => {
   const emp = (await ok('GET', '/empresas'))[0];
   const conta = await ok('POST', '/financeiro/contas', { empresaId: emp.id, nome: 'Conta tarifa teste', tipo: 'banco' });

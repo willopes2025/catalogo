@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { aplicarPercentual, somarDias } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
@@ -340,7 +340,8 @@ export class VendasService {
   /**
    * Corrige a data de uma venda já lançada (ex.: venda da feira lançada no dia seguinte). A venda passa a contar no dia
    * certo nos relatórios; os recebimentos acompanham (Pix/dinheiro pagos no novo dia, cartão e boleto com o prazo
-   * contado do novo dia). O caixa em que foi registrada não muda.
+   * contado do novo dia). Se ela está num caixa ainda aberto de outro dia, sai dele: entra no caixa retroativo aberto
+   * daquele dia (se houver) ou fica fora de caixa, para não bagunçar a conferência do caixa de hoje.
    */
   async trocarData(id: string, data: string, motivo: string, usuarioId: string) {
     const hojeS = hoje();
@@ -362,9 +363,48 @@ export class VendasService {
           ...(pagoNaHora && t.status === 'pago' && t.pagoEm ? { pagoEm: somarDias(t.pagoEm, dias) } : {}),
         }).where(eq(titulos.id, t.id));
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'trocar_data_venda', entidade: 'venda', entidadeId: id, dados: { de: antes, para: data, motivo, titulos: ts.length } }, tx);
-      return { ok: true, de: antes, para: data };
+      let caixa: Awaited<ReturnType<VendasService['moverDoCaixa']>> | null = null;
+      if (v.caixaId) {
+        const [c] = await tx.select().from(caixas).where(eq(caixas.id, v.caixaId));
+        const diaDoCaixa = c?.dataRetroativa ?? (c ? new Date(c.abertoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10) : null);
+        if (c?.status === 'aberto' && diaDoCaixa !== data) caixa = await this.moverDoCaixa(tx, { ...v, caixaId: c.id }, data, `data corrigida para ${data.split('-').reverse().join('/')}`, usuarioId);
+      }
+      await this.auditoria.registrar({ usuarioId, acao: 'trocar_data_venda', entidade: 'venda', entidadeId: id, dados: { de: antes, para: data, motivo, titulos: ts.length, caixa } }, tx);
+      return { ok: true, de: antes, para: data, caixa };
     });
+  }
+
+  /**
+   * Tira a venda do caixa aberto em que entrou (ex.: lançada no caixa de hoje, mas é de ontem): os movimentos dela saem
+   * desse caixa e vão para o caixa retroativo aberto do dia da venda, se houver; senão a venda fica fora de caixa.
+   * A venda, o estoque e o financeiro não mudam.
+   */
+  async tirarDoCaixa(id: string, motivo: string, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
+      if (!v || v.status !== 'concluida') throw new BadRequestException('Venda não encontrada ou cancelada.');
+      if (!v.caixaId) throw new BadRequestException('Esta venda não está em nenhum caixa.');
+      const [c] = await tx.select().from(caixas).where(eq(caixas.id, v.caixaId));
+      if (c?.status !== 'aberto') throw new BadRequestException('O caixa desta venda já foi fechado: corrija pela conferência.');
+      const dia = new Date(v.criadoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+      const r = await this.moverDoCaixa(tx, v, dia, motivo, usuarioId);
+      await this.auditoria.registrar({ usuarioId, acao: 'tirar_venda_do_caixa', entidade: 'venda', entidadeId: id, dados: r }, tx);
+      return r;
+    });
+  }
+
+  private async moverDoCaixa(tx: Tx, v: { id: string; numero: number; localId: string; caixaId: string | null }, dia: string, motivo: string, usuarioId: string) {
+    const de = v.caixaId!;
+    const [destino] = await tx
+      .select({ id: caixas.id })
+      .from(caixas)
+      .where(and(eq(caixas.localId, v.localId), eq(caixas.status, 'aberto'), eq(caixas.dataRetroativa, dia), ne(caixas.id, de)));
+    const movs = await tx.select().from(caixaMovimentos).where(and(eq(caixaMovimentos.caixaId, de), eq(caixaMovimentos.vendaId, v.id)));
+    if (destino) await tx.update(caixaMovimentos).set({ caixaId: destino.id }).where(and(eq(caixaMovimentos.caixaId, de), eq(caixaMovimentos.vendaId, v.id)));
+    else await tx.delete(caixaMovimentos).where(and(eq(caixaMovimentos.caixaId, de), eq(caixaMovimentos.vendaId, v.id)));
+    await tx.update(vendas).set({ caixaId: destino?.id ?? null }).where(eq(vendas.id, v.id));
+    void usuarioId;
+    return { de, para: destino?.id ?? null, movimentos: movs.map((m) => ({ tipo: m.tipo, forma: m.forma, valor: m.valor })), motivo };
   }
 
   /**

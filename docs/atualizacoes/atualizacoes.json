@@ -80,6 +80,10 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "O código e o link para assinar contrato e promissória agora vão pelo número com que a pessoa já conversa: o último em que ela mandou mensagem (ex.: Comercial Aritana ou Financeiro). Antes, iam sempre pelo primeiro número cadastrado (Comercial Hemilly), com que muitas nunca conversaram, e a mensagem acabava não chegando ou ficando escondida."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Venda lançada no caixa errado: ao corrigir a data de uma venda que está num caixa aberto de outro dia, ela sai desse caixa e entra no caixa retroativo aberto do dia certo (se não houver, fica fora de caixa). Em \"Caixa do dia › Movimentos\", cada venda ganhou o link \"tirar do caixa\" (pede o motivo). A venda, o estoque e o financeiro não mudam."
         }
       ]
     },

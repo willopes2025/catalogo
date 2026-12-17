@@ -299,6 +299,15 @@ export class VendasController {
     return this.svc.corrigirPagamento(id, pagamentoId, d, u.id);
   }
 
+  /** Tira a venda do caixa aberto em que entrou por engano (vai para o caixa retroativo do dia dela, se houver). */
+  @Post('vendas/:id/tirar-do-caixa')
+  async tirarDoCaixa(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    return this.svc.tirarDoCaixa(id, d.motivo, u.id);
+  }
+
   @Patch('vendas/:id/data')
   async trocarData(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida'), motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);

@@ -104,6 +104,22 @@ function AbrirCaixa({ localId, nome }: { localId: string; nome: string }) {
   );
 }
 
+/** Venda que entrou neste caixa por engano (ex.: é de outro dia): sai daqui sem mexer na venda nem no financeiro. */
+function TirarDoCaixa({ vendaId, descricao, aoTirar }: { vendaId: string; descricao: string; aoTirar: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const tirar = useMutation({ mutationFn: () => api(`/vendas/${vendaId}/tirar-do-caixa`, { corpo: { motivo } }), onSuccess: () => { setAberto(false); aoTirar(); } });
+  if (!aberto) return <button type="button" className="link" style={{ fontSize: 12 }} onClick={() => setAberto(true)}>tirar do caixa</button>;
+  return (
+    <span className="flex" style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={`Por que tirar a ${descricao}?`} style={{ maxWidth: 220, padding: '2px 6px', fontSize: 12 }} />
+      <button type="button" className="botao pequeno" disabled={motivo.trim().length < 3 || tirar.isPending} onClick={() => tirar.mutate()}>Tirar</button>
+      <button type="button" className="botao claro pequeno" onClick={() => setAberto(false)}>Cancelar</button>
+      {tirar.error && <Erro erro={tirar.error} />}
+    </span>
+  );
+}
+
 function AbrirCaixaRetroativo({ localId, nome, fechar, aoAbrir }: { localId: string; nome: string; fechar: () => void; aoAbrir: (c: any) => void }) {
   const qc = useQueryClient();
   const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
@@ -161,7 +177,7 @@ function CaixaDoDia({ caixa, aoFechar }: { caixa: any; aoFechar?: () => void }) 
         </div>
         <div className="cartao">
           <h3 style={{ marginBottom: 8 }}>Movimentos</h3>
-          {caixa.movimentos.slice().reverse().map((m: any) => <div key={m.id} className="resumo-linha"><span>{dataHora(m.criadoEm)} · {m.descricao ?? m.tipo} · {nomeForma(m.forma)}</span><b style={{ color: m.valor < 0 ? 'var(--erro)' : undefined }}>{reais(m.valor)}</b></div>)}
+          {caixa.movimentos.slice().reverse().map((m: any) => <div key={m.id} className="resumo-linha"><span>{dataHora(m.criadoEm)} · {m.descricao ?? m.tipo} · {nomeForma(m.forma)}{m.vendaId && m.tipo === 'venda' && pode('vendas', 'editar') && <> · <TirarDoCaixa vendaId={m.vendaId} descricao={m.descricao ?? 'venda'} aoTirar={atualizar} /></>}</span><b style={{ color: m.valor < 0 ? 'var(--erro)' : undefined }}>{reais(m.valor)}</b></div>)}
         </div>
       </div>
       <div className="cartao coluna">
