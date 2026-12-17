@@ -1,3 +1,5 @@
+import { urlPublica } from '../comum/url';
+import { EnvioDocumentoService } from '../documentos/envio-documento.service';
 import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { and, asc, desc, eq, gte, inArray, lte, lt, sql, type SQL, or } from 'drizzle-orm';
@@ -61,7 +63,7 @@ const prebaixaSchema = z.object({ itens: z.array(z.object({ produtoId: z.string(
 
 @Controller('maletas')
 export class MaletasController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService, private readonly comprovante: ComprovanteService, private readonly habilitacao: HabilitacaoService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: MaletasService, private readonly auditoria: AuditoriaService, private readonly asaas: AsaasService, private readonly avisar: AvisarMaletaService, private readonly prebaixaBoleto: BoletoPrebaixaService, private readonly comprovante: ComprovanteService, private readonly habilitacao: HabilitacaoService, private readonly envioDoc: EnvioDocumentoService) {}
 
   @Get()
   @Permissao('maletas', 'ver')
@@ -276,6 +278,19 @@ export class MaletasController {
     const mo = validar(z.enum(['montagem', 'alteracao', 'acerto', 'envio']), momento);
     const m = await this.avisar.montar(id, mo);
     return { assunto: m.assunto, texto: m.texto, email: m.email, telefone: m.telefone };
+  }
+
+  /** Manda pelo WhatsApp do sistema, numa mensagem só, o link do pedido, o catálogo e os documentos pendentes escolhidos. */
+  @Post(':id/enviar-whatsapp')
+  @Permissao('maletas', 'editar')
+  async enviarWhatsapp(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ pedido: z.boolean().default(true), catalogo: z.boolean().default(false), documentos: z.array(z.string().uuid()).max(10).default([]) }), body);
+    const m = await this.svc.obter(id);
+    const base = urlPublica();
+    const docs = m.documentos.filter((x) => d.documentos.includes(x.id) && x.status === 'pendente').map((x) => ({ id: x.id, tipo: x.tipo as string, titulo: x.tipo as string, token: x.token }));
+    const r = await this.envioDoc.enviarPacote({ pessoaId: m.representanteId, telefone: m.telefone, nome: m.representante, pedido: d.pedido && m.status === 'aberta' ? { numero: m.numero, link: `${base}/pedido/${m.linkToken}` } : null, catalogo: d.catalogo && m.catalogoSlug ? `${base}/catalogo/${m.catalogoSlug}` : null, documentos: docs }, u.id);
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'enviar_whatsapp_maleta', entidade: 'maleta', entidadeId: id, dados: { pedido: d.pedido, catalogo: d.catalogo, documentos: docs.map((x) => x.tipo) } });
+    return r;
   }
 
   /** "Enviar e-mail?": manda a mensagem do fim por e-mail e/ou WhatsApp, uma vez, quando a equipe confirma. */

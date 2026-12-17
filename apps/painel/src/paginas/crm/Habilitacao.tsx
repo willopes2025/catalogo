@@ -237,10 +237,10 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
             )}
             {h.excecao && <div className="aviso" style={{ marginBottom: 10 }}>Liberada sem a documentação completa por {h.excecao.por} em {dataHora(h.excecao.em)}{h.excecao.motivo ? `: ${h.excecao.motivo}` : ''}.</div>}
             {h.contratoAutomatico === false && (h.completo || h.excecao) && h.contrato?.status !== 'assinado' && (
-              <LinksContratoPedido h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
+              <LinksContratoPedido leadId={leadId} h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
             )}
             {h.contratoAutomatico === false && h.contrato?.status === 'assinado' && h.pedido?.documento?.status !== 'assinado' && (
-              <LinksContratoPedido h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
+              <LinksContratoPedido leadId={leadId} h={h} gerar={(q) => gerarLink.mutate(q)} gerando={gerarLink.isPending} erro={gerarLink.error} copiar={copiarTexto} copiado={copiadoLink} />
             )}
             {h.contratoAutomatico === false && (h.completo || h.excecao) ? null : !h.completo && !h.excecao ? (
               <>
@@ -285,7 +285,7 @@ export function BlocoHabilitacao({ leadId }: { leadId: string }) {
 }
 
 /** Modo manual: a equipe gera e copia os links do contrato e do pedido e manda ela mesma para a candidata. */
-function LinksContratoPedido({ h, gerar, gerando, erro, copiar, copiado }: { h: EstadoHabilitacao; gerar: (q: 'contrato' | 'pedido') => void; gerando: boolean; erro: unknown; copiar: (t: string, q: string) => void; copiado: string | null }) {
+function LinksContratoPedido({ leadId, h, gerar, gerando, erro, copiar, copiado }: { leadId: string; h: EstadoHabilitacao; gerar: (q: 'contrato' | 'pedido') => void; gerando: boolean; erro: unknown; copiar: (t: string, q: string) => void; copiado: string | null }) {
   const c = h.contrato;
   const p = h.pedido;
   const sit = (st?: string) => (st === 'assinado' ? <span className="etiqueta ok">Assinado</span> : <span className="etiqueta alerta">Aguardando assinatura</span>);
@@ -322,12 +322,28 @@ function LinksContratoPedido({ h, gerar, gerando, erro, copiar, copiado }: { h: 
           </>
         )}
       </div>
-      {ambos && (
-        <button className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => copiar(`Contrato: ${c!.link}\nPedido nº ${p!.numero}: ${p!.documento!.link}`, 'ambos')}>{copiado === 'ambos' ? 'Os dois links copiados ✓' : 'Copiar os dois links'}</button>
-      )}
+      <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {((c && c.status !== 'assinado') || !c || (p && p.documento?.status !== 'assinado')) && <EnviarLinksWhatsapp leadId={leadId} temPedido={!!p} />}
+        {ambos && <button className="botao claro pequeno" onClick={() => copiar(`Contrato: ${c!.link}\nPedido nº ${p!.numero}: ${p!.documento!.link}`, 'ambos')}>{copiado === 'ambos' ? 'Os dois links copiados ✓' : 'Copiar os dois links'}</button>}
+      </div>
       {!!erro && <Erro erro={erro} />}
       <p className="muted" style={{ fontSize: 12, margin: 0 }}>Quando o contrato e o pedido estiverem assinados, o card vai sozinho para a etapa seguinte.</p>
     </div>
+  );
+}
+
+/** Contrato e pedido para assinar, numa mensagem só, pelo WhatsApp do sistema (sem abrir o WhatsApp do computador). */
+function EnviarLinksWhatsapp({ leadId, temPedido }: { leadId: string; temPedido: boolean }) {
+  const qc = useQueryClient();
+  const enviar = useMutation({
+    mutationFn: () => api(`/crm/leads/${leadId}/habilitacao/enviar-links`, { corpo: { contrato: true, pedido: temPedido } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['crm'] }),
+  });
+  return (
+    <>
+      <button className="botao pequeno" disabled={enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Enviando…' : enviar.isSuccess ? 'Enviado pelo WhatsApp ✓' : temPedido ? 'Enviar contrato e pedido pelo WhatsApp' : 'Enviar contrato pelo WhatsApp'}</button>
+      {enviar.error && <Erro erro={enviar.error} />}
+    </>
   );
 }
 

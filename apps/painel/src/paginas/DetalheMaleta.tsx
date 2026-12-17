@@ -102,8 +102,9 @@ export function DetalheMaleta() {
           </div>
           <div className="flex">
             <button className="botao claro" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiado(true); } catch { window.prompt('Copie o link:', link); } }}>{copiado ? 'Link copiado' : 'Copiar link'}</button>
-            {whats && <a className="botao" href={whats} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>}
+            {m.telefone && <EnviarPeloSistema maleta={m} />}
           </div>
+          {whats && <div style={{ flexBasis: '100%', textAlign: 'right', fontSize: 12 }}><a className="link" href={whats} target="_blank" rel="noreferrer">ou abrir no WhatsApp deste computador</a></div>}
           {linkCatalogo && (
             <div style={{ flexBasis: '100%', marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--linha)' }}>
               <b>Catálogo para as clientes</b>
@@ -127,6 +128,7 @@ export function DetalheMaleta() {
             <span className={`etiqueta ${d.status === 'assinado' ? 'ok' : 'alerta'}`}>{d.status === 'assinado' ? 'Assinada' : 'Pendente'}</span>
             <a className="botao claro" href={`/imprimir/documento/${d.id}`} target="_blank" rel="noreferrer">Imprimir</a>
             {d.status === 'pendente' && <button className="botao claro" onClick={async () => { const l = `${window.location.origin}/assinar/${d.token}`; try { await navigator.clipboard.writeText(l); } catch { window.prompt('Copie o link:', l); } }}>Copiar link de assinatura</button>}
+            {d.status === 'pendente' && m.telefone && <EnviarDocumento id={d.id} />}
           </div>
         </div>
       ))}
@@ -687,6 +689,43 @@ function PerguntarEnvio({ maletaId, momento, fechar }: { maletaId: string; momen
 }
 
 /** Onde a maleta está: a equipe muda por aqui (a conferência da saída e da volta também muda sozinha). */
+/** Manda pelo WhatsApp do sistema (sem abrir o WhatsApp do computador), numa mensagem só, os links escolhidos. */
+function EnviarPeloSistema({ maleta: m }: { maleta: any }) {
+  const pendentes = (m.documentos ?? []).filter((d: any) => d.status === 'pendente');
+  const [aberto, setAberto] = useState(false);
+  const [sel, setSel] = useState<{ pedido: boolean; catalogo: boolean; docs: string[] }>({ pedido: true, catalogo: !!m.catalogoSlug, docs: pendentes.map((d: any) => d.id) });
+  const enviar = useMutation({ mutationFn: () => api<{ itens: number }>(`/maletas/${m.id}/enviar-whatsapp`, { corpo: { pedido: sel.pedido, catalogo: sel.catalogo, documentos: sel.docs } }) });
+  const nome = (t: string) => (t === 'promissoria' ? 'Nota promissória' : t === 'contrato' ? 'Contrato' : t);
+  if (!aberto) return <button className="botao" onClick={() => { setAberto(true); enviar.reset(); }}>Enviar no WhatsApp</button>;
+  return (
+    <div className="cartao coluna" style={{ gap: 6, padding: 12, minWidth: 280 }}>
+      <b>Enviar pelo WhatsApp do sistema para {m.representante.split(' ')[0]}</b>
+      <label className="check" style={{ margin: 0 }}><input type="checkbox" checked={sel.pedido} onChange={(e) => setSel({ ...sel, pedido: e.target.checked })} /> Link do pedido nº {m.numero}</label>
+      {m.catalogoSlug && <label className="check" style={{ margin: 0 }}><input type="checkbox" checked={sel.catalogo} onChange={(e) => setSel({ ...sel, catalogo: e.target.checked })} /> Catálogo para as clientes</label>}
+      {pendentes.map((d: any) => <label key={d.id} className="check" style={{ margin: 0 }}><input type="checkbox" checked={sel.docs.includes(d.id)} onChange={(e) => setSel({ ...sel, docs: e.target.checked ? [...sel.docs, d.id] : sel.docs.filter((x) => x !== d.id) })} /> {nome(d.tipo)} para assinar</label>)}
+      <span className="muted" style={{ fontSize: 12 }}>Vai numa mensagem só, pelo número com que ela já conversa com a Aritana.</span>
+      {enviar.isSuccess ? <span className="etiqueta ok" style={{ alignSelf: 'flex-start' }}>Enviado ✓</span> : enviar.error ? <Erro erro={enviar.error} /> : null}
+      <div className="flex" style={{ gap: 6 }}>
+        <button className="botao" disabled={enviar.isPending || (!sel.pedido && !sel.catalogo && !sel.docs.length)} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Enviando…' : 'Enviar agora'}</button>
+        <button className="botao claro" onClick={() => setAberto(false)}>Fechar</button>
+      </div>
+    </div>
+  );
+}
+
+/** Um documento só pelo WhatsApp do sistema. */
+function EnviarDocumento({ id }: { id: string }) {
+  const enviar = useMutation({ mutationFn: () => api<{ whatsapp?: string }>(`/documentos/${id}/enviar`, { corpo: { whatsapp: true, email: false } }) });
+  const r = enviar.data?.whatsapp;
+  return (
+    <>
+      <button className="botao claro" disabled={enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? 'Enviando…' : r === 'enviado' ? 'Enviado ✓' : 'Enviar pelo WhatsApp'}</button>
+      {r && r !== 'enviado' && <span className="menos" style={{ fontSize: 12 }}>{r}</span>}
+      {enviar.error && <Erro erro={enviar.error} />}
+    </>
+  );
+}
+
 function MudarEtapa({ id, etapa }: { id: string; etapa?: string | null }) {
   const qc = useQueryClient();
   const m = useMutation({ mutationFn: (e: string) => api(`/maletas/${id}/etapa`, { corpo: { etapa: e } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['maleta', id] }) });

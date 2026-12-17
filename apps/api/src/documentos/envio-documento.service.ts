@@ -44,6 +44,24 @@ export class EnvioDocumentoService {
     await this.canais.enviar({ conversaId: cv.id, tipo: 'texto', texto });
   }
 
+  /**
+   * Uma mensagem só, pelo WhatsApp do sistema (o número com que ela já conversa), com os links escolhidos:
+   * o pedido (maleta), o catálogo para as clientes e os documentos a assinar (contrato, promissória…).
+   */
+  async enviarPacote(p: { pessoaId: string; telefone: string | null; nome: string; pedido?: { numero: number; link: string } | null; catalogo?: string | null; documentos: { id: string; tipo: string; titulo: string; token: string }[] }, usuarioId: string | null) {
+    if (!p.telefone) throw new BadRequestException('A representante não tem telefone no cadastro.');
+    if (!p.pedido && !p.catalogo && !p.documentos.length) throw new BadRequestException('Escolha o que enviar.');
+    const linhas = [`Olá, ${p.nome.split(' ')[0]}! Seguem os seus links da Aritana:`];
+    if (p.pedido) linhas.push('', `📦 *Pedido nº ${p.pedido.numero}*: confira as peças e confirme o recebimento (este link é só seu):`, p.pedido.link);
+    for (const d of p.documentos) linhas.push('', `✍️ *${NOME[d.tipo] ? NOME[d.tipo][0].toUpperCase() + NOME[d.tipo].slice(1) : d.titulo}* para assinar:`, `${urlPublica()}/assinar/${d.token}`);
+    if (p.catalogo) linhas.push('', '🛍️ *Seu catálogo* para divulgar e mandar para as clientes (mostra só as peças e os preços, e a cliente já faz o pedido por ele):', p.catalogo);
+    if (p.documentos.length) linhas.push('', 'Para assinar, abra o link e peça o código de assinatura (ele chega aqui no WhatsApp ou no seu e-mail).');
+    linhas.push('', 'Aritana Semijoias');
+    await this.whatsapp(p.pessoaId, p.telefone, p.nome, linhas.join('\n'));
+    for (const d of p.documentos) await this.auditoria.registrar({ usuarioId, acao: 'enviar_documento', entidade: 'documento', entidadeId: d.id, dados: { whatsapp: 'enviado', junto: true } });
+    return { enviado: true, itens: (p.pedido ? 1 : 0) + (p.catalogo ? 1 : 0) + p.documentos.length };
+  }
+
   async enviarLink(documentoId: string, d: { whatsapp: boolean; email: boolean }, usuarioId: string | null) {
     const [x] = await this.db.select({ d: documentos, nome: pessoas.nome, telefone: pessoas.telefone1, email: pessoas.email }).from(documentos).innerJoin(pessoas, eq(pessoas.id, documentos.pessoaId)).where(eq(documentos.id, documentoId));
     if (!x) throw new BadRequestException('Documento não encontrado.');

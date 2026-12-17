@@ -6062,6 +6062,12 @@ test('itens 14–21: contrato no cadastro com código no WhatsApp, etapa da male
   assert.equal(contrato.status, 'pendente');
   const env = await ok('POST', `/documentos/${rep.contratoId}/enviar`, { whatsapp: true });
   assert.equal(env.whatsapp, 'enviado');
+  // Pedido + contrato numa mensagem só, pelo WhatsApp do sistema.
+  await ok('POST', '/estoque/entradas', { destinoId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 1 }] });
+  const mm = await ok('POST', '/maletas', { representanteId: rep.id, origemId: ctx.deposito.id, itens: [{ codigoBarras: ctx.prods[0].codigoBarras, quantidade: 1 }], liberarExcecao: true });
+  const evw = await ok('POST', `/maletas/${mm.id}/enviar-whatsapp`, { pedido: true, catalogo: false, documentos: [rep.contratoId] });
+  assert.equal(evw.itens, 2, 'pedido e contrato');
+  assert.equal((await chamar('POST', `/maletas/${mm.id}/enviar-whatsapp`, { pedido: false, catalogo: false, documentos: [] })).status, 400, 'nada escolhido');
   const salvo = token;
   token = '';
   const pub = await ok('GET', `/publico/documentos/${contrato.token}`);

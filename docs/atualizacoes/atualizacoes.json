@@ -88,6 +88,10 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Funil em lista: no CRM, ao lado da busca, há os botões \"Kanban\" e \"Lista\". A lista mostra uma linha por card, com nome, contato, etapa, responsável, valor, tempo na etapa, tarefas, etiquetas e os campos marcados para o quadro. Cada coluna tem filtro e ordem crescente/decrescente. No topo ficam os botões por etapa, com a quantidade de cada uma, e a etapa pode ser trocada na própria linha. O sistema lembra a visão escolhida."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Enviar pelo WhatsApp do próprio sistema, sem abrir o WhatsApp do computador. No pedido (maleta), \"Enviar no WhatsApp\" deixa escolher o link do pedido, o catálogo e os documentos a assinar (contrato e nota promissória) e manda tudo numa mensagem só. Cada documento pendente ganhou o botão \"Enviar pelo WhatsApp\". No card do CRM (aba Habilitação), o botão \"Enviar contrato e pedido pelo WhatsApp\" manda os dois e registra no histórico do card. As mensagens saem pelo número com que a pessoa já conversa."
         }
       ]
     },

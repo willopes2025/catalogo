@@ -680,6 +680,34 @@ export class HabilitacaoService implements OnApplicationBootstrap {
     return { pessoaId, maleta: m, documento: d ?? null };
   }
 
+  /**
+   * Manda pelo WhatsApp do sistema, numa mensagem só, o contrato e o pedido (promissória com as peças) para assinar.
+   * Gera o que ainda não existe; o que já foi assinado não vai.
+   */
+  async enviarLinks(leadId: string, d: { contrato: boolean; pedido: boolean }, usuarioId: string) {
+    const l = await this.lead(leadId);
+    const pessoaId = await this.pessoaDoLead(l);
+    if (!pessoaId) throw new BadRequestException('O card ainda não tem cadastro de pessoa.');
+    const docs: { id: string; tipo: string; titulo: string; token: string }[] = [];
+    if (d.contrato) {
+      await this.linkContrato(leadId, usuarioId);
+      const c = await this.contratoAtual(await this.lead(leadId));
+      if (c && c.status === 'pendente') docs.push({ id: c.id, tipo: 'contrato', titulo: 'Contrato', token: c.token });
+    }
+    if (d.pedido) {
+      const p = await this.pedidoAtual(l);
+      if (!p) throw new BadRequestException('Ainda não há pedido (maleta) montado para ela.');
+      await this.linkPedido(leadId, usuarioId);
+      const p2 = await this.pedidoAtual(l);
+      if (p2?.documento && p2.documento.status === 'pendente') docs.push({ id: p2.documento.id, tipo: 'promissoria', titulo: `Pedido nº ${p2.maleta.numero}`, token: p2.documento.token });
+    }
+    if (!docs.length) throw new BadRequestException('Não há nada pendente de assinatura para enviar.');
+    const [pe] = await this.db.select({ nome: pessoas.nome, telefone: pessoas.telefone1 }).from(pessoas).where(eq(pessoas.id, pessoaId));
+    const r = await this.envioDoc.enviarPacote({ pessoaId, telefone: pe?.telefone ?? null, nome: pe?.nome ?? l.titulo, documentos: docs }, usuarioId);
+    await this.crm.evento(leadId, 'sistema', `📤 Enviado pelo WhatsApp: ${docs.map((x) => (x.tipo === 'contrato' ? 'contrato' : x.titulo.toLowerCase())).join(' e ')} para assinar.`, usuarioId);
+    return r;
+  }
+
   /** Gera (se ainda não houver) o link do pedido da candidata: a promissória da maleta, com as peças. Não manda. */
   async linkPedido(leadId: string, usuarioId: string) {
     const p = await this.pedidoAtual(await this.lead(leadId));

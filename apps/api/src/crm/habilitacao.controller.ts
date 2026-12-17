@@ -103,6 +103,14 @@ export class HabilitacaoController {
     return this.svc.linkPedido(id, u.id);
   }
 
+  /** Manda o contrato e/ou o pedido pelo WhatsApp do sistema, numa mensagem só. */
+  @Post('leads/:id/habilitacao/enviar-links')
+  @Permissao('crm', 'editar')
+  enviarLinks(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ contrato: z.boolean().default(true), pedido: z.boolean().default(true) }), body ?? {});
+    return this.svc.enviarLinks(id, d, u.id);
+  }
+
   @Post('leads/:id/habilitacao/contrato/cancelar')
   @Permissao('crm', 'editar')
   cancelarContrato(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
