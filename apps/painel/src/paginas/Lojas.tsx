@@ -141,7 +141,11 @@ function CaixaDoDia({ caixa, aoFechar }: { caixa: any; aoFechar?: () => void }) 
   const atualizar = () => qc.invalidateQueries({ queryKey: ['caixa-atual'] });
   const movimentar = useMutation({ mutationFn: () => api(`/caixas/${caixa.id}/movimento`, { corpo: { tipo: mov.tipo, valor: paraCentavos(mov.valor || '0'), descricao: mov.descricao } }), onSuccess: () => { setMov({ ...mov, valor: '', descricao: '' }); atualizar(); } });
   const fechar = useMutation({ mutationFn: () => api<any>(`/caixas/${caixa.id}/fechar`, { corpo: { contado: Object.fromEntries(formas.map((f) => [f, paraCentavos(contado[f] ?? '0')])), observacao: obs || null } }), onSuccess: () => { atualizar(); aoFechar?.(); } });
-  const dif = formas.reduce((a, f) => a + paraCentavos(contado[f] ?? '0') - caixa.porForma[f], 0);
+  // Diferença só das formas já contadas (campo vazio ainda não conta como zero).
+  const preenchidas = formas.filter((f) => (contado[f] ?? '') !== '');
+  const dif = preenchidas.reduce((a, f) => a + paraCentavos(contado[f]) - caixa.porForma[f], 0);
+  const faltam = formas.length - preenchidas.length;
+  const diasAberto = Math.floor((Date.now() - new Date(caixa.abertoEm).getTime()) / 86_400_000);
   return (
     <div className="grade g2 caixa-dia" style={{ alignItems: 'start' }}>
       <div className="coluna">
@@ -162,14 +166,16 @@ function CaixaDoDia({ caixa, aoFechar }: { caixa: any; aoFechar?: () => void }) 
       </div>
       <div className="cartao coluna">
         <h3>Fechar o caixa</h3>
-        <p className="muted">Conte o dinheiro da gaveta e confira os comprovantes de cada forma.</p>
+        <p className="muted">Conte o dinheiro da gaveta e confira os comprovantes de cada forma. Digite em cada campo o valor que você conferiu (o número cinza é só o esperado).</p>
+        {diasAberto >= 1 && !caixa.dataRetroativa && <div className="aviso alerta" style={{ margin: 0 }}>Este caixa está aberto desde {dataHora(caixa.abertoEm)} ({diasAberto} dia{diasAberto > 1 ? 's' : ''}). O certo é fechar no fim de cada dia.</div>}
         {formas.map((f) => (
           <div key={f} className="flex entre">
             <span style={{ flex: 1 }}>{nomeForma(f)} <span className="muted">(esperado {reais(caixa.porForma[f])})</span></span>
             <input style={{ maxWidth: 130, textAlign: 'right' }} inputMode="decimal" placeholder={centavosParaTexto(caixa.porForma[f])} value={contado[f] ?? ''} onChange={(e) => setContado({ ...contado, [f]: e.target.value })} />
           </div>
         ))}
-        <div className="resumo-linha total"><span>Diferença</span><span style={{ color: dif ? 'var(--erro)' : 'var(--ok)' }}>{reais(dif)}</span></div>
+        {formas.length > 0 && <button type="button" className="botao claro pequeno" style={{ alignSelf: 'flex-start' }} onClick={() => setContado(Object.fromEntries(formas.map((f) => [f, centavosParaTexto(caixa.porForma[f])])))}>Conferi tudo: bate com o esperado</button>}
+        <div className="resumo-linha total"><span>Diferença{faltam ? <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}> (faltam {faltam} forma{faltam > 1 ? 's' : ''})</span> : ''}</span><span style={{ color: dif ? 'var(--erro)' : 'var(--ok)' }}>{reais(dif)}</span></div>
         <Campo rotulo="Observação"><input value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
         {fechar.error && <Erro erro={fechar.error} />}
         <button className="botao" disabled={formas.some((f) => contado[f] === undefined || contado[f] === '') || fechar.isPending} onClick={() => fechar.mutate()}>Fechar caixa</button>

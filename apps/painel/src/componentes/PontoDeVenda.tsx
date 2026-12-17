@@ -6,7 +6,7 @@ import { Campo, Erro } from './ui';
 import { Leitor, type ItemLido } from './Leitor';
 import { apagarRascunho, AvisoRascunho, usarRascunho } from './rascunho';
 
-export const FORMAS: [string, string][] = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito'], ['credito_loja', 'Crédito da cliente'], ['boleto', 'Boleto / crediário']];
+export const FORMAS: [string, string][] = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Cartão de débito'], ['credito', 'Cartão de crédito'], ['credito_loja', 'Crédito da cliente'], ['boleto', 'Boleto / crediário']];
 const MAQUININHAS = ['PagBank', 'Stone', 'InfinitePay'];
 const BANDEIRAS = ['Visa', 'Mastercard', 'Elo', 'Hipercard', 'American Express', 'Outra'];
 

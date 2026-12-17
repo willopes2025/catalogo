@@ -64,6 +64,10 @@
         {
           "area": "Maletas",
           "texto": "Pedidos › Abertos: acima da lista aparece \"Onde estão\", com a quantidade de pedidos em cada etapa (Criada, Aguardando retirada, Em trânsito, Entregue, Voltando, Em conferência). Clique numa etapa para ver só os pedidos dela. Também há a visão \"Quadro por etapa\", com uma coluna por etapa e o total de cada uma, onde dá para mover o pedido de etapa no próprio cartão. A aba Abertos agora traz todos os pedidos abertos (antes parava em 300)."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Fechar o caixa ficou mais claro. A diferença conta só as formas que você já conferiu: o campo vazio não vira mais \"-R$ 299,00\". O novo botão \"Conferi tudo: bate com o esperado\" preenche todas as formas, e aparece um aviso quando o caixa está aberto há mais de um dia. As formas de pagamento passam a aparecer como \"Cartão de crédito\" e \"Cartão de débito\", para não confundir com \"Crédito da cliente\"."
         }
       ]
     },
