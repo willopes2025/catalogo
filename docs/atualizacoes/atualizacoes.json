@@ -76,6 +76,10 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "A tarifa informada ao dar baixa (taxa da maquininha ou do banco) agora vira uma despesa paga pela mesma conta e na mesma data. Ela sai do saldo da conta e entra na DRE como \"Taxas de cartão\" (exemplo: recebeu 663,73 com 19,91 de taxa, então caem 643,82). As baixas antigas que só tinham a tarifa anotada foram acertadas. No estorno, a taxa sai junto. Na baixa, o campo da tarifa mostra quanto cai na conta, e a data de pagamento oferece \"Recebeu no dia do vencimento? Usar esta data\"."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "O código e o link para assinar contrato e promissória agora vão pelo número com que a pessoa já conversa: o último em que ela mandou mensagem (ex.: Comercial Aritana ou Financeiro). Antes, iam sempre pelo primeiro número cadastrado (Comercial Hemilly), com que muitas nunca conversaram, e a mensagem acabava não chegando ou ficando escondida."
         }
       ]
     },
