@@ -93,16 +93,16 @@ export function Maletas() {
   );
   const pagLote = usarSituacoesPagamento(col.pagamento ? (q.data ?? []).map((m) => m.representanteId) : []);
   const situacaoPag = (id: string) => pagLote.data?.[id]?.situacao ?? 'em_dia';
-  const passa = (m: any) => {
-    const tem = (k: string, v: unknown) => !col[k]?.trim() || sem(v).includes(sem(col[k].trim()));
+  const passa = (m: any, c: Record<string, string> = col) => {
+    const tem = (k: string, v: unknown) => !c[k]?.trim() || sem(v).includes(sem(c[k].trim()));
     // Colunas de número aceitam ">10", "<500" ou faixa "100-300"; datas, parte de dd/mm/aaaa.
-    const num = (k: string, v: number) => !col[k]?.trim() || casa(String(v), col[k]);
-    const dia = (k: string, v: string | null | undefined) => !col[k]?.trim() || (v ? data(String(v).slice(0, 10)) : '').includes(col[k].trim());
+    const num = (k: string, v: number) => !c[k]?.trim() || casa(String(v), c[k]);
+    const dia = (k: string, v: string | null | undefined) => !c[k]?.trim() || (v ? data(String(v).slice(0, 10)) : '').includes(c[k].trim());
     return tem('numero', m.numero) && tem('representante', m.representante) && tem('cidade', m.cidade)
       && num('pecas', m.status === 'aberta' ? m.pecas ?? 0 : 0) && num('valor', ((m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0) / 100) && num('vendido', (m.valorVendido ?? 0) / 100)
-      && dia('retirada', m.dataRetirada) && dia('acerto', m.dataLimite) && dia('baixa', m.acertadaEm) && (!col.pagamento || col.pagamento === situacaoPag(m.representanteId))
-      && (!col.entrega || m.entrega === col.entrega) && (!col.etapa || m.etapa === col.etapa) && (!col.prebaixa || (col.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (col.prebaixa === 'sim') === !!m.prebaixa))
-      && (!col.situacao || (col.situacao === 'atrasado' ? m.diasAtraso > 0 : col.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
+      && dia('retirada', m.dataRetirada) && dia('acerto', m.dataLimite) && dia('baixa', m.acertadaEm) && (!c.pagamento || c.pagamento === situacaoPag(m.representanteId))
+      && (!c.entrega || m.entrega === c.entrega) && (!c.etapa || m.etapa === c.etapa) && (!c.prebaixa || (c.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (c.prebaixa === 'sim') === !!m.prebaixa))
+      && (!c.situacao || (c.situacao === 'atrasado' ? m.diasAtraso > 0 : c.situacao === 'em_dia' ? m.status === 'aberta' && !m.diasAtraso : true));
   };
   const ordenarLista = (lista: any[]) => {
     if (!ordemAtual) return lista;
@@ -110,12 +110,18 @@ export function Maletas() {
     return [...lista].sort((a, b) => { const x = f(a), y = f(b); const r = x < y ? -1 : x > y ? 1 : 0; return ordemAtual.desc ? -r : r; });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const linhasFiltradas = useMemo(() => (q.data ?? []).filter(passa), [q.data, col, pagLote.data]);
+  const linhasFiltradas = useMemo(() => (q.data ?? []).filter((m) => passa(m)), [q.data, col, pagLote.data]);
+  // Quantos pedidos abertos em cada etapa (com os outros filtros aplicados, menos o da etapa).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const semFiltroEtapa = useMemo(() => (q.data ?? []).filter((m) => m.status === 'aberta' && passa(m, { ...col, etapa: '' })), [q.data, col, pagLote.data]);
+  const porEtapa = useMemo(() => { const r: Record<string, number> = {}; for (const m of semFiltroEtapa) { const e = m.etapa || 'criada'; r[e] = (r[e] ?? 0) + 1; } return r; }, [semFiltroEtapa]);
+  const [visaoQuadro, setVisaoQuadro] = useState(() => { try { return localStorage.getItem('pedidos.quadro') === '1'; } catch { return false; } });
+  const trocarVisao = (v: boolean) => { setVisaoQuadro(v); try { localStorage.setItem('pedidos.quadro', v ? '1' : '0'); } catch { /* sem armazenamento */ } };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const linhas = useMemo(() => ordenarLista(linhasFiltradas), [linhasFiltradas, ordemAtual?.campo, ordemAtual?.desc]);
   // Exportar: busca a aba inteira (sem o limite da tela) e aplica os mesmos filtros e a mesma ordem.
   const nomeAba: Record<string, string> = { abertas: 'abertos', atrasadas: 'atrasados', vencendo: 'acerto em 7 dias', acertadas: 'baixados', canceladas: 'cancelados' };
-  const obterTodos = async () => ordenarLista((await api<any[]>(`/maletas?${qs}&todos=1`)).filter(passa));
+  const obterTodos = async () => ordenarLista((await api<any[]>(`/maletas?${qs}&todos=1`)).filter((m) => passa(m)));
   const total = linhas.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0);
   const baixados = aba === 'acertadas';
   const totalVendido = linhas.reduce((a, m) => a + (m.valorVendido ?? 0), 0);
@@ -154,8 +160,20 @@ export function Maletas() {
         {(filtrando || periodo || buscaAtiva) && <button type="button" className="botao claro" onClick={() => { setCol({}); setPeriodo(''); setDe(''); setAte(''); setBusca(''); setBuscaAtiva(''); }}>Limpar</button>}
         <BotaoExportar nome={`pedidos-${nomeAba[aba] ?? aba}`} titulo={`Pedidos ${nomeAba[aba] ?? ''}`.trim()} colunas={COLUNAS_PEDIDOS} colunasPdf={COLUNAS_PEDIDOS_PDF} obter={obterTodos} tituloTxt={(m) => `Pedido nº ${m.numero} · ${m.representante}`} rodape={(ls) => `${ls.length} pedido(s) · ${reais(ls.reduce((a, m) => a + (m.status === 'aberta' ? m.valor : m.valorEnviado), 0))} em peças · ${reais(ls.reduce((a, m) => a + (m.valorVendido ?? 0), 0))} vendido`} />
       </form>
+      {aba !== 'acertadas' && aba !== 'canceladas' && q.data && (
+        <div className="flex" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 10px' }}>
+          <span className="muted" style={{ fontSize: 13 }}>Onde estão:</span>
+          <button className={`botao pequeno ${col.etapa ? 'claro' : ''}`} onClick={() => setCol({ ...col, etapa: '' })}>Todas ({semFiltroEtapa.length})</button>
+          {ETAPAS_MALETA.map(([k, n]) => <button key={k} className={`botao pequeno ${col.etapa === k ? '' : 'claro'}`} onClick={() => setCol({ ...col, etapa: col.etapa === k ? '' : k })}>{n} ({porEtapa[k] ?? 0})</button>)}
+          <span style={{ flex: 1 }} />
+          <button className={`botao pequeno ${visaoQuadro ? 'claro' : ''}`} onClick={() => trocarVisao(false)}>Lista</button>
+          <button className={`botao pequeno ${visaoQuadro ? '' : 'claro'}`} onClick={() => trocarVisao(true)}>Quadro por etapa</button>
+        </div>
+      )}
       {faixa && <div className="muted" style={{ fontSize: 13 }}>Período pela {campoTxt}: {faixa[0] ? data(faixa[0]) : 'início'} a {faixa[1] ? data(faixa[1]) : 'hoje'}</div>}
-      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : (
+      {q.isLoading ? <Carregando /> : q.error ? <Erro erro={q.error} /> : visaoQuadro && aba !== 'acertadas' && aba !== 'canceladas' ? (
+        <QuadroEtapas pedidos={ordenarLista(semFiltroEtapa)} abrir={(id) => navegar(`/maletas/${id}`)} />
+      ) : (
         <table className="tabela">
           <thead>
             <tr><Th campo="numero">Nº</Th><Th campo="representante">Representante</Th><Th campo="cidade">Cidade</Th><Th campo="pecas" num>Peças</Th><Th campo="valor" num>Valor</Th>{baixados && <Th campo="vendido" num>Vendido</Th>}{baixados && <th>Pagamento</th>}<Th campo="retirada">Retirada</Th>{baixados ? <Th campo="baixa">Baixado em</Th> : <Th campo="acerto">Acerto até</Th>}<th>Entrega</th><th>Onde está</th><th>Pré-baixa</th><th>Situação</th></tr>
@@ -205,6 +223,39 @@ export function Maletas() {
       )}
       </>}
     </>
+  );
+}
+
+/** Pedidos abertos em colunas, uma por etapa; dá para mudar a etapa no próprio cartão. */
+function QuadroEtapas({ pedidos, abrir }: { pedidos: any[]; abrir: (id: string) => void }) {
+  const qc = useQueryClient();
+  const mover = useMutation({ mutationFn: (x: { id: string; etapa: string }) => api(`/maletas/${x.id}/etapa`, { corpo: { etapa: x.etapa } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['maletas'] }) });
+  const podeMover = pode('maletas', 'editar');
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${ETAPAS_MALETA.length}, minmax(200px, 1fr))`, gap: 10, overflowX: 'auto', alignItems: 'start' }}>
+      {ETAPAS_MALETA.map(([k, n]) => {
+        const lista = pedidos.filter((m) => (m.etapa || 'criada') === k);
+        return (
+          <div key={k} className="cartao" style={{ padding: 10, minHeight: 120, background: 'var(--fundo-suave, #f4efe8)' }}>
+            <div className="flex" style={{ justifyContent: 'space-between', marginBottom: 8 }}><b>{n}</b><span className="muted">{lista.length} · {reais(lista.reduce((a, m) => a + (m.valor ?? 0), 0))}</span></div>
+            {!lista.length && <div className="muted" style={{ fontSize: 12 }}>Nenhum pedido.</div>}
+            {lista.map((m) => (
+              <div key={m.id} className="cartao clicavel" style={{ padding: '8px 10px', marginBottom: 6, cursor: 'pointer' }} onClick={() => abrir(m.id)}>
+                <div className="flex" style={{ justifyContent: 'space-between', gap: 6 }}><b>nº {m.numero}</b><StatusMaleta status={m.status} diasAtraso={m.diasAtraso} /></div>
+                <div style={{ fontSize: 13 }}>{m.representante}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{m.pecas} peças · {reais(m.valor ?? 0)} · acerto até {data(m.dataLimite)}{m.entrega === 'envio' ? ' · envio' : ''}</div>
+                {podeMover && (
+                  <select value={k} disabled={mover.isPending} onClick={(e) => e.stopPropagation()} onChange={(e) => mover.mutate({ id: m.id, etapa: e.target.value })} style={{ marginTop: 6, width: '100%', fontSize: 12, padding: '2px 6px' }} aria-label="Mover para a etapa">
+                    {ETAPAS_MALETA.map(([k2, n2]) => <option key={k2} value={k2}>{k2 === k ? n2 : `Mover para: ${n2}`}</option>)}
+                  </select>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {mover.error && <div style={{ gridColumn: '1 / -1' }}><Erro erro={mover.error} /></div>}
+    </div>
   );
 }
 

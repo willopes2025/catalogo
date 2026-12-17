@@ -117,7 +117,7 @@ export class MaletasController {
       .where(f.length ? and(...f) : undefined)
       .groupBy(maletas.id, pessoas.id)
       .orderBy(aba === 'acertadas' || aba === 'canceladas' ? desc(maletas.numero) : maletas.dataLimite)
-      .limit(todos === '1' ? 50000 : comPeriodo ? 3000 : 300); // todos=1: exportação
+      .limit(todos === '1' ? 50000 : comPeriodo || aba === 'abertas' || aba === 'atrasadas' || aba === 'vencendo' ? 3000 : 300); // todos=1: exportação; abertos vêm todos (contagem por etapa)
   }
 
   @Get('situacao/:representanteId')
