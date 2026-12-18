@@ -16,6 +16,10 @@
         {
           "area": "Produtos e estoque",
           "texto": "A lista de Produtos (antes com o título \"Catálogo\") ganhou a coluna Catálogo: a gestão clica em \"No catálogo\"/\"Fora\" para tirar ou colocar a peça. Novos filtros \"Com estoque / Sem estoque\" e \"No catálogo / Fora\". Dá para marcar várias peças, ou usar o filtro inteiro, e tirar do catálogo ou desativar de uma vez (ex.: filtrar \"Sem estoque\" e \"Desativar todas\"). O botão \"Catálogo\" no topo leva à tela de liberação em lote."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Envio para a Wide Cobranças (Cobrança › Wide Cobranças): o endereço da API agora funciona com ou sem o \"/v1\" no fim; antes, sem ele, o envio dava \"Cannot POST /api/carteira\"."
         }
       ]
     },

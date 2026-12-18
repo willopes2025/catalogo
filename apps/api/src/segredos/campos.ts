@@ -96,7 +96,7 @@ export const INTEGRACOES: Integracao[] = [
     ondeConseguir: 'Chave de API da Aritana no Wide Cobranças (Configurações › Chaves de API), criada pela Wide. O prazo de atraso fica em Cobrança › Wide Cobranças.',
     campos: [
       { nome: 'WIDE_COBRANCAS_CHAVE', rotulo: 'Chave de API', secreto: true, ajuda: 'Começa com wc_' },
-      { nome: 'WIDE_COBRANCAS_URL', rotulo: 'Endereço da API', ajuda: 'Em branco: https://cobrancas.wideic.com/v1' },
+      { nome: 'WIDE_COBRANCAS_URL', rotulo: 'Endereço da API', ajuda: 'Em branco: https://cobrancas.wideic.com (o /v1 entra sozinho)' },
     ],
   },
   {

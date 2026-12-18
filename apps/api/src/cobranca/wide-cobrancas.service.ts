@@ -50,7 +50,10 @@ export class WideCobrancasService implements OnModuleInit, OnModuleDestroy {
   }
 
   private get url() {
-    return (this.segredos.v('WIDE_COBRANCAS_URL')?.trim() || 'https://cobrancas.wideic.com/v1').replace(/\/+$/, '');
+    // Aceita o endereço com ou sem "/v1" (e sem um "/api" colado no fim): a API da Wide Cobranças fica em …/v1/api/….
+    let u = (this.segredos.v('WIDE_COBRANCAS_URL')?.trim() || 'https://cobrancas.wideic.com/v1').replace(/\/+$/, '').replace(/\/api$/, '');
+    if (!/\/v\d+$/.test(u)) u += '/v1';
+    return u;
   }
 
   private async chamar<T>(metodo: 'GET' | 'POST', caminho: string, corpo?: unknown): Promise<T> {
