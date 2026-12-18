@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-17",
+  "atualizadoEm": "2026-12-18",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-18",
+      "itens": [
+        {
+          "area": "Gestão e equipe",
+          "texto": "Buscar pela Assertiva agora só acrescenta e nunca altera o cadastro. Ela preenche apenas os campos vazios (nome, nascimento, RG, gênero, e-mail, telefones 1, 2 e 3). Os telefones e e-mails novos que não cabem nos campos, e todos os endereços encontrados, ficam guardados em \"Outros dados\", somando ao que já estava lá. Ao final, uma mensagem diz o que foi preenchido e o que foi guardado."
+        }
+      ]
+    },
     {
       "data": "2026-12-17",
       "itens": [

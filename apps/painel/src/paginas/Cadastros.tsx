@@ -118,7 +118,7 @@ export function FichaCadastro() {
         <div className="secao">Identificação</div>
         <Campo rotulo="Pessoa"><select value={f.tipoDocumento} onChange={(e) => setF({ ...f, tipoDocumento: e.target.value })} disabled={!editavel || !novo}><option value="cpf">Física (CPF)</option><option value="cnpj">Jurídica (CNPJ)</option></select></Campo>
         {inp('documento', pj ? 'CNPJ' : 'CPF', '', { inputMode: 'numeric' })}
-        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div>}
+        {!pj && tipo === 'cliente' && editavel && <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} atual={f} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div>}
         {inp('nome', pj ? 'Razão social' : 'Nome completo', 'l2')}
         {pj && inp('nomeFantasia', 'Nome fantasia', 'l2')}
         {pj && inp('inscricaoEstadual', 'Inscrição estadual')}

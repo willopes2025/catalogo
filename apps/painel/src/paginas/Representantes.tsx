@@ -298,7 +298,7 @@ export function FichaRepresentante() {
             <div className="secao">Identificação</div>
             {inp('nome', 'Nome completo', { required: true }, 'l2')}
             {inp('documento', 'CPF', { inputMode: 'numeric', placeholder: '000.000.000-00' })}
-            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div> : inp('rg', 'RG')}
+            {editavel ? <div className="campo"><label>&nbsp;</label><BotaoAssertiva cpf={f.documento} camposExtras={f.camposExtras} atual={f} aplicar={(d) => setF({ ...f, ...d })} aoConsultar={setConsultaCpf} /></div> : inp('rg', 'RG')}
             {editavel && inp('rg', 'RG')}
             {inp('nascimento', 'Nascimento', { type: 'date' })}
             <Campo rotulo="Gênero"><select value={f.genero ?? ''} onChange={set('genero')} disabled={!editavel}><option value="">—</option><option>Feminino</option><option>Masculino</option><option>Outro</option></select></Campo>
