@@ -1662,6 +1662,17 @@ test('catálogo e loja online: peça nova fora do catálogo, gestão libera em l
   assert.equal((await ok('GET', `/publico/loja/produtos/${nova.id}`)).disponivel, 1);
   await ok('POST', '/catalogo-gestao/liberar', { filtro: { busca: 'Loja Online E2E' }, liberar: false });
   assert.equal((await chamar('GET', `/publico/loja/produtos/${nova.id}`)).status, 404);
+  // Na lista de Produtos: filtro do catálogo e ações em lote (catálogo e desativar).
+  let lp = await ok('GET', `/produtos?busca=Loja%20Online%20E2E&catalogo=nao&estoque=com`);
+  assert.ok(lp.itens.some((i) => i.id === nova.id && i.exibeCatalogo === false));
+  assert.equal((await ok('POST', '/produtos/lote', { ids: [nova.id], catalogo: true })).alteradas, 1);
+  assert.equal((await ok('GET', `/produtos/${nova.id}`)).exibeCatalogo, true);
+  assert.equal((await ok('POST', '/produtos/lote', { ids: [nova.id], catalogo: false })).alteradas, 1);
+  assert.equal((await ok('GET', `/produtos?busca=Loja%20Online%20E2E&estoque=sem`)).itens.some((i) => i.id === nova.id), false);
+  assert.equal((await ok('POST', '/produtos/lote', { ids: [nova.id], ativo: false })).alteradas, 1);
+  lp = await ok('GET', `/produtos?busca=Loja%20Online%20E2E`);
+  assert.equal(lp.itens.some((i) => i.id === nova.id), false, 'desativada some da lista');
+  assert.equal((await ok('POST', '/produtos/lote', { ids: [nova.id], ativo: true })).alteradas, 1);
 });
 
 test('gamificação: score, pontos automáticos sem duplicar, prêmio, resgate e cancelamento', async () => {

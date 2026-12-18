@@ -54,7 +54,7 @@ export class ProdutosController {
 
   @Get()
   @Permissao('produtos', 'ver')
-  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string, @Query('todos') todos?: string, @Query('porPagina') porPaginaQ?: string, @Query('fCodigo') fCodigo?: string, @Query('fRef') fRef?: string, @Query('fDescricao') fDescricao?: string, @Query('fCategoria') fCategoria?: string, @Query('precoMin') precoMin?: string, @Query('precoMax') precoMax?: string) {
+  async listar(@Query('busca') busca?: string, @Query('categoriaId') categoriaId?: string, @Query('pagina') paginaQ = '1', @Query('inativos') inativos?: string, @Query('localId') localId?: string, @Query('comSaldo') comSaldo?: string, @Query('situacao') situacao?: string, @Query('todos') todos?: string, @Query('porPagina') porPaginaQ?: string, @Query('fCodigo') fCodigo?: string, @Query('fRef') fRef?: string, @Query('fDescricao') fDescricao?: string, @Query('fCategoria') fCategoria?: string, @Query('precoMin') precoMin?: string, @Query('precoMax') precoMax?: string, @Query('estoque') estoqueQ?: string, @Query('catalogo') catalogoQ?: string) {
     const pagina = todos === '1' ? 1 : Math.max(1, Number(paginaQ) || 1);
     const porPagina = todos === '1' || porPaginaQ === 'todas' ? 50000 : [50, 100, 200, 500].includes(Number(porPaginaQ)) ? Number(porPaginaQ) : 50; // todos=1: exportação
     const f: SQL[] = [];
@@ -78,6 +78,12 @@ export class ProdutosController {
     const local = localId && /^[0-9a-f-]{36}$/i.test(localId) ? localId : null;
     const saldoLocal = local ? sql<number>`coalesce((select s.quantidade from ${saldos} s where s.produto_id = ${produtos.id} and s.local_id = ${local}::uuid), 0)::int` : null;
     if (saldoLocal && comSaldo) f.push(sql`${saldoLocal} > 0`);
+    // Estoque fora das maletas (depósitos, lojas): "sem" = zerado ou negativo.
+    const estoqueSql = sql`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo <> 'maleta'),0)`;
+    if (estoqueQ === 'com') f.push(sql`${estoqueSql} > 0`);
+    if (estoqueQ === 'sem') f.push(sql`${estoqueSql} <= 0`);
+    if (catalogoQ === 'sim') f.push(eq(produtos.exibeCatalogo, true));
+    if (catalogoQ === 'nao') f.push(eq(produtos.exibeCatalogo, false));
     const where = f.length ? and(...f) : undefined;
     const itens = await this.db
       .select({
@@ -92,6 +98,7 @@ export class ProdutosController {
         preco: produtos.preco,
         foto: sql<string | null>`${produtos.fotos}->>0`,
         ativo: produtos.ativo,
+        exibeCatalogo: produtos.exibeCatalogo,
         estoque: sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo <> 'maleta'),0)::int`,
         emMaletas: sql<number>`coalesce((select sum(s.quantidade) from ${saldos} s join ${locaisEstoque} l on l.id = s.local_id where s.produto_id = ${produtos.id} and l.tipo = 'maleta'),0)::int`,
         saldoLocal: saldoLocal ?? sql<null>`null`,
@@ -176,6 +183,29 @@ export class ProdutosController {
     const [p] = await this.db.insert(produtos).values({ ...d, exibeCatalogo: libera, ...(libera ? { catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id } : {}), codigoBarras: d.codigoBarras, referencia: d.referencia || d.codigoBarras }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'produto', entidadeId: p.id });
     return p;
+  }
+
+  /** Em lote, na lista de Produtos: tirar/colocar no catálogo (gestão) e desativar/reativar peças. */
+  @Post('lote')
+  @Permissao('produtos', 'editar')
+  async lote(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(z.object({ ids: z.array(z.string().uuid()).min(1, 'Marque as peças').max(50000), catalogo: z.boolean().optional(), ativo: z.boolean().optional() }).refine((x) => x.catalogo !== undefined || x.ativo !== undefined, 'Escolha o que fazer'), body);
+    if (d.catalogo !== undefined && !temPermissao(u.permissoes, 'configuracoes', 'editar')) throw new ForbiddenException('Só a gestão libera ou tira peças do catálogo.');
+    let alteradas = 0;
+    for (let i = 0; i < d.ids.length; i += 1000) {
+      const ids = d.ids.slice(i, i + 1000);
+      if (d.catalogo !== undefined) {
+        const r = await this.db.update(produtos).set({ exibeCatalogo: d.catalogo, catalogoAlteradoEm: new Date(), catalogoAlteradoPor: u.id, atualizadoEm: new Date() }).where(and(inArray(produtos.id, ids), eq(produtos.exibeCatalogo, !d.catalogo))).returning({ id: produtos.id });
+        alteradas += r.length;
+        if (r.length) await this.auditoria.registrar({ usuarioId: u.id, acao: d.catalogo ? 'liberar_catalogo' : 'tirar_catalogo', entidade: 'produto', dados: { quantidade: r.length, ids: r.map((x) => x.id).slice(0, 200) } });
+      }
+      if (d.ativo !== undefined) {
+        const r = await this.db.update(produtos).set({ ativo: d.ativo, atualizadoEm: new Date() }).where(and(inArray(produtos.id, ids), eq(produtos.ativo, !d.ativo))).returning({ id: produtos.id });
+        alteradas += r.length;
+        for (const x of r) await this.auditoria.registrar({ usuarioId: u.id, acao: d.ativo ? 'reativar' : 'inativar', entidade: 'produto', entidadeId: x.id, dados: { ativo: [!d.ativo, d.ativo], lote: true } });
+      }
+    }
+    return { alteradas };
   }
 
   @Patch(':id')
