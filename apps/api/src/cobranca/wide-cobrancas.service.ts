@@ -25,6 +25,8 @@ export const numeroWide = (tituloId: string) => `ARI-${tituloId}`;
  * Integração com a Wide Cobranças: as inadimplentes que passam do prazo vão para a Wide (a gestão confere a lista e envia);
  * a Wide cobra e protesta por lá. Título pago ou cancelado aqui depois do envio é avisado à Wide sozinho.
  */
+const cortar = (v: string | null | undefined, n: number) => (v ? v.trim().slice(0, n) || null : null);
+
 @Injectable()
 export class WideCobrancasService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('WideCobrancas');
@@ -208,9 +210,10 @@ export class WideCobrancasService implements OnModuleInit, OnModuleDestroy {
       return {
         nome: p.nome,
         documento: soDigitos(p.documento ?? ''),
-        email: p.email || null,
+        email: p.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()) ? p.email.trim() : null,
         telefones: [p.telefone1, p.telefone2, p.telefone3].filter((x): x is string => !!x && soDigitos(x).length >= 10),
-        endereco: { cep: p.cep, logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro: p.bairro, cidade: p.cidade, uf: p.uf },
+        // Limites de tamanho da API da Wide Cobranças: corta o excesso em vez de travar o envio de todos.
+        endereco: { cep: cortar(p.cep, 10), logradouro: cortar(p.logradouro, 120), numero: cortar(p.numero, 20), complemento: cortar(p.complemento, 60), bairro: cortar(p.bairro, 60), cidade: cortar(p.cidade, 60), uf: cortar(p.uf, 2) },
         titulos: i.titulos.map((t) => ({ numero: numeroWide(t.id), descricao: t.descricao.slice(0, 300), valorCentavos: t.valor, vencimento: t.vencimento })),
       };
     });
