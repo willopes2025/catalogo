@@ -168,6 +168,10 @@ export class VendasService {
         const c = await this.caixaAberto(d.localId, tx);
         if (!c) throw new BadRequestException('Abra o caixa antes de vender.');
         caixaId = c.id;
+      } else if (d.tipo === 'balcao' && dataVenda && !caixaId) {
+        // Data de outro dia, sem escolher caixa: entra no caixa daquele dia que ainda estiver aberto
+        // (o retroativo do dia, ou o caixa aberto antes dessa data e ainda não fechado).
+        caixaId = (await this.caixaDoDia(tx, d.localId, dataVenda))?.id ?? null;
       }
       let cliente: typeof pessoas.$inferSelect | null = null;
       if (d.clienteId) {
@@ -371,6 +375,36 @@ export class VendasService {
       }
       await this.auditoria.registrar({ usuarioId, acao: 'trocar_data_venda', entidade: 'venda', entidadeId: id, dados: { de: antes, para: data, motivo, titulos: ts.length, caixa } }, tx);
       return { ok: true, de: antes, para: data, caixa };
+    });
+  }
+
+  /** Caixa aberto que cobre o dia: o retroativo daquele dia ou o caixa normal aberto até aquele dia e ainda não fechado. */
+  private async caixaDoDia(tx: Tx, localId: string, dia: string) {
+    const [retro] = await tx.select().from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto'), eq(caixas.dataRetroativa, dia)));
+    if (retro) return retro;
+    const c = await this.caixaAberto(localId, tx);
+    if (c && new Date(c.abertoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10) <= dia) return c;
+    return null;
+  }
+
+  /**
+   * Venda de balcão que ficou fora de caixa (ex.: lançada com a data de ontem): entra no caixa aberto daquele dia,
+   * com os pagamentos dela, para a conferência do fechamento bater. A venda e o financeiro não mudam.
+   */
+  async colocarNoCaixa(id: string, motivo: string, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [v] = await tx.select().from(vendas).where(eq(vendas.id, id)).for('update');
+      if (!v || v.status !== 'concluida') throw new BadRequestException('Venda não encontrada ou cancelada.');
+      if (v.caixaId) throw new BadRequestException('Esta venda já está num caixa.');
+      const dia = new Date(v.criadoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+      const c = await this.caixaDoDia(tx, v.localId, dia);
+      if (!c) throw new BadRequestException(`Não há caixa aberto do dia ${dia.split('-').reverse().join('/')} neste ponto de venda. Abra o caixa daquele dia (Abrir caixa de outro dia) e tente de novo.`);
+      const pags = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
+      for (const p of pags) await tx.insert(caixaMovimentos).values({ caixaId: c.id, tipo: 'venda', forma: p.forma, valor: p.valor, descricao: `Venda nº ${v.numero}`, vendaId: id, usuarioId });
+      await tx.update(vendas).set({ caixaId: c.id }).where(eq(vendas.id, id));
+      const r = { caixaId: c.id, dia, movimentos: pags.map((p) => ({ forma: p.forma, valor: p.valor })), motivo };
+      await this.auditoria.registrar({ usuarioId, acao: 'colocar_venda_no_caixa', entidade: 'venda', entidadeId: id, dados: r }, tx);
+      return r;
     });
   }
 

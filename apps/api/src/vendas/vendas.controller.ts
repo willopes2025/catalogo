@@ -308,6 +308,15 @@ export class VendasController {
     return this.svc.tirarDoCaixa(id, d.motivo, u.id);
   }
 
+  /** Venda de balcão que ficou fora de caixa: entra no caixa aberto do dia dela. */
+  @Post('vendas/:id/colocar-no-caixa')
+  async colocarNoCaixa(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const d = validar(z.object({ motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);
+    const v = await this.svc.obter(id);
+    this.exigir(u, v.tipo, 'editar');
+    return this.svc.colocarNoCaixa(id, d.motivo, u.id);
+  }
+
   @Patch('vendas/:id/data')
   async trocarData(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const d = validar(z.object({ data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida'), motivo: z.string().trim().min(3, 'Informe o motivo').max(300) }), body);

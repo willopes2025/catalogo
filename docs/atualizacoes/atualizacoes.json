@@ -8,6 +8,10 @@
         {
           "area": "Gestão e equipe",
           "texto": "Buscar pela Assertiva agora só acrescenta e nunca altera o cadastro. Ela preenche apenas os campos vazios (nome, nascimento, RG, gênero, e-mail, telefones 1, 2 e 3). Os telefones e e-mails novos que não cabem nos campos, e todos os endereços encontrados, ficam guardados em \"Outros dados\", somando ao que já estava lá. Ao final, uma mensagem diz o que foi preenchido e o que foi guardado."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Frente de caixa: a venda lançada com a data de outro dia agora entra no caixa aberto daquele dia (o caixa retroativo do dia, ou o caixa que estava aberto naquela data e ainda não foi fechado). Antes, ela ficava fora de qualquer caixa e não aparecia no fechamento. A venda de balcão que ficou fora de caixa mostra o quadro \"Fora do caixa\", com o botão \"Colocar no caixa\"."
         }
       ]
     },

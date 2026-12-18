@@ -476,6 +476,7 @@ export function DetalheVenda() {
             {v.pagamentos.map((p: any) => <PagamentoDaVenda key={p.id} p={p} venda={v} />)}
             {v.troco > 0 && <div className="resumo-linha"><span className="muted">Troco</span><span>{reais(v.troco)}</span></div>}
           </div>
+          {ativa && v.tipo === 'balcao' && !v.caixaId && pode('vendas', 'editar') && <ColocarNoCaixa vendaId={id!} />}
           {ativa && <EnviarParaCliente vendaId={id!} />}
           {ativa && !devolvendo && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && v.itens.some((i: any) => i.quantidade > i.devolvida) && <button className="botao claro" onClick={() => setDevolvendo(true)}>Devolver ou trocar peças</button>}
           {ativa && pode(v.tipo === 'balcao' ? 'lojas' : 'vendas', 'editar') && <TrocarData vendaId={id!} dataAtual={v.criadoEm} />}
@@ -495,6 +496,22 @@ export function DetalheVenda() {
 }
 
 /** Manda para a cliente, por WhatsApp e/ou e-mail, o resumo da compra e o link da nota fiscal (quando já emitida). */
+/** Venda de balcão fora de caixa (ex.: lançada com outra data): entra no caixa aberto do dia dela. */
+function ColocarNoCaixa({ vendaId }: { vendaId: string }) {
+  const qc = useQueryClient();
+  const [motivo, setMotivo] = useState('');
+  const colocar = useMutation({ mutationFn: () => api(`/vendas/${vendaId}/colocar-no-caixa`, { corpo: { motivo } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['venda', vendaId] }); qc.invalidateQueries({ queryKey: ['caixa-atual'] }); } });
+  return (
+    <div className="cartao coluna" style={{ gap: 8 }}>
+      <h3 style={{ margin: 0 }}>Fora do caixa</h3>
+      <p className="muted" style={{ margin: 0 }}>Esta venda de balcão não entrou em nenhum caixa, então não aparece no fechamento. Coloque-a no caixa aberto do dia dela.</p>
+      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (ex.: lançada com a data de ontem)" />
+      {colocar.error && <Erro erro={colocar.error} />}
+      {colocar.isSuccess ? <span className="etiqueta ok" style={{ alignSelf: 'flex-start' }}>Colocada no caixa ✓</span> : <button className="botao" style={{ alignSelf: 'flex-start' }} disabled={motivo.trim().length < 3 || colocar.isPending} onClick={() => colocar.mutate()}>Colocar no caixa</button>}
+    </div>
+  );
+}
+
 function EnviarParaCliente({ vendaId }: { vendaId: string }) {
   const previa = useQuery({ queryKey: ['venda-envio', vendaId], queryFn: () => api<{ texto: string; email: string | null; telefone: string | null; temNota: boolean }>(`/vendas/${vendaId}/envio`) });
   const [tel, setTel] = useState<string | null>(null);
