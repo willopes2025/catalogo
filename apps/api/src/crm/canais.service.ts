@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+
+/** Legenda de arquivo no WhatsApp (o limite é 1.024; margem para as variáveis preenchidas). */
+const LEGENDA_MAX = 1000;
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
@@ -692,7 +695,13 @@ export class CanaisService implements OnModuleInit {
     if (!caminho) throw new BadRequestException('O arquivo anexado não foi encontrado.');
     const conteudo = await readFile(caminho);
     const tipo = m.mime.startsWith('image/') ? 'imagem' : m.mime.startsWith('audio/') ? 'audio' : m.mime.startsWith('video/') ? 'video' : 'documento';
-    return this.enviar({ conversaId, tipo, texto: texto?.trim() || null, midia: { conteudo, mime: m.mime, nome: m.nome }, ...extra });
+    const t = texto?.trim() || null;
+    // A legenda do WhatsApp corta em ~1.024 caracteres (e áudio não tem legenda): texto longo vai antes, numa mensagem própria.
+    if (t && (t.length > LEGENDA_MAX || tipo === 'audio')) {
+      await this.enviar({ conversaId, tipo: 'texto', texto: t, ...extra });
+      return this.enviar({ conversaId, tipo, texto: null, midia: { conteudo, mime: m.mime, nome: m.nome }, ...extra });
+    }
+    return this.enviar({ conversaId, tipo, texto: t, midia: { conteudo, mime: m.mime, nome: m.nome }, ...extra });
   }
 
   /** Conversa nova com um telefone qualquer (que pode nem estar no CRM): já fica com quem abriu. */

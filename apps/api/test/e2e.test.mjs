@@ -2376,6 +2376,17 @@ test('CRM: funis, números de WhatsApp, fila de atendimento, chat, conversa inte
   assert.ok(envVideo, 'saiu como vídeo');
   assert.equal(envVideo.corpo.caption, 'Oi Vera, veja o vídeo do app!');
   assert.equal((await chamar('PATCH', `/crm/disparos/${d3.id}/midia`, { midia: null })).status, 400, 'depois de terminar não muda o anexo');
+  // Texto maior que a legenda do WhatsApp: vai antes, numa mensagem, e o vídeo logo depois.
+  const longo = 'Oi {{primeiro_nome}}! ' + 'Vantagem do app. '.repeat(70);
+  const d4 = await ok('POST', '/crm/disparos', { nome: 'Vídeo com texto longo', canalId: qr.id, texto: longo, midia: vid, lista: [{ nome: 'Lara Longo', telefone: '27988776600' }] });
+  await ok('POST', `/crm/disparos/${d4.id}/iniciar`, {});
+  await ok('POST', '/crm/processar');
+  const todos = await sim();
+  const ultTexto = todos.filter((r) => r.caminho.endsWith('/send-text')).pop();
+  const ultVideo = todos.filter((r) => r.caminho.endsWith('/send-video')).pop();
+  assert.ok(ultTexto.corpo.message.startsWith('Oi Lara! Vantagem do app.'), 'texto inteiro numa mensagem');
+  assert.equal(ultVideo.corpo.caption, '', 'vídeo sem legenda cortada');
+  assert.equal((await ok('GET', `/crm/disparos/${d4.id}`)).enviados, 1, 'conta como um envio');
 
   // Revendedoras: cada uma num card, na etapa conforme as maletas.
   await ok('POST', '/crm/revendedoras/sincronizar'); // (a sincronização diária pode já ter rodado no ciclo)
