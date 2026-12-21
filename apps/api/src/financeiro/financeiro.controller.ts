@@ -13,6 +13,7 @@ import { AsaasService } from '../integracoes/asaas.service';
 import { PlanoContasService } from './plano.service';
 import { LancamentosService, tituloSchema } from './lancamentos.service';
 import { baixarTitulo, estornarTarifa } from './baixa';
+import { cancelarTaxaPrevista, cancelarTaxasDosRecebiveis, reabrirTaxaPrevista, taxasPrevistas } from './taxa-maquininha';
 import { ComprovanteService } from './comprovante.service';
 import { buscaNome } from '../comum/busca-nome';
 
@@ -301,6 +302,7 @@ export class FinanceiroController {
     const pode = alvo.filter((t) => t.status === 'aberto' && (!t.origemTipo || t.origemTipo.startsWith('jueri')));
     const bloqueados = alvo.length - pode.length;
     if (pode.length) await this.db.update(titulos).set({ status: 'cancelado' }).where(and(inArray(titulos.id, pode.map((t) => t.id)), eq(titulos.status, 'aberto')));
+    await cancelarTaxasDosRecebiveis(this.db, pode.map((t) => t.id));
     let semAsaas = 0;
     for (const t of pode) if (t.cobrancaExternaId) await this.asaas.cancelarCobranca(t.cobrancaExternaId).catch(() => semAsaas++);
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'cancelar', entidade: 'titulo', dados: { motivo: d.motivo, quantidade: pode.length, ids: pode.map((t) => t.id), total: pode.reduce((a, t) => a + t.valor, 0) } });
@@ -314,6 +316,7 @@ export class FinanceiroController {
     const { motivo } = validar(z.object({ motivo: z.string().trim().min(3, 'Informe o motivo') }), body);
     const [t] = await this.db.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.id, id), eq(titulos.status, 'aberto'))).returning();
     if (!t) throw new BadRequestException('Só títulos em aberto podem ser cancelados.');
+    await cancelarTaxasDosRecebiveis(this.db, [t.id]);
     await this.asaas.cancelarCobranca(t.cobrancaExternaId);
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'cancelar', entidade: 'titulo', entidadeId: id, dados: { motivo, valor: t.valor } });
     return t;
@@ -334,12 +337,14 @@ export class FinanceiroController {
       .where(and(eq(titulos.tipo, 'receber'), eq(titulos.status, 'aberto'), inArray(titulos.formaPagamento, ['debito', 'credito']), ...(limite ? [lte(titulos.vencimento, limite)] : [])))
       .orderBy(asc(titulos.vencimento), asc(titulos.criadoEm))
       .limit(2000);
-    const comMaquininha = itens.map((t) => ({ ...t, maquininha: maquininhaDa(t.descricao) }));
-    const grupos = new Map<string, { chave: string; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string; total: number; ids: string[] }>();
+    const previstas = await taxasPrevistas(this.db, itens.map((t) => t.id));
+    const comMaquininha = itens.map((t) => ({ ...t, maquininha: maquininhaDa(t.descricao), taxaPrevista: previstas.get(t.id) ?? 0 }));
+    const grupos = new Map<string, { chave: string; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string; total: number; taxaPrevista: number; ids: string[] }>();
     for (const t of comMaquininha) {
       const chave = `${t.vencimento}|${t.forma}|${t.maquininha}|${t.empresaId}`;
-      const g = grupos.get(chave) ?? { chave, vencimento: t.vencimento, forma: t.forma!, maquininha: t.maquininha, empresaId: t.empresaId, empresa: t.empresa, total: 0, ids: [] };
+      const g = grupos.get(chave) ?? { chave, vencimento: t.vencimento, forma: t.forma!, maquininha: t.maquininha, empresaId: t.empresaId, empresa: t.empresa, total: 0, taxaPrevista: 0, ids: [] };
       g.total += t.valor;
+      g.taxaPrevista += t.taxaPrevista;
       g.ids.push(t.id);
       grupos.set(chave, g);
     }
@@ -390,6 +395,8 @@ export class FinanceiroController {
       const taxaPb = Math.round((taxa * 10000) / bruto);
       if (taxaPb > 1500 && !d.aceitarDiferenca) throw new BadRequestException(`A diferença é de ${(taxaPb / 100).toFixed(1).replace('.', ',')}% do total, alta para taxa de cartão. Confira o valor ou confirme a diferença.`);
       await tx.update(titulos).set({ status: 'pago', pagoEm: d.recebidoEm, valorPago: sql`${titulos.valor}`, contaId: d.contaId }).where(inArray(titulos.id, ids));
+      // A taxa prevista na venda sai: vale a real, que é a diferença do que caiu.
+      await cancelarTaxaPrevista(tx, ids);
       const lote = randomUUID();
       let despesa = null;
       if (taxa > 0) {
@@ -415,6 +422,7 @@ export class FinanceiroController {
     const r = await this.db.transaction(async (tx) => {
       const [x] = await tx.update(titulos).set({ status: 'aberto', pagoEm: null, valorPago: null, contaId: null, tarifa: null }).where(eq(titulos.id, id)).returning();
       await estornarTarifa(tx, id);
+      await reabrirTaxaPrevista(tx, id);
       return x;
     });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'estornar', entidade: 'titulo', entidadeId: id, dados: { motivo, pagoEm: t.pagoEm, valorPago: t.valorPago } });

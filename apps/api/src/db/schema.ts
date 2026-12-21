@@ -457,6 +457,33 @@ export const contas = pgTable('contas', {
  * As contas de primeiro nível são os grupos da DRE; as demais herdam o grupo da conta-mãe.
  * Conta "calculada" recebe o valor do próprio sistema (vendas, acertos, custo das peças vendidas), não dos títulos.
  */
+/**
+ * Maquininhas de cartão e de Pix por QR Code, cada uma com a conta onde o dinheiro cai, os prazos e as taxas.
+ * Taxas em pontos-base (100 = 1%). Crédito: uma taxa por número de parcelas (1x a 12x), sem e com antecipação.
+ */
+export const maquininhas = pgTable(
+  'maquininhas',
+  {
+    id: id(),
+    nome: text('nome').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    contaId: uuid('conta_id').references(() => contas.id),
+    taxaDebitoPb: integer('taxa_debito_pb').notNull().default(0),
+    prazoDebitoDias: integer('prazo_debito_dias').notNull().default(1),
+    taxaPixPb: integer('taxa_pix_pb').notNull().default(0),
+    /** Com antecipação: todas as parcelas do crédito caem juntas em `prazoAntecipacaoDias`. Sem: uma a cada `prazoCreditoDias`. */
+    antecipacao: boolean('antecipacao').notNull().default(false),
+    prazoCreditoDias: integer('prazo_credito_dias').notNull().default(30),
+    prazoAntecipacaoDias: integer('prazo_antecipacao_dias').notNull().default(1),
+    taxasCreditoPb: jsonb('taxas_credito_pb').$type<number[]>().notNull().default([]),
+    taxasAntecipadoPb: jsonb('taxas_antecipado_pb').$type<number[]>().notNull().default([]),
+    observacao: text('observacao'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => ({ nome: uniqueIndex('maquininhas_nome_uq').on(sql`lower(${t.nome})`) }),
+);
+
 export const planoContas = pgTable(
   'plano_contas',
   {

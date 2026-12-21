@@ -1,4 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, type OnApplicationBootstrap, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { cancelarTaxaPrevista } from '../financeiro/taxa-maquininha';
 import { timingSafeEqual } from 'node:crypto';
 import { and, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
@@ -412,6 +413,7 @@ export class PagBankService implements OnApplicationBootstrap {
         const r = await tx.update(titulos).set({ status: 'pago', pagoEm: m.data, valorPago: sql`${titulos.valor}`, contaId }).where(and(eq(titulos.id, alvo!.id), eq(titulos.status, 'aberto'))).returning({ id: titulos.id });
         if (!r.length) return false;
         await tx.update(pagbankMovimentos).set({ status: 'conciliado', tituloId: alvo!.id, conciliadoEm: new Date() }).where(eq(pagbankMovimentos.id, m.id));
+        await cancelarTaxaPrevista(tx, [alvo!.id]);
         return true;
       });
       if (!ok) continue;
@@ -461,6 +463,7 @@ export class PagBankService implements OnApplicationBootstrap {
     await this.db.transaction(async (tx) => {
       await tx.update(titulos).set({ status: 'pago', pagoEm: m.data, valorPago: t.valor, contaId }).where(eq(titulos.id, t.id));
       await tx.update(pagbankMovimentos).set({ status: 'conciliado', tituloId: t.id, conciliadoEm: new Date() }).where(eq(pagbankMovimentos.id, m.id));
+      await cancelarTaxaPrevista(tx, [t.id]);
       const taxa = t.valor - m.liquido;
       if (taxa > 0) await tx.insert(titulos).values({ empresaId: t.empresaId, tipo: 'pagar', descricao: `Taxa PagBank · ${t.descricao}`.slice(0, 200), categoria: 'Taxas de cartão', ...(await this.plano.daChave('taxas_cartao')), valor: taxa, vencimento: m.data, formaPagamento: 'debito_em_conta', status: 'pago', pagoEm: m.data, valorPago: taxa, contaId, origemTipo: 'conciliacao_pagbank', origemId: null });
     });

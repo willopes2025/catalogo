@@ -7357,3 +7357,86 @@ test('unificar empresas: a "Loja" com o mesmo CNPJ entra na Matriz sem perder la
     await banco.end();
   }
 });
+
+test('maquininhas: cadastro com taxas e prazos; a venda lança a taxa prevista em Contas a pagar, com e sem antecipação, e a conciliação troca pela real', async () => {
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://aritana:aritana@localhost:5432/aritana_teste' });
+  await banco.connect();
+  try {
+    const lista0 = await ok('GET', '/configuracoes/maquininhas');
+    assert.ok(['PagBank', 'Stone', 'InfinitePay'].every((n) => lista0.some((m) => m.nome === n)), 'as da lista antiga viraram cadastro');
+    const conta = (await ok('GET', '/financeiro/contas'))[0];
+    const m = await ok('POST', '/configuracoes/maquininhas', { nome: 'Maq Teste E2E', contaId: conta.id, taxaDebitoPb: 200, prazoDebitoDias: 2, taxaPixPb: 100, prazoCreditoDias: 30, prazoAntecipacaoDias: 1, taxasCreditoPb: [300, 400, 500], taxasAntecipadoPb: [500, 600] });
+    assert.equal((await chamar('POST', '/configuracoes/maquininhas', { nome: 'maq teste e2e' })).status, 400, 'nome repetido');
+    assert.ok((await ok('GET', '/configuracoes/regras-venda')).maquininhas.includes('Maq Teste E2E'), 'aparece na venda');
+    // Edição parcial não apaga as taxas já cadastradas.
+    await ok('PATCH', `/configuracoes/maquininhas/${m.id}`, { observacao: 'contrato 2027' });
+    const m1 = (await ok('GET', '/configuracoes/maquininhas')).find((x) => x.id === m.id);
+    assert.deepEqual(m1.taxasCreditoPb, [300, 400, 500]);
+    assert.equal(m1.taxaDebitoPb, 200);
+
+    const loja = (await ok('GET', '/estoque/locais')).find((l) => l.tipo === 'loja');
+    const p = (await ok('GET', '/produtos')).itens.find((x) => x.preco >= 1000);
+    await ok('POST', '/estoque/entradas', { destinoId: loja.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 4 }] });
+    const venda = (forma, parcelas = 1) => ok('POST', '/vendas', { localId: loja.id, tipo: 'avulsa', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma, valor: p.preco, maquininha: 'Maq Teste E2E', parcelas }] });
+    const hojeSP = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const dias = (d) => Math.round((Date.parse(d) - Date.parse(hojeSP)) / 86400_000);
+    const recebiveis = async (vendaId) => (await banco.query(`select id, valor, vencimento::text, status from titulos where origem_tipo = 'venda' and origem_id = $1 order by parcela`, [vendaId])).rows;
+    const taxas = async (ids) => (await banco.query(`select t.origem_id, t.valor, t.status, t.vencimento::text, t.tipo, pc.chave from titulos t left join plano_contas pc on pc.id = t.plano_conta_id where t.origem_tipo = 'taxa_maquininha' and t.origem_id = any($1)`, [ids])).rows;
+
+    // Sem antecipação, 3x: uma parcela a cada 30 dias, taxa de 3x (5%) em cada uma, em Contas a pagar.
+    const v3 = await venda('credito', 3);
+    const r3 = await recebiveis(v3.id);
+    assert.deepEqual(r3.map((r) => dias(r.vencimento)), [30, 60, 90]);
+    const t3 = await taxas(r3.map((r) => r.id));
+    assert.equal(t3.length, 3);
+    assert.ok(t3.every((t) => t.tipo === 'pagar' && t.status === 'aberto' && t.chave === 'taxas_cartao'));
+    assert.equal(t3.reduce((a, t) => a + t.valor, 0), r3.reduce((a, r) => a + Math.round((r.valor * 500) / 10000), 0));
+    assert.equal(t3.find((t) => t.origem_id === r3[0].id).vencimento, r3[0].vencimento, 'a taxa vence no dia em que o dinheiro cai');
+
+    // Na tela de conciliação aparece o líquido esperado; conciliar troca a prevista pela real.
+    const c = await ok('GET', '/financeiro/cartao');
+    const item = c.itens.find((i) => i.id === r3[0].id);
+    assert.equal(item.taxaPrevista, t3.find((t) => t.origem_id === r3[0].id).valor);
+    const real = item.taxaPrevista + 3;
+    await ok('POST', '/financeiro/cartao/conciliar', { ids: [item.id], valorRecebido: item.valor - real, recebidoEm: c.hoje, contaId: conta.id });
+    const depois = await taxas([item.id]);
+    assert.equal(depois[0].status, 'cancelado', 'a prevista sai');
+    const reais = (await banco.query(`select valor from titulos where tipo = 'pagar' and status = 'pago' and descricao like 'Taxa da maquininha%' order by criado_em desc limit 1`)).rows[0];
+    assert.equal(reais.valor, real, 'entra a taxa real');
+    // Estorno da baixa: a prevista volta.
+    await ok('POST', `/financeiro/titulos/${item.id}/estornar`, { motivo: 'teste' });
+    assert.equal((await taxas([item.id]))[0].status, 'aberto');
+
+    // Com antecipação, 2x: tudo cai em 1 dia, com a taxa da antecipação (6%).
+    await ok('PATCH', `/configuracoes/maquininhas/${m.id}`, { antecipacao: true });
+    const v2 = await venda('credito', 2);
+    const r2 = await recebiveis(v2.id);
+    assert.deepEqual(r2.map((r) => dias(r.vencimento)), [1, 1]);
+    const t2 = await taxas(r2.map((r) => r.id));
+    assert.equal(t2.reduce((a, t) => a + t.valor, 0), r2.reduce((a, r) => a + Math.round((r.valor * 600) / 10000), 0));
+
+    // Débito: prazo e taxa da maquininha. Pix por QR: taxa já paga, na conta da maquininha.
+    const vd = await venda('debito');
+    const rd = await recebiveis(vd.id);
+    assert.equal(dias(rd[0].vencimento), 2);
+    assert.equal((await taxas([rd[0].id]))[0].valor, Math.round((p.preco * 200) / 10000));
+    const vp = await venda('pix');
+    const rp = (await banco.query(`select id, conta_id from titulos where origem_tipo = 'venda' and origem_id = $1`, [vp.id])).rows[0];
+    assert.equal(rp.conta_id, conta.id, 'Pix por QR cai na conta da maquininha');
+    const tp = (await taxas([rp.id]))[0];
+    assert.equal(tp.status, 'pago');
+    assert.equal(tp.valor, Math.round((p.preco * 100) / 10000));
+
+    // Venda cancelada: as taxas previstas saem junto (inclusive a do Pix).
+    await ok('POST', `/vendas/${vp.id}/cancelar`, { motivo: 'teste' });
+    await ok('POST', `/vendas/${vd.id}/cancelar`, { motivo: 'teste' });
+    assert.ok((await taxas([rp.id, rd[0].id])).every((t) => t.status === 'cancelado'));
+
+    // Maquininha sem taxa cadastrada: segue como antes, sem taxa prevista.
+    const vs = await ok('POST', '/vendas', { localId: loja.id, tipo: 'avulsa', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma: 'debito', valor: p.preco, maquininha: 'Stone' }] });
+    assert.equal((await taxas((await recebiveis(vs.id)).map((r) => r.id))).length, 0);
+  } finally {
+    await banco.end();
+  }
+});

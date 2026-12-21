@@ -3,6 +3,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import type { AuditoriaService } from '../comum/auditoria.service';
 import { planoContas, titulos } from '../db/schema';
+import { cancelarTaxaPrevista, confirmarTaxaPrevista } from './taxa-maquininha';
 
 export interface DadosBaixa {
   pagoEm: string;
@@ -44,6 +45,11 @@ export async function baixarTitulo(tx: Tx, id: string, d: DadosBaixa, usuarioId:
     .where(eq(titulos.id, id))
     .returning();
   if (tarifa > 0) await lancarTarifa(tx, baixado);
+  // Recebível de maquininha: com a taxa informada, ela substitui a prevista; sem, a prevista vale e fica paga junto.
+  if (t.tipo === 'receber' && t.origemTipo === 'venda') {
+    if (tarifa > 0) await cancelarTaxaPrevista(tx, [t.id]);
+    else await confirmarTaxaPrevista(tx, baixado);
+  }
   let saldo = null;
   if (parcial) {
     const { id: _i, criadoEm: _c, cobrancaExternaId: _e, cobrancaUrl: _u, pixCopiaCola: _p, cobrancaTipo: _t, cobrancaValor: _v, cobrancaVencimento: _cv, ...resto } = t;

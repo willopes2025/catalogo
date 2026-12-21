@@ -5,10 +5,28 @@ import { DB, type Db } from '../comum/db.module';
 import { Permissao, Usuario, temPermissao, type UsuarioLogado } from '../comum/auth';
 import { centavos, dataISO, validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
-import { caixas, configuracoes, contas, freelancers, locaisEstoque, pessoas, usuarios, vendas } from '../db/schema';
+import { caixas, configuracoes, contas, freelancers, locaisEstoque, maquininhas, pessoas, usuarios, vendas } from '../db/schema';
 import { FORMAS, VendasService } from './vendas.service';
 import { exigirLocalDeVenda, locaisDeVenda } from '../comum/locais-usuario';
 import { EnviarVendaService } from './enviar-venda.service';
+
+/** Taxas em pontos-base (100 = 1%), até 30%. */
+const taxaPb = z.number().int().min(0).max(3000);
+const tabelaTaxas = z.array(taxaPb).max(12);
+const maquininhaSchema = z.object({
+  nome: z.string().trim().min(2, 'Informe o nome da maquininha').max(40),
+  ativo: z.boolean().default(true),
+  contaId: z.string().uuid().nullable().optional(),
+  taxaDebitoPb: taxaPb.default(0),
+  prazoDebitoDias: z.number().int().min(0).max(60).default(1),
+  taxaPixPb: taxaPb.default(0),
+  antecipacao: z.boolean().default(false),
+  prazoCreditoDias: z.number().int().min(0).max(60).default(30),
+  prazoAntecipacaoDias: z.number().int().min(0).max(60).default(1),
+  taxasCreditoPb: tabelaTaxas.default([]),
+  taxasAntecipadoPb: tabelaTaxas.default([]),
+  observacao: z.string().trim().max(500).nullable().optional(),
+});
 
 const vendaSchema = z.object({
   localId: z.string().uuid('Escolha o ponto de venda'),
@@ -404,6 +422,48 @@ export class VendasController {
     await this.db.insert(configuracoes).values({ chave: 'regras_venda', valor: d }).onConflictDoUpdate({ target: configuracoes.chave, set: { valor: d, atualizadoEm: new Date() } });
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'regras_venda', dados: d });
     return d;
+  }
+
+  // ───── Maquininhas: conta, prazos e taxas de cada uma ─────
+
+  @Get('configuracoes/maquininhas')
+  async listarMaquininhas() {
+    return this.db
+      .select({ m: maquininhas, conta: contas.nome })
+      .from(maquininhas)
+      .leftJoin(contas, eq(contas.id, maquininhas.contaId))
+      .orderBy(desc(maquininhas.ativo), asc(maquininhas.nome))
+      .then((r) => r.map((x) => ({ ...x.m, conta: x.conta })));
+  }
+
+  @Post('configuracoes/maquininhas')
+  @Permissao('configuracoes', 'editar')
+  async criarMaquininha(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(maquininhaSchema, body);
+    await this.nomeLivre(d.nome);
+    const [m] = await this.db.insert(maquininhas).values(d).returning();
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'maquininha', entidadeId: m.id, dados: d });
+    return m;
+  }
+
+  /** Vale para as vendas daqui para a frente; o que já foi lançado continua com a taxa e o prazo da época. */
+  @Patch('configuracoes/maquininhas/:id')
+  @Permissao('configuracoes', 'editar')
+  async editarMaquininha(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    // Só os campos que vieram (o zod preencheria os outros com o padrão e apagaria as taxas já cadastradas).
+    const veio = new Set(Object.keys((body ?? {}) as object));
+    const d = Object.fromEntries(Object.entries(validar(maquininhaSchema.partial(), body)).filter(([k]) => veio.has(k))) as Partial<z.infer<typeof maquininhaSchema>>;
+    const [atual] = await this.db.select().from(maquininhas).where(eq(maquininhas.id, id));
+    if (!atual) throw new NotFoundException('Maquininha não encontrada.');
+    if (d.nome && d.nome.toLowerCase() !== atual.nome.toLowerCase()) await this.nomeLivre(d.nome);
+    const [m] = await this.db.update(maquininhas).set({ ...d, atualizadoEm: new Date() }).where(eq(maquininhas.id, id)).returning();
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'maquininha', entidadeId: id, dados: { antes: atual, depois: d } });
+    return m;
+  }
+
+  private async nomeLivre(nome: string) {
+    const [ja] = await this.db.select({ id: maquininhas.id }).from(maquininhas).where(sql`lower(${maquininhas.nome}) = ${nome.toLowerCase()}`);
+    if (ja) throw new BadRequestException(`Já existe uma maquininha chamada "${nome}".`);
   }
 }
 

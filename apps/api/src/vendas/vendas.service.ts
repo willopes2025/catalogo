@@ -1,13 +1,14 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { aplicarPercentual, somarDias } from '@aritana/regras';
 import { DB, type Db } from '../comum/db.module';
 import type { Tx } from '../db/client';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { EstoqueService } from '../estoque/estoque.service';
-import { caixaMovimentos, caixas, configuracoes, contas, creditos, freelancers, usuarios, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
+import { caixaMovimentos, caixas, configuracoes, contas, creditos, maquininhas, freelancers, usuarios, locaisEstoque, movimentos, notasFiscais, pessoas, produtos, saldos, titulos, vendaItens, vendaPagamentos, vendas } from '../db/schema';
 import { hoje } from '../maletas/maletas.service';
 import { PlanoContasService } from '../financeiro/plano.service';
+import { acharMaquininha, cancelarTaxasDosRecebiveis, lancarTaxaPrevista, prazoDa, taxaDa } from '../financeiro/taxa-maquininha';
 
 export const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'credito_loja', 'boleto'] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -53,8 +54,11 @@ export class VendasService {
   constructor(@Inject(DB) private readonly db: Db, private readonly estoque: EstoqueService, private readonly auditoria: AuditoriaService, private readonly plano: PlanoContasService) {}
 
   async regras(tx?: Tx | Db): Promise<RegrasVenda> {
-    const [c] = await (tx ?? this.db).select().from(configuracoes).where(eq(configuracoes.chave, 'regras_venda'));
-    return { ...REGRAS_VENDA_PADRAO, ...((c?.valor as Partial<RegrasVenda>) ?? {}) };
+    const db = tx ?? this.db;
+    const [c] = await db.select().from(configuracoes).where(eq(configuracoes.chave, 'regras_venda'));
+    // As maquininhas vêm do cadastro delas (Configurações › Maquininhas), não mais da lista separada por vírgula.
+    const maqs = await db.select({ nome: maquininhas.nome }).from(maquininhas).where(eq(maquininhas.ativo, true)).orderBy(asc(maquininhas.nome));
+    return { ...REGRAS_VENDA_PADRAO, ...((c?.valor as Partial<RegrasVenda>) ?? {}), maquininhas: maqs.map((m) => m.nome) };
   }
 
   // ───────── Caixa ─────────
@@ -247,7 +251,9 @@ export class VendasService {
   ) {
     for (const p of o.pagamentos) {
       const liquido = p.forma === 'dinheiro' ? p.valor - Math.min(o.troco, p.valor) : p.valor;
-      const contaPix = p.forma === 'pix' ? await contaDoPix(tx, o.empresaId, p.contaId, p.maquininha) : null;
+      // Maquininha cadastrada: prazos de recebimento e taxa prevista dela (cartão e Pix por QR).
+      const maq = p.forma === 'debito' || p.forma === 'credito' || p.forma === 'pix' ? await acharMaquininha(tx, p.maquininha) : null;
+      const contaPix = p.forma === 'pix' ? (!p.contaId && maq?.contaId ? maq.contaId : await contaDoPix(tx, o.empresaId, p.contaId, p.maquininha)) : null;
       await tx.insert(vendaPagamentos).values({ vendaId: o.venda.id, forma: p.forma, valor: liquido, parcelas: p.parcelas ?? 1, maquininha: p.maquininha ?? null, autorizacao: p.autorizacao ?? null, contaId: contaPix, bandeira: p.forma === 'debito' || p.forma === 'credito' ? p.bandeira || null : null });
       if (o.caixaId) await tx.insert(caixaMovimentos).values({ caixaId: o.caixaId, tipo: 'venda', forma: p.forma, valor: liquido, descricao: `Venda nº ${o.venda.numero}`, vendaId: o.venda.id, usuarioId: o.usuarioId });
       if (p.forma === 'credito_loja') {
@@ -260,10 +266,12 @@ export class VendasService {
       const base = Math.floor(liquido / n);
       for (let i = 0; i < n; i++) {
         const valor = base + (i === 0 ? liquido - base * n : 0);
+        const prazoMaq = prazoDa(maq, p.forma, i);
         const venc =
-          p.forma === 'debito' ? somarDias(o.dia, o.regras.prazoDebitoDias) : p.forma === 'credito' ? somarDias(o.dia, o.regras.prazoCreditoDias * (i + 1)) : p.forma === 'boleto' ? somarDias(o.dia, 30 * (i + 1)) : o.dia;
+          prazoMaq !== null ? somarDias(o.dia, prazoMaq)
+          : p.forma === 'debito' ? somarDias(o.dia, o.regras.prazoDebitoDias) : p.forma === 'credito' ? somarDias(o.dia, o.regras.prazoCreditoDias * (i + 1)) : p.forma === 'boleto' ? somarDias(o.dia, 30 * (i + 1)) : o.dia;
         const pago = p.forma === 'dinheiro' || p.forma === 'pix';
-        await tx.insert(titulos).values({
+        const [rec] = await tx.insert(titulos).values({
           empresaId: o.empresaId,
           tipo: 'receber',
           // Cartão: quem paga é a operadora da maquininha, não a cliente.
@@ -282,7 +290,9 @@ export class VendasService {
           contaId: pago ? contaRecebe : null,
           origemTipo: 'venda',
           origemId: o.venda.id,
-        });
+        }).returning();
+        const taxaPb = taxaDa(maq, p.forma, n);
+        if (maq && taxaPb > 0) await lancarTaxaPrevista(tx, rec, maq, taxaPb);
       }
     }
   }
@@ -312,10 +322,20 @@ export class VendasService {
       // As parcelas desta forma no financeiro levam a mesma correção (só dá para saber quais são quando a forma aparece uma vez na venda).
       if (pags.filter((x) => x.forma === p.forma).length === 1) {
         const ts = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, vendaId), eq(titulos.formaPagamento, p.forma)));
+        const trocouMaq = (maquininha ?? '').toLowerCase() !== (p.maquininha ?? '').toLowerCase();
+        const maq = trocouMaq ? await acharMaquininha(tx, maquininha) : null;
+        const dia = new Date(new Date(v.criadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
         for (const t of ts) {
           const n = t.totalParcelas ?? 1;
           const descricao = `Venda nº ${v.numero} · ${NOME_FORMA[p.forma as Forma]}${n > 1 ? ` (${t.parcela}/${n})` : ''}${maquininha ? ` · ${maquininha}` : ''}${bandeira ? ` · ${bandeira}` : ''}`;
-          await tx.update(titulos).set({ descricao, ...(p.forma === 'pix' && t.status === 'pago' ? { contaId } : {}) }).where(eq(titulos.id, t.id));
+          // Outra maquininha: prazo e taxa prevista passam a ser os dela (só no que ainda não caiu).
+          const prazo = trocouMaq && t.status === 'aberto' && cartao ? prazoDa(maq, p.forma, (t.parcela ?? 1) - 1) : null;
+          const [novo] = await tx.update(titulos).set({ descricao, ...(prazo !== null ? { vencimento: somarDias(dia, prazo) } : {}), ...(p.forma === 'pix' && t.status === 'pago' ? { contaId } : {}) }).where(eq(titulos.id, t.id)).returning();
+          if (trocouMaq && (t.status === 'aberto' || p.forma === 'pix')) {
+            await cancelarTaxasDosRecebiveis(tx, [t.id]);
+            const pb = taxaDa(maq, p.forma, n);
+            if (maq && pb > 0) await lancarTaxaPrevista(tx, novo, maq, pb);
+          }
         }
       }
       await this.auditoria.registrar({ usuarioId, acao: 'corrigir_pagamento_venda', entidade: 'venda', entidadeId: vendaId, dados: { forma: p.forma, antes: { maquininha: p.maquininha, bandeira: p.bandeira, contaId: p.contaId }, depois: { maquininha, bandeira, contaId } } }, tx);
@@ -563,6 +583,7 @@ export class VendasService {
         }
         if (caixaAberto) for (const p of pagsAntigos) await tx.insert(caixaMovimentos).values({ caixaId: caixaAberto, tipo: 'cancelamento', forma: p.forma, valor: -p.valor, descricao: `Estorno do pagamento (edição da venda nº ${v.numero})`, vendaId: id, usuarioId });
         await tx.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id), sql`${titulos.status} <> 'cancelado'`));
+        await cancelarTaxasDosRecebiveis(tx, tsAntigos.map((t) => t.id));
         await tx.delete(creditos).where(and(eq(creditos.origemTipo, 'venda'), eq(creditos.origemId, id), sql`${creditos.valor} < 0`));
         await tx.delete(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
         const [loc] = await tx.select({ empresaId: locaisEstoque.empresaId }).from(locaisEstoque).where(eq(locaisEstoque.id, v.localId));
@@ -621,7 +642,8 @@ export class VendasService {
         const pags = await tx.select().from(vendaPagamentos).where(eq(vendaPagamentos.vendaId, id));
         for (const p of pags) await tx.insert(caixaMovimentos).values({ caixaId: v.caixaId, tipo: 'cancelamento', forma: p.forma, valor: -p.valor, descricao: `Cancelamento da venda nº ${v.numero}`, vendaId: id, usuarioId });
       }
-      await tx.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id)));
+      const recs = await tx.update(titulos).set({ status: 'cancelado' }).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, id))).returning({ id: titulos.id });
+      await cancelarTaxasDosRecebiveis(tx, recs.map((r) => r.id));
       await tx.delete(creditos).where(and(eq(creditos.origemTipo, 'venda'), eq(creditos.origemId, id)));
       await tx.update(vendas).set({ status: 'cancelada', canceladaEm: new Date(), motivoCancelamento: motivo }).where(eq(vendas.id, id));
       await this.auditoria.registrar({ usuarioId, acao: 'cancelar', entidade: 'venda', entidadeId: id, dados: { motivo } }, tx);

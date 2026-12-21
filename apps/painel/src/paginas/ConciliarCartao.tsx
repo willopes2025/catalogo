@@ -4,8 +4,8 @@ import { api, pode } from '../api';
 import { data, paraCentavos, pct, reais } from '../formato';
 import { Campo, Carregando, Erro, Indicador } from '../componentes/ui';
 
-interface Item { id: string; descricao: string; valor: number; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string }
-interface Grupo { chave: string; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string; total: number; ids: string[] }
+interface Item { id: string; descricao: string; valor: number; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string; taxaPrevista?: number }
+interface Grupo { chave: string; vencimento: string; forma: string; maquininha: string; empresaId: string; empresa: string; total: number; taxaPrevista?: number; ids: string[] }
 interface Resp { hoje: string; itens: Item[]; grupos: Grupo[]; resumo: { vencido: number; hoje: number; aVencer: number } }
 
 const FORMA: Record<string, string> = { debito: 'Débito', credito: 'Crédito' };
@@ -28,6 +28,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
   const porId = useMemo(() => new Map(q.data?.itens.map((i) => [i.id, i]) ?? []), [q.data]);
   const sel = [...marcados].map((id) => porId.get(id)).filter((x): x is Item => !!x);
   const bruto = sel.reduce((a, t) => a + t.valor, 0);
+  const previsto = sel.reduce((a, t) => a + (t.taxaPrevista ?? 0), 0);
   const empresaSel = sel[0]?.empresaId;
   const valor = recebido ? paraCentavos(recebido) : 0;
   const taxa = valor ? bruto - valor : 0;
@@ -74,7 +75,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
       )}
       {!d.grupos.length ? <div className="cartao vazio">Nenhum recebimento de cartão em aberto.</div> : (
         <table className="tabela">
-          <thead><tr><th style={{ width: 32 }}></th><th>Previsto</th><th>Forma</th><th>Maquininha</th><th>Empresa</th><th className="num">Vendas</th><th className="num">Valor bruto</th></tr></thead>
+          <thead><tr><th style={{ width: 32 }}></th><th>Previsto</th><th>Forma</th><th>Maquininha</th><th>Empresa</th><th className="num">Vendas</th><th className="num">Valor bruto</th><th className="num">Deve cair</th></tr></thead>
           <tbody>
             {d.grupos.map((g) => {
               const todos = g.ids.every((id) => marcados.has(id));
@@ -89,6 +90,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
                   <td>{g.empresa}</td>
                   <td className="num"><button className="botao claro pequeno" onClick={() => { const n = new Set(abertos); aberto ? n.delete(g.chave) : n.add(g.chave); setAbertos(n); }}>{g.ids.length} {aberto ? '▴' : '▾'}</button></td>
                   <td className="num"><b>{reais(g.total)}</b></td>
+                  <td className="num" title={g.taxaPrevista ? `Taxa prevista da maquininha: ${reais(g.taxaPrevista)}` : 'Maquininha sem taxa cadastrada'}>{g.taxaPrevista ? reais(g.total - g.taxaPrevista) : <span className="muted">—</span>}</td>
                 </tr>,
                 ...(aberto
                   ? g.ids.map((id) => {
@@ -98,6 +100,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
                           <td></td>
                           <td colSpan={5}><label className="check"><input type="checkbox" disabled={!editar || outraEmpresa(g)} checked={marcados.has(id)} onChange={(e) => alternar([id], e.target.checked)} /> {t.descricao}</label></td>
                           <td className="num">{reais(t.valor)}</td>
+                          <td className="num muted">{t.taxaPrevista ? reais(t.valor - t.taxaPrevista) : ''}</td>
                         </tr>
                       );
                     })
@@ -111,7 +114,7 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
       {editar && sel.length > 0 && (
         <div className="cartao form" style={{ position: 'sticky', bottom: 10, boxShadow: '0 6px 24px rgba(0,0,0,.12)' }}>
           <div className="secao" style={{ marginTop: 0 }}>{sel.length} recebimento(s) marcado(s) · bruto {reais(bruto)}</div>
-          <Campo rotulo="Valor que caiu na conta (R$)"><input inputMode="decimal" value={recebido} onChange={(e) => { setRecebido(e.target.value); setAceitar(false); }} placeholder={(bruto / 100).toFixed(2).replace('.', ',')} autoFocus /></Campo>
+          <Campo rotulo="Valor que caiu na conta (R$)"><input inputMode="decimal" value={recebido} onChange={(e) => { setRecebido(e.target.value); setAceitar(false); }} placeholder={((bruto - previsto) / 100).toFixed(2).replace('.', ',')} autoFocus /></Campo>
           <Campo rotulo="Data do depósito" ajuda="Em branco = hoje"><input type="date" value={recebidoEm} onChange={(e) => setRecebidoEm(e.target.value)} /></Campo>
           <Campo rotulo="Conta onde caiu" className="l2">
             <select value={conta} onChange={(e) => setContaId(e.target.value)}>
@@ -120,7 +123,8 @@ export function ConciliarCartao({ contas }: { contas: any[] }) {
             </select>
           </Campo>
           <div className="l4" style={{ fontSize: 14 }}>
-            {!valor ? <span className="muted">Digite o valor depositado; a diferença vira a taxa da maquininha.</span>
+            {previsto > 0 && <div className="muted" style={{ fontSize: 13 }}>Pelas taxas cadastradas deve cair <b>{reais(bruto - previsto)}</b> (taxa prevista {reais(previsto)}).{' '}<button type="button" className="botao claro pequeno" onClick={() => setRecebido(((bruto - previsto) / 100).toFixed(2).replace('.', ','))}>Usar este valor</button></div>}
+            {!valor ? <span className="muted">Digite o valor depositado; a diferença vira a taxa da maquininha (e substitui a prevista).</span>
               : taxa < 0 ? <span style={{ color: 'var(--erro)' }}>Caiu {reais(-taxa)} a mais do que o marcado. Falta marcar algum recebimento?</span>
               : <>Taxa da maquininha: <b>{reais(taxa)}</b> ({pct(Math.round((taxa * 10000) / bruto))} do bruto){taxa === 0 ? ' · sem taxa' : ' · será lançada como despesa paga'}</>}
           </div>
