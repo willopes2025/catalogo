@@ -16,6 +16,10 @@
         {
           "area": "Financeiro e fiscal",
           "texto": "Maquininhas com taxas (Configurações › Regras do consignado › Maquininhas): cada maquininha tem a conta onde o dinheiro cai, a taxa do débito e do Pix por QR, e as taxas do crédito de 1x a 12x, sem antecipação (cada parcela cai a cada 30 dias) e com antecipação (tudo cai em X dias). Na venda, a taxa prevista entra sozinha em Contas a pagar, no plano \"Taxas de cartão\", no dia em que o dinheiro deve cair. Em Financeiro › Cartões aparece quanto deve cair, e ao conciliar o depósito a taxa prevista é trocada pela real. Venda cancelada tira a taxa junto."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Importação do Jueri: quando um pedido aberto muda de revendedora no Jueri (ex.: estava no nome \"Aritana\" e foi passado para a cliente), a importação agora troca a consignatária do pedido aqui também, e avisa no relatório para gerar a promissória nova."
         }
       ]
     },

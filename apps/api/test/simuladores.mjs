@@ -229,6 +229,7 @@ http
         jueri.contas = jueri.contas.filter((c) => c.id !== 1); // parcela paga no Jueri
       }
       if (passo === '2') jueri.pedidos = jueri.pedidos.filter((p) => p.id !== 3001); // maleta 45 acertada no Jueri
+      if (passo === '3') jueri.pedidos.find((p) => p.id === 3004).fk_revendedor_id = 502; // pedido 47 passado para outra revendedora
       return responder(res, 200, { ok: true });
     }
     // Fotos do Jueri: PNG e JPEG mínimos de verdade; "quebrada" responde 404.

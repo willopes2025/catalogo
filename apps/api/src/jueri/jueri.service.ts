@@ -1033,7 +1033,7 @@ export class JueriService {
       try {
         const idj = `ped:${ped.id}`;
         abertosJ.add(idj); // continua aberto no Jueri (mesmo que dê problema abaixo, não é encerrado aqui)
-        const [ja] = await tx.select({ id: maletas.id, numero: maletas.numero, localId: maletas.localId, status: maletas.status }).from(maletas).where(eq(maletas.idJueri, idj));
+        const [ja] = await tx.select({ id: maletas.id, numero: maletas.numero, localId: maletas.localId, status: maletas.status, representanteId: maletas.representanteId }).from(maletas).where(eq(maletas.idJueri, idj));
         const repId = (ped.fk_revendedor_id != null ? revs.get(String(ped.fk_revendedor_id)) : undefined) ?? (ped.fk_representante_id != null ? reps.get(String(ped.fk_representante_id)) : undefined);
         if (!repId) {
           if (ped.fk_revendedor_id != null) throw new Error(`revendedor ${ped.fk_revendedor_id} do Jueri não está entre os importados (pode estar excluído lá, ou rode a etapa Pessoas)`);
@@ -1080,7 +1080,18 @@ export class JueriService {
             mexidas.push(ja.numero);
             continue;
           }
-          const mudou = await this.sincronizarItens(tx, ja.id, ja.localId, itens, usuarioId);
+          // A consignatária mudou no Jueri (ex.: pedido feito no nome "Aritana" e passado depois para a revendedora): acompanha.
+          let trocouDona = false;
+          if (ja.representanteId !== repId) {
+            const [de] = await tx.select({ nome: pessoas.nome }).from(pessoas).where(eq(pessoas.id, ja.representanteId));
+            const [para] = await tx.select({ nome: pessoas.nome }).from(pessoas).where(eq(pessoas.id, repId));
+            await tx.update(maletas).set({ representanteId: repId }).where(eq(maletas.id, ja.id));
+            await tx.update(locaisEstoque).set({ nome: `Maleta nº ${ja.numero} · ${para?.nome ?? ''}` }).where(eq(locaisEstoque.id, ja.localId));
+            if (!ex.simular) await this.auditoria.registrar({ usuarioId, acao: 'trocar_consignataria', entidade: 'maleta', entidadeId: ja.id, dados: { de: ja.representanteId, para: repId, motivo: 'Atualização pelo Jueri' } }, tx);
+            pm.avisos.push(`Maleta nº ${ja.numero}: consignatária trocada pelo Jueri (${de?.nome ?? '?'} → ${para?.nome ?? '?'}). Gere a promissória nova no pedido, se precisar.`);
+            trocouDona = true;
+          }
+          const mudou = (await this.sincronizarItens(tx, ja.id, ja.localId, itens, usuarioId)) || trocouDona;
           await tx.update(maletas).set({ dataLimite: dataISO(ped.data_acerto) ?? undefined }).where(eq(maletas.id, ja.id));
           if (mudou) pm.atualizados++;
           else pm.ignorados++;

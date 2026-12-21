@@ -2136,6 +2136,15 @@ test('Jueri na virada: maletas e contas trazidas antes acompanham o que mudou no
   assert.ok(fin.titulos.some((t) => t.valor === 15000 && t.status === 'cancelado'), 'parcela paga no Jueri encerrada aqui');
   assert.ok(ex.partes['Contas a receber'].avisos.some((a) => a.startsWith('1 conta(s) trazidas antes foram pagas')));
 
+  // Pedido passado para outra revendedora no Jueri (ex.: estava no nome "Aritana"): a maleta acompanha.
+  const antesDela = (await ok('GET', `/pessoas/${rev.id}`)).maletas.length;
+  await fetch('http://localhost:3199/__jueri/virada?passo=3', { method: 'POST' });
+  await ok('POST', '/jueri/importar', { simular: false, etapas: ['maletas'], localId: local.id });
+  ex = await esperar();
+  assert.equal(ex.situacao, 'concluida', ex.erro);
+  assert.ok(ex.partes['Maletas abertas'].avisos.some((a) => /consignatária trocada pelo Jueri \(Líder API Jueri → Revendedora API Jueri\)/.test(a)), JSON.stringify(ex.partes['Maletas abertas'].avisos));
+  assert.equal((await ok('GET', `/pessoas/${rev.id}`)).maletas.length, antesDela + 1, 'a maleta passou para a nova consignatária');
+
   await fetch('http://localhost:3199/__jueri/virada?passo=2', { method: 'POST' });
   await ok('POST', '/jueri/importar', { simular: false, etapas: ['maletas'], localId: local.id });
   ex = await esperar();
