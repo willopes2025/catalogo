@@ -20,6 +20,10 @@
         {
           "area": "Maletas",
           "texto": "Importação do Jueri: quando um pedido aberto muda de revendedora no Jueri (ex.: estava no nome \"Aritana\" e foi passado para a cliente), a importação agora troca a consignatária do pedido aqui também, e avisa no relatório para gerar a promissória nova."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Disparo em massa com vídeo (CRM › Automações › Disparos): no disparo novo ou num disparo em rascunho, agendado ou pausado, use \"📎 Anexar vídeo/arquivo\" (vídeo, imagem, áudio ou PDF de até 16 MB); a mensagem vai como legenda. A Ária também passa a mandar, no envio em lote, o vídeo que você anexou na conversa com ela."
         }
       ]
     },

@@ -397,7 +397,9 @@ export class AutomacaoService implements OnModuleInit, OnModuleDestroy {
           // Colunas da planilha: {{coluna}} vira o valor desta linha (o resto o envio já preenche).
           const vars = dest.variaveis ?? {};
           const texto = d.texto && Object.keys(vars).length ? d.texto.replace(/\{\{\s*([\p{L}\w]+)\s*\}\}/gu, (t, k: string) => vars[k.toLowerCase()] ?? t) : d.texto;
-          const m = await this.canais.enviar({ conversaId: cv.id, tipo: d.templateId ? 'template' : 'texto', templateId: d.templateId, texto, disparoId: d.id, leadId: dest.leadId });
+          const m = d.midia?.arquivo && !d.templateId
+            ? await this.canais.enviarComArquivo(cv.id, d.midia, texto, { disparoId: d.id, leadId: dest.leadId })
+            : await this.canais.enviar({ conversaId: cv.id, tipo: d.templateId ? 'template' : 'texto', templateId: d.templateId, texto, disparoId: d.id, leadId: dest.leadId });
           await this.db.update(crmDisparoDestinos).set({ status: 'enviada', mensagemId: m.id, enviadoEm: new Date() }).where(eq(crmDisparoDestinos.id, dest.id));
           await this.db.update(crmDisparos).set({ enviados: sql`${crmDisparos.enviados} + 1` }).where(eq(crmDisparos.id, d.id));
           // Quando ela responder, o agente de IA atende (o especialista escolhido, ou a recepção escolhe).

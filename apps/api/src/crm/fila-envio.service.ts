@@ -230,7 +230,7 @@ export class FilaEnvioService implements OnModuleInit, OnModuleDestroy {
       }
       let erro: string | null = null;
       try {
-        await this.canais.enviarParaTelefone({ canalId: c.id, telefone: tomado.telefone, nome: tomado.nome, texto: tomado.texto, templateId: tomado.templateId });
+        await this.canais.enviarParaTelefone({ canalId: c.id, telefone: tomado.telefone, nome: tomado.nome, texto: tomado.texto, templateId: tomado.templateId, midia: tomado.dados?.midia ?? null });
       } catch (e) {
         erro = (e as Error).message.slice(0, 300);
       }

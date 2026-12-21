@@ -98,6 +98,9 @@ const gatilhoBase = z.object({
 const janelaOk = <T extends { envioInicio?: string | null; envioFim?: string | null }>(s: z.ZodType<T>) => s.refine((g) => !g.envioInicio === !g.envioFim, 'Preencha o início e o fim da janela de envio (ou deixe os dois vazios).').refine((g) => !g.envioInicio || !g.envioFim || g.envioInicio < g.envioFim, 'O fim da janela de envio precisa ser depois do início.');
 const gatilhoSchema = janelaOk(gatilhoBase);
 
+/** Arquivo já enviado por /crm/gatilhos/midia. */
+const midiaDisparo = z.object({ arquivo: z.string().min(3).max(200), mime: z.string().min(3).max(120), nome: z.string().trim().min(1).max(150) });
+
 /**
  * CRM no padrão Kommo/Widezap: funis, cards, conversas com fila de atendimento, vários números de WhatsApp,
  * templates, respostas rápidas, gatilhos e disparos em massa.
@@ -1756,10 +1759,13 @@ export class AtendimentoController {
         etapaDestinoId: uuid.nullable().optional(),
         iaAtivar: z.boolean().default(false),
         iaAgenteId: uuid.nullable().optional(),
+        midia: midiaDisparo.nullable().optional(),
       }),
       body,
     );
     if (d.lista && !d.lista.length) throw new BadRequestException('A lista está vazia.');
+    if (d.midia && (d.templateId || !d.texto)) throw new BadRequestException('O arquivo vai junto da mensagem livre (o texto vira a legenda). Com template, não dá para anexar.');
+    if (d.midia && !this.arquivos.caminhoMidia(d.midia.arquivo)) throw new BadRequestException('Arquivo anexado não encontrado. Anexe de novo.');
     const canal = await this.canais.obter(d.canalId);
     if (!d.templateId && !d.texto) throw new BadRequestException('Escolha um template ou escreva a mensagem.');
     if (canal.tipo === 'oficial' && !d.templateId) throw new BadRequestException('No número oficial, disparo em massa só com template aprovado pela Meta.');
@@ -1824,6 +1830,21 @@ export class AtendimentoController {
     const r = await this.automacao.iniciarDisparo(id, quando ? new Date(quando) : null);
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'disparo', entidade: 'crm_disparo', entidadeId: id, dados: r });
     if (r.status === 'enviando') void this.automacao.ciclo();
+    return r;
+  }
+
+  /** Anexa (ou tira) o arquivo de um disparo que ainda não começou ou está pausado. */
+  @Patch('crm/disparos/:id/midia')
+  @Permissao('crm', 'excluir')
+  async midiaDisparo(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { midia } = validar(z.object({ midia: midiaDisparo.nullable() }), body);
+    const [d] = await this.db.select().from(crmDisparos).where(eq(crmDisparos.id, id));
+    if (!d) throw new NotFoundException('Disparo não encontrado.');
+    if (!['rascunho', 'pausado', 'agendado'].includes(d.status)) throw new BadRequestException('Só dá para mudar o anexo de um disparo em rascunho, agendado ou pausado.');
+    if (midia && (d.templateId || !d.texto)) throw new BadRequestException('O arquivo vai junto da mensagem livre (o texto vira a legenda). Com template, não dá para anexar.');
+    if (midia && !this.arquivos.caminhoMidia(midia.arquivo)) throw new BadRequestException('Arquivo anexado não encontrado. Anexe de novo.');
+    const [r] = await this.db.update(crmDisparos).set({ midia }).where(eq(crmDisparos.id, id)).returning();
+    await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'crm_disparo', entidadeId: id, dados: { midia: midia?.nome ?? null } });
     return r;
   }
 

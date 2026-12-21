@@ -1544,7 +1544,7 @@ export const envioItens = pgTable(
     status: text('status').notNull().default('pendente'),
     erro: text('erro'),
     /** O que fazer ao enviar: registrar na cobrança (usuarioId), títulos e etapa da trilha. */
-    dados: jsonb('dados').$type<{ registrarCobranca?: boolean; usuarioId?: string | null; tituloIds?: string[]; passo?: number; etapa?: string }>().notNull().default({}),
+    dados: jsonb('dados').$type<{ registrarCobranca?: boolean; usuarioId?: string | null; tituloIds?: string[]; passo?: number; etapa?: string; midia?: { arquivo: string; mime: string; nome: string } }>().notNull().default({}),
     enviadoEm: timestamp('enviado_em', { withTimezone: true }),
   },
   (t) => ({ fila: index('envio_itens_fila_idx').on(t.loteId, t.status, t.ordem) }),
@@ -1737,6 +1737,8 @@ export const crmDisparos = pgTable('crm_disparos', {
   /** Quando a pessoa responder, o agente de IA atende (o especialista escolhido, ou a recepção decide). */
   iaAtivar: boolean('ia_ativar').notNull().default(false),
   iaAgenteId: uuid('ia_agente_id').references((): AnyPgColumn => iaAgentes.id, { onDelete: 'set null' }),
+  /** Arquivo que vai junto (vídeo, imagem, áudio ou PDF); o texto vira a legenda. Só no QR code (no oficial vale o template). */
+  midia: jsonb('midia').$type<{ arquivo: string; mime: string; nome: string } | null>(),
 });
 
 export const crmDisparoDestinos = pgTable(

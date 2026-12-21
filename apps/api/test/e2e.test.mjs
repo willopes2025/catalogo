@@ -2364,6 +2364,19 @@ test('CRM: funis, números de WhatsApp, fila de atendimento, chat, conversa inte
   assert.ok((await ok('GET', `/crm/leads?funilId=${cli.id}`)).some((l) => l.titulo === 'Lia Lista'));
   await ok('POST', `/crm/disparos/${d2.id}/cancelar`, {});
 
+  // Disparo com vídeo anexado: o texto vai como legenda; dá para anexar num disparo em rascunho.
+  const vid = await ok('POST', '/crm/gatilhos/midia', { nome: 'App da consultora.mp4', mime: 'video/mp4', base64: Buffer.from('video do disparo').toString('base64') });
+  assert.equal((await chamar('POST', '/crm/disparos', { nome: 'Com template e video', canalId: qr.id, templateId: livre.id, filtro: {}, midia: vid })).status, 400, 'anexo só com mensagem livre');
+  const d3 = await ok('POST', '/crm/disparos', { nome: 'Vídeo do app', canalId: qr.id, texto: 'Oi {{primeiro_nome}}, veja o vídeo do app!', lista: [{ nome: 'Vera Video', telefone: '27988776655' }] });
+  await ok('PATCH', `/crm/disparos/${d3.id}/midia`, { midia: vid });
+  assert.equal((await ok('GET', '/crm/disparos')).find((x) => x.id === d3.id).midia.nome, 'App da consultora.mp4');
+  await ok('POST', `/crm/disparos/${d3.id}/iniciar`, {});
+  await ok('POST', '/crm/processar');
+  const envVideo = (await sim()).filter((r) => r.caminho.endsWith('/send-video')).pop();
+  assert.ok(envVideo, 'saiu como vídeo');
+  assert.equal(envVideo.corpo.caption, 'Oi Vera, veja o vídeo do app!');
+  assert.equal((await chamar('PATCH', `/crm/disparos/${d3.id}/midia`, { midia: null })).status, 400, 'depois de terminar não muda o anexo');
+
   // Revendedoras: cada uma num card, na etapa conforme as maletas.
   await ok('POST', '/crm/revendedoras/sincronizar'); // (a sincronização diária pode já ter rodado no ciclo)
   const doFunil = await ok('GET', `/crm/leads?funilId=${revF.id}`);

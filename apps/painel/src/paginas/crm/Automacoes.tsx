@@ -300,13 +300,14 @@ export function Disparos() {
   const [novo, setNovo] = useState(false);
   const [quando, setQuando] = useState<Record<string, string>>({});
   const acao = useMutation({ mutationFn: ({ id, a, corpo }: { id: string; a: string; corpo?: unknown }) => api(`/crm/disparos/${id}/${a}`, { corpo: corpo ?? {} }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm', 'disparos'] }) });
+  const midiaDisp = useMutation({ mutationFn: ({ id, midia }: { id: string; midia: { arquivo: string; nome: string; mime: string } | null }) => api(`/crm/disparos/${id}/midia`, { metodo: 'PATCH', corpo: { midia } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['crm', 'disparos'] }) });
   const gestor = pode('crm', 'excluir');
   if (q.isLoading) return <Carregando />;
   return (
     <div>
       {gestor && !novo && <button className="botao" style={{ marginBottom: 12 }} onClick={() => setNovo(true)}>+ Novo disparo</button>}
       {novo && <NovoDisparo fechar={() => setNovo(false)} />}
-      {(q.error || acao.error) && <Erro erro={q.error ?? acao.error} />}
+      {(q.error || acao.error || midiaDisp.error) && <Erro erro={q.error ?? acao.error ?? midiaDisp.error} />}
       {!q.data?.length && !novo ? <div className="cartao vazio">Nenhum disparo ainda.</div> : (
         <div className="coluna" style={{ gap: 8 }}>
           {q.data?.map((d) => {
@@ -318,7 +319,7 @@ export function Disparos() {
                 <div className="flex entre" style={{ gap: 10, flexWrap: 'wrap' }}>
                   <div>
                     <b>{d.nome}</b> <span className={`etiqueta ${cls}`}>{nome}</span>
-                    <div className="muted" style={{ fontSize: 13 }}>{d.canal} · {d.template ? `template "${d.template}"` : 'mensagem livre'} · {d.envio ? `${d.envio.intervaloMinS}–${d.envio.intervaloMaxS}s, ${d.envio.inicio}–${d.envio.fim}${d.envio.limiteDiario ? `, até ${d.envio.limiteDiario}/dia` : ''}${d.envio.loteTamanho ? `, lotes de ${d.envio.loteTamanho} (pausa ${d.envio.lotePausaMin} min)` : ''}` : `${d.ritmo}/min`}{d.origem === 'lista' ? ' · lista anexada' : ''}{d.iaAtivar ? ' · IA nas respostas' : ''}{d.status === 'enviando' && d.proximoEm && new Date(d.proximoEm) > new Date() ? ` · próxima ${new Date(d.proximoEm).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{d.agendadoPara ? ` · para ${new Date(d.agendadoPara).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</div>
+                    <div className="muted" style={{ fontSize: 13 }}>{d.canal} · {d.template ? `template "${d.template}"` : d.midia ? `mensagem com 📎 ${d.midia.nome}` : 'mensagem livre'} · {d.envio ? `${d.envio.intervaloMinS}–${d.envio.intervaloMaxS}s, ${d.envio.inicio}–${d.envio.fim}${d.envio.limiteDiario ? `, até ${d.envio.limiteDiario}/dia` : ''}${d.envio.loteTamanho ? `, lotes de ${d.envio.loteTamanho} (pausa ${d.envio.lotePausaMin} min)` : ''}` : `${d.ritmo}/min`}{d.origem === 'lista' ? ' · lista anexada' : ''}{d.iaAtivar ? ' · IA nas respostas' : ''}{d.status === 'enviando' && d.proximoEm && new Date(d.proximoEm) > new Date() ? ` · próxima ${new Date(d.proximoEm).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{d.agendadoPara ? ` · para ${new Date(d.agendadoPara).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</div>
                   </div>
                   {gestor && (
                     <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -328,6 +329,7 @@ export function Disparos() {
                           <button className="botao pequeno" disabled={acao.isPending} onClick={() => acao.mutate({ id: d.id, a: 'iniciar', corpo: { quando: quando[d.id] ? new Date(quando[d.id]).toISOString() : null } })}>{quando[d.id] ? 'Agendar' : d.status === 'pausado' ? 'Continuar' : 'Enviar agora'}</button>
                         </>
                       )}
+                      {['rascunho', 'pausado', 'agendado'].includes(d.status) && !d.templateId && <AnexoAcao midia={d.midia} mudar={(m) => midiaDisp.mutate({ id: d.id, midia: m })} />}
                       {['enviando', 'agendado'].includes(d.status) && <button className="botao claro pequeno" onClick={() => acao.mutate({ id: d.id, a: 'pausar' })}>Pausar</button>}
                       {!['concluido', 'cancelado'].includes(d.status) && <button className="botao perigo pequeno" onClick={() => window.confirm('Cancelar este disparo? Quem ainda não recebeu fica sem receber.') && acao.mutate({ id: d.id, a: 'cancelar' })}>Cancelar</button>}
                     </div>
@@ -365,6 +367,7 @@ function NovoDisparo({ fechar }: { fechar: () => void }) {
   const [verConfig, setVerConfig] = useState(true);
   const [env, setEnv] = useState({ detalhado: true, min: 90, max: 180, limite: '100', inicio: '09:00', fim: '17:00', dias: [1, 2, 3, 4, 5], lotes: true, loteTamanho: 10, lotePausa: 20 });
   const [iaOp, setIaOp] = useState({ usar: false, agenteId: '' });
+  const [midia, setMidia] = useState<{ arquivo: string; nome: string; mime: string } | null>(null);
   const canal = canais.data?.find((c) => c.id === f.canalId);
   const templates = useQuery({ queryKey: ['crm', 'templates', f.canalId], queryFn: () => api<Template[]>(`/crm/templates?canalId=${f.canalId}`), enabled: !!f.canalId });
   const funil = funis.data?.find((x) => x.id === f.funilId);
@@ -400,6 +403,7 @@ function NovoDisparo({ fechar }: { fechar: () => void }) {
           etapaDestinoId: fonte === 'lista' && destino.usar ? destino.etapaId || null : null,
           iaAtivar: iaOp.usar,
           iaAgenteId: iaOp.usar ? iaOp.agenteId || null : null,
+          midia: !f.templateId && midia ? midia : null,
         },
       });
       // Agendado: já fica marcado para a data; senão fica como rascunho para conferir e mandar.
@@ -427,6 +431,12 @@ function NovoDisparo({ fechar }: { fechar: () => void }) {
         </Campo>
       )}
       {f.canalId && canal && canal.tipo !== 'oficial' && !f.templateId && <Campo rotulo="Mensagem" className="l2"><TextoComVariaveis linhas={4} value={f.texto} onChange={(t) => setF({ ...f, texto: t })} variaveis={variaveis} placeholder="Oi {{primeiro_nome}}!… (digite { para ver as variáveis)" /></Campo>}
+      {f.canalId && canal && canal.tipo !== 'oficial' && !f.templateId && (
+        <div className="l4 flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <AnexoAcao midia={midia} mudar={setMidia} />
+          <span className="muted" style={{ fontSize: 12.5 }}>Vídeo, imagem, áudio ou PDF (até 16 MB). A mensagem acima vai como legenda.</span>
+        </div>
+      )}
 
       <div className="secao" style={{ gridColumn: '1 / -1' }}>Para quem</div>
       <div className="l4 flex" style={{ gap: 16, flexWrap: 'wrap' }}>

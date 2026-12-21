@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
@@ -677,11 +678,21 @@ export class CanaisService implements OnModuleInit {
     return r.idExterno;
   }
 
-  async enviarParaTelefone(d: { canalId: string; telefone: string; nome?: string | null; texto: string; templateId?: string | null }) {
+  async enviarParaTelefone(d: { canalId: string; telefone: string; nome?: string | null; texto: string; templateId?: string | null; midia?: { arquivo: string; mime: string; nome: string } | null }) {
     const contato = await this.crm.garantirContato({ telefone: d.telefone, nome: d.nome });
     if (contato.descadastrado) throw new BadRequestException('O contato pediu para não receber mensagens.');
     const cv = await this.garantirConversa(contato.id, d.canalId, 'resolvida');
+    if (d.midia?.arquivo && !d.templateId) return this.enviarComArquivo(cv.id, d.midia, d.texto);
     return this.enviar({ conversaId: cv.id, tipo: d.templateId ? 'template' : 'texto', texto: d.texto, templateId: d.templateId ?? undefined });
+  }
+
+  /** Mensagem com arquivo guardado no sistema (vídeo, imagem, áudio ou PDF); o texto vai como legenda. */
+  async enviarComArquivo(conversaId: string, m: { arquivo: string; mime: string; nome: string }, texto: string | null, extra: { disparoId?: string; leadId?: string | null } = {}) {
+    const caminho = this.arquivos.caminhoMidia(m.arquivo);
+    if (!caminho) throw new BadRequestException('O arquivo anexado não foi encontrado.');
+    const conteudo = await readFile(caminho);
+    const tipo = m.mime.startsWith('image/') ? 'imagem' : m.mime.startsWith('audio/') ? 'audio' : m.mime.startsWith('video/') ? 'video' : 'documento';
+    return this.enviar({ conversaId, tipo, texto: texto?.trim() || null, midia: { conteudo, mime: m.mime, nome: m.nome }, ...extra });
   }
 
   /** Conversa nova com um telefone qualquer (que pode nem estar no CRM): já fica com quem abriu. */

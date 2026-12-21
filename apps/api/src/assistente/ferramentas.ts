@@ -845,7 +845,18 @@ export class FerramentasAssistente {
     canalId: uuid.optional(),
     templateId: uuid.optional().describe('Template aprovado (número oficial)'),
     registrarNaCobranca: z.boolean().optional().describe('Anota o envio no histórico de cobrança de quem tem parcela vencida (padrão: sim)'),
+    anexoDaConversa: uuid.optional().describe('Arquivo que a pessoa anexou nesta conversa (anexoId: vídeo, imagem, áudio ou PDF) para ir junto em cada mensagem; o texto vira a legenda. Só com número por QR code, sem template.'),
   });
+
+  /** Anexo da conversa que vai junto no envio em lote (o texto vira a legenda). */
+  private async anexoDoLote(e: { anexoDaConversa?: string; templateId?: string }, ctx: Contexto, tpl: unknown) {
+    if (!e.anexoDaConversa) return null;
+    if (tpl) throw new BadRequestException('Com template não dá para anexar arquivo: use um número por QR code com mensagem livre.');
+    const [a] = await this.db.select().from(assistenteAnexos).where(and(eq(assistenteAnexos.id, e.anexoDaConversa), eq(assistenteAnexos.usuarioId, ctx.usuario.id)));
+    if (!a || !this.arquivos.caminhoMidia(a.arquivo)) throw new BadRequestException('O arquivo anexado não foi encontrado. Anexe de novo na conversa.');
+    if (a.tamanho > 16_000_000) throw new BadRequestException('O arquivo passa de 16 MB, o limite do WhatsApp.');
+    return { arquivo: a.arquivo, mime: a.mime, nome: a.nome };
+  }
 
   private async montarLote(e: z.infer<FerramentasAssistente['loteSchema']>, ctx: Contexto) {
     const canal = await this.escolherCanal(ctx.usuario, e.canalId);
@@ -876,14 +887,15 @@ export class FerramentasAssistente {
       itens.push({ pessoaId: p.id, nome: p.nome, telefone: p.telefone, texto, problema });
     }
     const faltando = ids.length - ps.length;
-    return { canal, tpl, itens, faltando, dividas };
+    const midia = await this.anexoDoLote(e, ctx, tpl);
+    return { canal, tpl, itens, faltando, dividas, midia };
   }
 
   private enviarWhatsappEmLote(): Ferramenta {
     return {
       nome: 'enviar_whatsapp_em_lote',
       descricao:
-        'Envia a mesma mensagem (com as variáveis preenchidas por pessoa) para várias pessoas pelo WhatsApp. Entra na fila de envio do número: sai uma mensagem por vez, com o intervalo e o horário configurados no número (para não ser bloqueado); dá para pausar, retomar e cancelar na tela. Ex.: cobrança de inadimplentes, aviso de acerto, campanha para revendedoras.',
+        'Envia a mesma mensagem (com as variáveis preenchidas por pessoa) para várias pessoas pelo WhatsApp. Entra na fila de envio do número: sai uma mensagem por vez, com o intervalo e o horário configurados no número (para não ser bloqueado); dá para pausar, retomar e cancelar na tela. Ex.: cobrança de inadimplentes, aviso de acerto, campanha para revendedoras. Para mandar um vídeo, imagem, áudio ou PDF que a pessoa anexou nesta conversa junto em cada mensagem, passe anexoDaConversa (o texto vira a legenda).',
       schema: this.loteSchema,
       risco: 'confirmar',
       segundoPlano: true,
@@ -895,7 +907,7 @@ export class FerramentasAssistente {
           const validos = l.itens.filter((i) => !i.problema).length;
           if (!validos) return { resumo: '', impedimento: 'Nenhuma das pessoas tem telefone válido (ou estão fora da carteira de quem pediu).' };
           return {
-            resumo: `Enviar para ${validos} pessoa(s) pelo número "${l.canal.nome}"${l.tpl ? ` com o template "${l.tpl.nome}"` : ''}. ${ritmoDoNumero(l.canal, validos)}${l.itens.length - validos ? ` ${l.itens.length - validos} ficam de fora (veja o motivo na lista).` : ''}${l.faltando ? ` ${l.faltando} id(s) não encontrado(s).` : ''}`,
+            resumo: `Enviar para ${validos} pessoa(s) pelo número "${l.canal.nome}"${l.tpl ? ` com o template "${l.tpl.nome}"` : ''}${l.midia ? `, com o arquivo "${l.midia.nome}" (o texto vai como legenda)` : ''}. ${ritmoDoNumero(l.canal, validos)}${l.itens.length - validos ? ` ${l.itens.length - validos} ficam de fora (veja o motivo na lista).` : ''}${l.faltando ? ` ${l.faltando} id(s) não encontrado(s).` : ''}`,
             previa: l.itens,
           };
         } catch (err) {
@@ -912,7 +924,7 @@ export class FerramentasAssistente {
           titulo: `Envio pelo assistente (${validos.length} pessoa(s))`,
           criadoPor: ctx.usuario.id,
           acaoId: ctx.acaoId ?? null,
-          itens: validos.map((i) => ({ pessoaId: i.pessoaId, nome: i.nome, telefone: i.telefone!, texto: i.texto, templateId: l.tpl?.id ?? null, dados: { registrarCobranca: e.registrarNaCobranca !== false && l.dividas.has(i.pessoaId), usuarioId: ctx.usuario.id } })),
+          itens: validos.map((i) => ({ pessoaId: i.pessoaId, nome: i.nome, telefone: i.telefone!, texto: i.texto, templateId: l.tpl?.id ?? null, dados: { ...(l.midia ? { midia: l.midia } : {}), registrarCobranca: e.registrarNaCobranca !== false && l.dividas.has(i.pessoaId), usuarioId: ctx.usuario.id } })),
         });
         await this.auditoria.registrar({ usuarioId: ctx.usuario.id, acao: 'assistente_whatsapp_lote', entidade: 'envio_lote', entidadeId: lote.id, dados: { canalId: l.canal.id, pessoas: validos.length } });
         const foraDaLista = l.itens.filter((i) => i.problema).map((i) => ({ nome: i.nome, erro: i.problema! }));
