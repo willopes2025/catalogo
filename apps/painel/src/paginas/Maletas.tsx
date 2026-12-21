@@ -98,7 +98,7 @@ export function Maletas() {
     // Colunas de número aceitam ">10", "<500" ou faixa "100-300"; datas, parte de dd/mm/aaaa.
     const num = (k: string, v: number) => !c[k]?.trim() || casa(String(v), c[k]);
     const dia = (k: string, v: string | null | undefined) => !c[k]?.trim() || (v ? data(String(v).slice(0, 10)) : '').includes(c[k].trim());
-    return tem('numero', m.numero) && tem('representante', m.representante) && tem('cidade', m.cidade)
+    return (tem('numero', m.numero) || (!!m.numeroJueri && tem('numero', m.numeroJueri))) && tem('representante', m.representante) && tem('cidade', m.cidade)
       && num('pecas', m.status === 'aberta' ? m.pecas ?? 0 : 0) && num('valor', ((m.status === 'aberta' ? m.valor : m.valorEnviado) ?? 0) / 100) && num('vendido', (m.valorVendido ?? 0) / 100)
       && dia('retirada', m.dataRetirada) && dia('acerto', m.dataLimite) && dia('baixa', m.acertadaEm) && (!c.pagamento || c.pagamento === situacaoPag(m.representanteId))
       && (!c.entrega || m.entrega === c.entrega) && (!c.etapa || m.etapa === c.etapa) && (!c.prebaixa || (c.prebaixa === 'pago' ? !!m.prebaixaPagaEm : (c.prebaixa === 'sim') === !!m.prebaixa))
@@ -199,7 +199,7 @@ export function Maletas() {
             {!linhas.length && <tr><td colSpan={baixados ? 13 : 11} className="vazio">Nenhum pedido{faixa || filtrando || buscaAtiva ? ' com esses filtros' : ' nesta aba'}.</td></tr>}
             {linhas.map((m) => (
               <tr key={m.id} className="clicavel" onClick={() => navegar(`/maletas/${m.id}`)}>
-                <td><b>{m.numero}</b></td>
+                <td><b>{m.numero}</b>{m.numeroJueri ? <div className="muted" style={{ fontSize: 11, whiteSpace: 'nowrap' }} title="Número deste pedido no Jueri">Jueri {m.numeroJueri}</div> : null}</td>
                 <td>{m.representante}</td>
                 <td>{m.cidade ?? '—'}</td>
                 <td className="num">{m.status === 'aberta' ? m.pecas : '—'}</td>

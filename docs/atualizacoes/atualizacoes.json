@@ -8,6 +8,10 @@
         {
           "area": "Vendas e loja",
           "texto": "App da consultora revisado: agora dá para entrar com o CPF (antes o campo só aceitava e-mail); quem usa o app toda semana não precisa mais pedir código a cada 30 dias; o menu de baixo ocupa a tela toda; foto que não carrega não aparece quebrada; a venda não deixa passar a mesma peça repetida além do que há na maleta nem peça fora do catálogo; o pedido de horário do acerto não aceita data passada."
+        },
+        {
+          "area": "Maletas",
+          "texto": "Pedidos que vieram do Jueri com outro número: a lista de Pedidos agora mostra \"Jueri 874\" embaixo do número daqui, e buscar pelo número do Jueri (na busca ou no filtro da coluna Nº) encontra o pedido."
         }
       ]
     },

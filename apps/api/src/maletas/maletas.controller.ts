@@ -84,12 +84,15 @@ export class MaletasController {
     if (representanteId) f.push(eq(maletas.representanteId, representanteId));
     if (busca?.trim()) {
       const n = Number(busca);
-      f.push(or(buscaNome([pessoas.nome], busca), ...(Number.isInteger(n) && n > 0 ? [eq(maletas.numero, n)] : []))!);
+      // Pelo número daqui ou pelo número que o pedido tinha no Jueri (alguns vieram com outro número).
+      f.push(or(buscaNome([pessoas.nome], busca), ...(Number.isInteger(n) && n > 0 ? [eq(maletas.numero, n), sql`${maletas.observacaoInterna} ~ ${`Pedido nº ${n} no Jueri`}`] : []))!);
     }
     return this.db
       .select({
         id: maletas.id,
         numero: maletas.numero,
+        // Número do pedido no Jueri, só quando é diferente do daqui.
+        numeroJueri: sql<number | null>`nullif((substring(${maletas.observacaoInterna} from 'Pedido nº ([0-9]{1,9}) no Jueri'))::int, ${maletas.numero})`,
         representante: pessoas.nome,
         representanteId: pessoas.id,
         cidade: pessoas.cidade,
