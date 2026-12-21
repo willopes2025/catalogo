@@ -148,6 +148,12 @@ export class HabilitacaoController {
     return { gestao: await this.svc.podeGestao(u) };
   }
 
+  @Post('leads/:id/habilitacao/voltar-liberado')
+  @Permissao('crm', 'editar')
+  voltarLiberado(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.voltarParaLiberado(id, u);
+  }
+
   @Post('leads/:id/habilitacao/aprovar-final')
   @Permissao('crm', 'editar')
   aprovarFinal(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {

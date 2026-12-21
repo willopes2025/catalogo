@@ -1470,6 +1470,11 @@ test('habilitação da candidata: aprovação comercial, documentos com nome, re
     assert.equal(depois.status, 'ganho');
     h = await ok('GET', `/crm/leads/${card.id}/habilitacao`);
     assert.ok(h.final?.por);
+    // Card já aprovado que foi movido para trás: volta para o pedido liberado sem aprovar de novo.
+    await ok('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovacao_final').id });
+    assert.equal((await chamar('PATCH', `/crm/leads/${card.id}`, { etapaId: etapa('aprovada').id })).status, 400, 'arrastando continua travado');
+    await ok('POST', `/crm/leads/${card.id}/habilitacao/voltar-liberado`, {});
+    assert.equal((await ok('GET', `/crm/leads/${card.id}`)).etapaId, etapa('aprovada').id);
     await ok('POST', '/crm/habilitacao/lembretes', {});
   } finally {
     await ok('PUT', '/configuracoes/chave/habilitacao', { ...cfg0, ativo: false });

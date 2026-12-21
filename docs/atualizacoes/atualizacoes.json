@@ -24,6 +24,10 @@
         {
           "area": "CRM e WhatsApp",
           "texto": "Disparo em massa com vídeo (CRM › Automações › Disparos): no disparo novo ou num disparo em rascunho, agendado ou pausado, use \"📎 Anexar vídeo/arquivo\" (vídeo, imagem, áudio ou PDF de até 16 MB); a mensagem vai como legenda. A Ária também passa a mandar, no envio em lote, o vídeo que você anexou na conversa com ela."
+        },
+        {
+          "area": "CRM e WhatsApp",
+          "texto": "Recrutamento: card que já teve a aprovação final e foi movido para trás agora volta para \"Pedido liberado para envio\" pelo botão \"Mover para pedido liberado\" (na janela que abre ao arrastar), sem precisar aprovar de novo."
         }
       ]
     },

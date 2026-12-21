@@ -824,6 +824,19 @@ export class HabilitacaoService implements OnApplicationBootstrap {
 
   // ───────────── Aprovação final (libera o pedido) ─────────────
 
+  /** Já teve a aprovação final e o card saiu da etapa (moveram para trás): volta para "Pedido liberado" sem aprovar de novo. */
+  async voltarParaLiberado(leadId: string, u: UsuarioLogado) {
+    const [h] = await this.db.select({ finalEm: habilitacoes.finalEm }).from(habilitacoes).where(eq(habilitacoes.leadId, leadId));
+    if (!h?.finalEm) throw new BadRequestException('Este card ainda não teve a aprovação final.');
+    const l = await this.lead(leadId);
+    const alvo = await this.etapaChave(l.funilId, 'aprovada');
+    if (!alvo) throw new BadRequestException('O funil não tem a etapa de pedido liberado.');
+    if (alvo.id === l.etapaId) return { ok: true };
+    await this.irPara(leadId, 'aprovada', u.id);
+    await this.crm.evento(leadId, 'sistema', `↩️ ${u.nome} voltou o card para "${alvo.nome}" (aprovação final já feita antes).`, u.id);
+    return { ok: true };
+  }
+
   async aprovarFinal(leadId: string, u: UsuarioLogado) {
     if (!(await this.podeJuridico(u))) throw new ForbiddenException('Só o jurídico dá a aprovação final (Configurações › Habilitação).');
     const l = await this.lead(leadId);

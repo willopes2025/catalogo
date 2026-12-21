@@ -365,7 +365,7 @@ export function Aprovar({ leadId, nome, fechar }: { leadId: string; nome: string
               </>
             ) : <p className="muted">Só o comercial aprova esta etapa.</p>
           ) : h.final ? (
-            <p className="muted">Já aprovada por {h.final.por}.</p>
+            <p className="muted">Já aprovada por {h.final.por}. Se o card saiu de "Pedido liberado para envio", use o botão abaixo para voltar com ele, sem aprovar de novo.</p>
           ) : !h.completo ? (
             <div className="aviso alerta">A documentação ainda não está completa{h.pendencias.length ? <>:<ul>{h.pendencias.map((p) => <li key={p}>{p.replace(/^• /, '')}</li>)}</ul></> : h.aConferir ? ` (${h.aConferir} documento(s) para conferir).` : '.'}</div>
           ) : h.contrato?.status !== 'assinado' ? (
@@ -377,6 +377,7 @@ export function Aprovar({ leadId, nome, fechar }: { leadId: string; nome: string
           <div className="flex" style={{ marginTop: 12, flexWrap: 'wrap' }}>
             {!comercialFeito && h.podeComercial && <button className="botao" disabled={passo.isPending} onClick={() => passo.mutate(`/crm/leads/${leadId}/habilitacao/aprovar-comercial`)}>Aprovar (comercial)</button>}
             {comercialFeito && !h.final && h.completo && h.contrato?.status === 'assinado' && h.podeJuridico && <button className="botao" disabled={passo.isPending} onClick={() => passo.mutate(`/crm/leads/${leadId}/habilitacao/aprovar-final`)}>Aprovar e liberar pedido</button>}
+            {comercialFeito && h.final && <button className="botao" disabled={passo.isPending} onClick={() => passo.mutate(`/crm/leads/${leadId}/habilitacao/voltar-liberado`)}>Mover para pedido liberado</button>}
             <button className="botao claro" onClick={verCard}>Abrir documentos do card</button>
             <button className="botao claro" onClick={fechar}>Voltar</button>
           </div>
