@@ -151,11 +151,22 @@ export class ConsultoraService {
   async lancarVenda(rep: string, d: NovaVenda) {
     await this.clienteDela(rep, d.clienteId);
     const pecas = await this.pecasParaVender(rep);
-    const ids = d.itens.map((i) => i.produtoId);
-    const prods = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao, preco: produtos.preco, ativo: produtos.ativo }).from(produtos).where(inArray(produtos.id, ids));
-    const itens = d.itens.map((i) => {
+    // A mesma peça repetida no pedido vira uma linha só (senão a conferência da maleta deixaria passar mais do que há).
+    const juntos = new Map<string, NovaVenda['itens'][number]>();
+    for (const i of d.itens) {
+      const k = `${i.produtoId}:${i.origem}`;
+      const j = juntos.get(k);
+      if (j) j.quantidade += i.quantidade;
+      else juntos.set(k, { ...i });
+    }
+    const pedidos = [...juntos.values()];
+    const ids = pedidos.map((i) => i.produtoId);
+    const prods = await this.db.select({ id: produtos.id, referencia: produtos.referencia, descricao: produtos.descricao, preco: produtos.preco, ativo: produtos.ativo, exibeCatalogo: produtos.exibeCatalogo }).from(produtos).where(inArray(produtos.id, ids));
+    const itens = pedidos.map((i) => {
       const p = prods.find((x) => x.id === i.produtoId);
       if (!p || !p.ativo) throw new BadRequestException('Peça indisponível.');
+      // Da matriz só sai o que está liberado no catálogo e tem preço.
+      if (i.origem === 'matriz' && (!p.exibeCatalogo || p.preco <= 0)) throw new BadRequestException(`"${p.descricao}" não está disponível no catálogo da Aritana.`);
       if (i.origem === 'maleta') {
         const m = pecas.maleta.find((x) => x.produtoId === i.produtoId);
         if (!m || m.disponivel < i.quantidade) throw new BadRequestException(`"${p.descricao}" não tem ${i.quantidade} na sua maleta.`);
@@ -209,6 +220,7 @@ export class ConsultoraService {
       return this.recebidoPorFora(p.tituloId, null);
     }
     if (v.status === 'cancelada') throw new BadRequestException('Venda cancelada.');
+    if (!v.parcelas.some((p) => p.numero === numero)) throw new NotFoundException('Parcela não encontrada.');
     const parcelas = v.parcelas.map((p) => (p.numero === numero ? { ...p, pagoEm: pago ? hoje() : null } : p));
     const quitada = parcelas.every((p) => p.pagoEm);
     await this.db.update(consultoraVendas).set({ parcelas, status: quitada ? 'quitada' : 'aberta' }).where(eq(consultoraVendas.id, id));

@@ -148,7 +148,7 @@ test('acerto com 10 dias de atraso, parcelado em 2, com peça perdida', async ()
   const a = ctx.det.itens.find((i) => i.codigoBarras === ctx.prods[0].codigoBarras);
   const c = ctx.det.itens.find((i) => i.codigoBarras === ctx.prods[2].codigoBarras);
   const dados = {
-    forma: 'prazo', modalidade: 'presencial', dataAcerto: '2026-11-10', parcelas: 2, primeiroVencimento: '2026-11-20', formaPagamento: 'boleto',
+    forma: 'prazo', modalidade: 'presencial', dataAcerto: '2026-11-10', parcelas: 2, primeiroVencimento: new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10), formaPagamento: 'boleto',
     itens: [
       { produtoId: a.produtoId, vendida: 2, devolvida: 1, perdida: 0 },
       { produtoId: c.produtoId, vendida: 0, devolvida: 0, perdida: 1 },
@@ -6299,6 +6299,12 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   const total = item.preco;
   const p1 = Math.floor(total / 2);
   assert.equal((await chamar('POST', '/portal/vendas', { clienteId: cli.id, itens: [{ produtoId: item.produtoId, quantidade: 1, origem: item.origem }], forma: 'prazo', parcelas: [{ valor: 1, vencimento: mais(30) }], entrega: 'retirar' })).status, 400, 'parcelas precisam somar o total');
+  // A mesma peça repetida no pedido soma: não deixa vender mais do que há na maleta.
+  if (item.origem === 'maleta') {
+    const repetida = Array.from({ length: pecas.maleta[0].disponivel + 1 }, () => ({ produtoId: item.produtoId, quantidade: 1, origem: 'maleta' }));
+    assert.equal((await chamar('POST', '/portal/vendas', { clienteId: cli.id, itens: repetida, forma: 'avista' })).status, 400, 'peça repetida não passa do que há na maleta');
+  }
+  assert.equal((await chamar('POST', `/portal/vendas/${cli.id}/parcelas/1`, { pago: true })).status, 404);
   const v = await ok('POST', '/portal/vendas', { clienteId: cli.id, itens: [{ produtoId: item.produtoId, quantidade: 1, origem: item.origem }], forma: 'prazo', parcelas: [{ valor: p1, vencimento: mais(30) }, { valor: total - p1, vencimento: mais(60) }], entrega: 'retirar' });
   assert.equal(v.status, 'aberta');
   const cs = await ok('GET', '/portal/clientes');
@@ -6316,6 +6322,8 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   assert.equal(cob.split, false, 'conta Asaas ainda não aprovada: vai como crédito');
   const venda = (await ok('GET', '/portal/vendas')).find((x) => x.id === v.id);
   assert.equal(venda.status, 'em_cobranca');
+  const euApp = await ok('GET', '/portal/eu');
+  assert.equal(euApp.sessaoNova, undefined, 'sessão nova não é trocada à toa');
   const garantia = await ok('POST', '/portal/garantias', { referencia: 'peça-sem-cadastro-123', defeito: 'A pedra soltou com uma semana de uso', clienteId: cli.id, fotos: [Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex').toString('base64')] });
   assert.ok(garantia.numero);
   token = gestor;

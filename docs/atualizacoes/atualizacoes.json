@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-18",
+  "atualizadoEm": "2026-12-21",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-21",
+      "itens": [
+        {
+          "area": "Vendas e loja",
+          "texto": "App da consultora revisado: agora dá para entrar com o CPF (antes o campo só aceitava e-mail); quem usa o app toda semana não precisa mais pedir código a cada 30 dias; o menu de baixo ocupa a tela toda; foto que não carrega não aparece quebrada; a venda não deixa passar a mesma peça repetida além do que há na maleta nem peça fora do catálogo; o pedido de horário do acerto não aceita data passada."
+        }
+      ]
+    },
     {
       "data": "2026-12-18",
       "itens": [

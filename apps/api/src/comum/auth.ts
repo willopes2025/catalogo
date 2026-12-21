@@ -33,6 +33,8 @@ export interface RepresentanteLogada {
   tipo: 'portal';
   rep: string;
   nome: string;
+  /** Quando a sessão foi criada (segundos); o portal renova sozinho a sessão antiga de quem continua usando. */
+  emitidaEm?: number;
 }
 export const Representante = createParamDecorator((_: unknown, ctx: ExecutionContext): RepresentanteLogada => ctx.switchToHttp().getRequest().representante);
 
@@ -144,7 +146,7 @@ export class AuthGuard implements CanActivate {
       if (doToken.tipo !== 'portal' || !doToken.rep) throw new UnauthorizedException('Entre pelo portal da representante.');
       const [p] = await this.db.select({ status: pessoas.status, tipo: pessoas.tipo, nome: pessoas.nome }).from(pessoas).where(eq(pessoas.id, doToken.rep));
       if (!p || p.tipo !== 'representante' || ['inativo', 'recusado'].includes(p.status)) throw new UnauthorizedException('Seu acesso ao portal está desativado. Fale com a Aritana.');
-      req.representante = { tipo: 'portal', rep: doToken.rep, nome: p.nome } satisfies RepresentanteLogada;
+      req.representante = { tipo: 'portal', rep: doToken.rep, nome: p.nome, emitidaEm: (doToken as { iat?: number }).iat } satisfies RepresentanteLogada;
       return true;
     }
     // Token do portal não abre as telas da equipe.

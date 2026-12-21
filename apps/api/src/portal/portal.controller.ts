@@ -70,7 +70,7 @@ export class PortalController {
     const p = await this.consultoraPorLogin(login);
     // Resposta sempre igual (exista ou não o cadastro, funcione ou não o envio),
     // para ninguém descobrir pelo formulário quem é consultora da Aritana.
-    const generica = { enviado: true, mensagem: 'Se o e-mail estiver cadastrado, mandamos um código de 6 números no seu WhatsApp (ou no e-mail, se não houver WhatsApp no cadastro).' };
+    const generica = { enviado: true, mensagem: 'Se o cadastro existir, mandamos um código de 6 números no seu WhatsApp (ou no e-mail, se não houver WhatsApp no cadastro).' };
     if (!p || ['inativo', 'recusado'].includes(p.status) || (!p.telefone1 && !p.email)) return generica;
     const codigo = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.db.insert(portalAcessos).values({ pessoaId: p.id, tipo: 'codigo', hash: sha256(`${p.id}:${codigo}`), expiraEm: new Date(Date.now() + 15 * 60_000) });
@@ -315,6 +315,8 @@ export class PortalController {
       documentosPendentes: docs,
       // Aviso na tela inicial: ainda sem carteira Asaas (ou com a conta aberta pelo app, mas sem os documentos).
       contaAsaas: p.p.asaasContaStatus ?? (p.p.asaasWalletId ? 'manual' : 'sem_conta'),
+      // Quem usa o app toda semana não precisa pedir código de novo a cada 30 dias: sessão com mais de 7 dias é renovada.
+      ...(r.emitidaEm && Date.now() / 1000 - r.emitidaEm > 7 * 86_400 ? { sessaoNova: this.sessao({ id: r.rep, nome: p.p.nome }) } : {}),
     };
   }
 

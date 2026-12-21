@@ -146,7 +146,7 @@ export function MeuCatalogo() {
       <div className="p-vitrine">
         {itens.map((i) => (
           <div key={i.id} className="p-cartao p-produto" style={manual && i.noCatalogo ? { outline: '2px solid var(--dourado, #b0813f)' } : undefined}>
-            {i.foto ? <img src={i.foto} alt="" loading="lazy" /> : <div className="p-foto" />}
+            {i.foto ? <img src={i.foto} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="p-foto" />}
             <b>{i.descricao}</b>
             <span className="p-suave">ref. {i.referencia}</span>
             <span>{reais(i.preco)}</span>

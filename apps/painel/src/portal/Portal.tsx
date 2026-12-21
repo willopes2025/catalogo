@@ -69,7 +69,7 @@ function Entrar() {
       <p className="p-suave">Sua maleta, vendas, clientes e comissões, no celular ou no computador.</p>
       {!enviado ? (
         <form className="p-cartao p-col" onSubmit={(e: FormEvent) => { e.preventDefault(); pedir.mutate(); }}>
-          <label>Seu e-mail<input type="email" inputMode="email" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="voce@exemplo.com" /></label>
+          <label>Seu e-mail ou CPF<input type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="voce@exemplo.com ou CPF" /></label>
           <button className="p-botao" disabled={!valido || pedir.isPending}>{pedir.isPending ? 'Enviando…' : 'Receber código no WhatsApp'}</button>
           <Aviso erro={pedir.error} />
         </form>
@@ -80,10 +80,10 @@ function Entrar() {
           <label>Código de 6 números<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoFocus /></label>
           <button className="p-botao" disabled={codigo.length !== 6 || confirmar.isPending}>Entrar</button>
           <Aviso erro={confirmar.error} />
-          <button type="button" className="p-link" onClick={() => { setEnviado(null); setCodigo(''); }}>Usar outro e-mail ou pedir de novo</button>
+          <button type="button" className="p-link" onClick={() => { setEnviado(null); setCodigo(''); }}>Trocar o e-mail/CPF ou pedir de novo</button>
         </form>
       )}
-      <p className="p-suave p-centro">Também dá para entrar com o CPF. Sem e-mail no cadastro? Peça à Aritana o link de acesso.</p>
+      <p className="p-suave p-centro">O código chega no WhatsApp do seu cadastro. Não chegou? Peça à Aritana o link de acesso.</p>
     </div>
   );
 }
@@ -102,7 +102,7 @@ function EntrarPorLink() {
   return (
     <div className="p-entrar">
       <img src="/logo-marrom.png" alt="Aritana Semijoias" />
-      {m.error ? <><Aviso erro={m.error} /><Link className="p-botao" to="/portal/entrar">Entrar com o e-mail</Link></> : <p>Entrando…</p>}
+      {m.error ? <><Aviso erro={m.error} /><Link className="p-botao" to="/portal/entrar">Entrar com e-mail ou CPF</Link></> : <p>Entrando…</p>}
     </div>
   );
 }
@@ -170,7 +170,7 @@ function Topo({ titulo, sub, voltar }: { titulo: string; sub?: ReactNode; voltar
 }
 
 function Inicio() {
-  const q = useQuery({ queryKey: ['p-eu'], queryFn: () => apiPortal('/eu') });
+  const q = useQuery({ queryKey: ['p-eu'], queryFn: () => apiPortal('/eu').then((d) => { if (d.sessaoNova?.token) salvarSessaoPortal(d.sessaoNova); return d; }) });
   const [copiado, setCopiado] = useState(false);
   if (q.isLoading) return <Carregando />;
   if (q.error) return <Aviso erro={q.error} />;
@@ -303,7 +303,7 @@ function Maleta() {
             const v = vendidas[i.produtoId] ?? 0;
             return (
               <div key={i.produtoId} className="p-cartao p-peca">
-                {i.foto ? <img src={i.foto} alt="" /> : <div className="p-foto" />}
+                {i.foto ? <img src={i.foto} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="p-foto" />}
                 <div className="p-peca-info">
                   <b>{i.descricao}</b>
                   <span className="p-suave">ref. {i.referencia} · {reais(i.preco)} · {i.naMaleta} na maleta</span>
@@ -377,7 +377,7 @@ function Pedir() {
               const n = carrinho[i.id]?.q ?? 0;
               return (
                 <div key={i.id} className="p-cartao p-produto">
-                  {i.foto ? <img src={i.foto} alt="" loading="lazy" /> : <div className="p-foto" />}
+                  {i.foto ? <img src={i.foto} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="p-foto" />}
                   <b>{i.descricao}</b>
                   <span className="p-suave">ref. {i.referencia}{i.poucas ? ' · últimas peças' : ''}</span>
                   <span>{reais(i.preco)}</span>
@@ -496,7 +496,7 @@ function PontosRep() {
           const falta = p.pontos - d.saldo;
           return (
             <div key={p.id} className="p-cartao p-produto">
-              {p.foto ? <img src={p.foto} alt="" /> : <div className="p-foto" />}
+              {p.foto ? <img src={p.foto} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="p-foto" />}
               <b>{p.nome}</b>
               {p.descricao && <span className="p-suave">{p.descricao}</span>}
               <span>{p.pontos} pontos</span>

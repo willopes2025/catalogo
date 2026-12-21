@@ -162,6 +162,10 @@ export class PortalConsultoraController {
     // Responsável: quem montou a maleta; sem isso, o primeiro usuário ativo da gestão.
     const [resp] = m.usuarioId ? [{ id: m.usuarioId }] : await this.db.select({ id: usuarios.id }).from(usuarios).where(eq(usuarios.ativo, true)).orderBy(asc(usuarios.criadoEm)).limit(1);
     const inicio = new Date(`${d.data}T${d.hora}:00-03:00`);
+    // Envio pelo correio vale o dia (a hora é só referência); presencial e vídeo precisam ser daqui para a frente.
+    const minimo = d.forma === 'envio' ? new Date(`${d.data}T23:59:59-03:00`).getTime() : inicio.getTime();
+    if (Number.isNaN(inicio.getTime()) || minimo < Date.now() - 5 * 60_000) throw new BadRequestException('Escolha um dia e horário a partir de agora.');
+    if (inicio.getTime() > Date.now() + 120 * 86_400_000) throw new BadRequestException('Escolha uma data mais próxima.');
     const nomes = { presencial: 'presencial', video: 'por vídeo', envio: 'pelo correio (envio da maleta)' };
     const c = await this.agenda.criar(
       { tipo: d.forma === 'video' ? 'acerto_video' : 'retirada', titulo: `Acerto ${nomes[d.forma]} · maleta nº ${m.numero} (pedido pela consultora)`, inicio, duracaoMin: 45, online: d.forma === 'video', maletaId: m.id, pessoaId: r.rep, responsavelId: resp?.id ?? null, observacao: `Pedido pela consultora no portal${d.observacao ? `: ${d.observacao}` : ''}. Confirme com ela.`, avisar: false, forcar: true },
