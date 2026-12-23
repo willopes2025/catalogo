@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-21",
+  "atualizadoEm": "2026-12-23",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-23",
+      "itens": [
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Cobrança › Wide Cobranças: campo de busca para achar a cliente pelo nome, CPF ou cidade, tanto em \"Para enviar\" quanto em \"Já enviados\"."
+        }
+      ]
+    },
     {
       "data": "2026-12-21",
       "itens": [

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { data, dataHora, documento, reais } from '../../formato';
 import { Campo, Carregando, Erro } from '../../componentes/ui';
+import { normalizar } from '../../componentes/Peca';
 
 const ORIGENS: [string, string][] = [['acerto', 'Acerto de maleta'], ['jueri', 'Trazidos do Jueri'], ['venda', 'Venda a prazo'], ['pedido_venda', 'Pedido de venda'], ['acordo', 'Parcela de acordo']];
 
@@ -20,6 +21,7 @@ export function WideCobrancas() {
   const [origens, setOrigens] = useState<string[]>([]);
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   const [aviso, setAviso] = useState<string | null>(null);
+  const [busca, setBusca] = useState('');
   useEffect(() => {
     if (cfg.data) {
       setDias(String(cfg.data.diasAtraso));
@@ -38,7 +40,17 @@ export function WideCobrancas() {
   });
   const baixas = useMutation({ mutationFn: () => api<{ avisados: number; erros: number }>('/cobranca/wide/baixas', { corpo: {} }), onSuccess: () => qc.invalidateQueries({ queryKey: ['cobranca', 'wide', 'enviados'] }) });
 
-  const itens: any[] = sug.data?.itens ?? [];
+  const todosItens: any[] = sug.data?.itens ?? [];
+  // Busca por nome (sem acento), CPF/CNPJ ou cidade.
+  const bate = useMemo(() => {
+    const t = normalizar(busca.trim());
+    const dig = busca.replace(/\D/g, '');
+    if (!t) return () => true;
+    return (nome?: string, doc?: string | null, cidade?: string | null) =>
+      normalizar(nome ?? '').includes(t) || (!!cidade && normalizar(cidade).includes(t)) || (dig.length >= 3 && !!doc && doc.replace(/\D/g, '').includes(dig));
+  }, [busca]);
+  const itens = useMemo(() => todosItens.filter((i) => bate(i.nome, i.documento, i.cidade)), [todosItens, bate]);
+  const enviados = (env.data ?? []).filter((e) => bate(e.nome, e.documento, null));
   const enviaveis = useMemo(() => itens.filter((i) => !i.problemas.includes('sem CPF/CNPJ válido')), [itens]);
   const todas = enviaveis.length > 0 && enviaveis.every((i) => marcadas.has(i.pessoaId));
   const totalMarcado = itens.filter((i) => marcadas.has(i.pessoaId)).reduce((t, i) => t + i.total, 0);
@@ -84,13 +96,18 @@ export function WideCobrancas() {
 
       <div className="cartao coluna">
         <div className="flex" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <h3 style={{ margin: 0 }}>Para enviar ({itens.length}) <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>mais de {sug.data?.diasAtraso ?? '…'} dias de atraso</span></h3>
+          <h3 style={{ margin: 0 }}>Para enviar ({busca.trim() ? `${itens.length} de ${todosItens.length}` : todosItens.length}) <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>mais de {sug.data?.diasAtraso ?? '…'} dias de atraso</span></h3>
           <div className="flex">
             {marcadas.size > 0 && <span className="muted">{marcadas.size} pessoa(s) · {reais(totalMarcado)}</span>}
             <button className="botao" disabled={!marcadas.size || enviar.isPending || !cfg.data!.configurado} onClick={() => { setAviso(null); enviar.mutate(); }}>
               {enviar.isPending ? 'Enviando…' : `Enviar à Wide Cobranças${marcadas.size ? ` (${marcadas.size})` : ''}`}
             </button>
           </div>
+        </div>
+        <div className="flex" style={{ flexWrap: 'wrap' }}>
+          <input type="search" placeholder="Buscar pelo nome, CPF ou cidade" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: '1 1 260px', maxWidth: 420 }} aria-label="Buscar cliente" />
+          {busca && <button className="botao claro pequeno" onClick={() => setBusca('')}>Limpar</button>}
+          {busca && marcadas.size > itens.filter((i) => marcadas.has(i.pessoaId)).length && <span className="muted" style={{ fontSize: 12 }}>Há pessoas marcadas fora desta busca; elas também vão no envio.</span>}
         </div>
         {enviar.error && <Erro erro={enviar.error} />}
         <p className="muted" style={{ margin: 0 }}>Confira e marque quem vai. Quem for enviado sai da trilha de cobrança daqui (a Wide passa a cobrar). Sem CPF/CNPJ válido não dá para enviar; sem endereço completo a Wide cobra, mas não consegue protestar.</p>
@@ -99,7 +116,7 @@ export function WideCobrancas() {
             <table className="tabela">
               <thead>
                 <tr>
-                  <th style={{ width: 30 }}><input type="checkbox" aria-label="Marcar todas" checked={todas} onChange={(e) => setMarcadas(e.target.checked ? new Set(enviaveis.map((i) => i.pessoaId)) : new Set())} /></th>
+                  <th style={{ width: 30 }}><input type="checkbox" aria-label="Marcar todas" checked={todas} onChange={(e) => setMarcadas((m) => { const n = new Set(m); enviaveis.forEach((i) => (e.target.checked ? n.add(i.pessoaId) : n.delete(i.pessoaId))); return n; })} /></th>
                   <th>Pessoa</th><th>Títulos</th><th className="num">Atraso</th><th className="num">Valor</th><th>Atenção</th>
                 </tr>
               </thead>
@@ -117,7 +134,7 @@ export function WideCobrancas() {
                     </tr>
                   );
                 })}
-                {!itens.length && <tr><td colSpan={6} className="vazio">Ninguém passou do prazo.</td></tr>}
+                {!itens.length && <tr><td colSpan={6} className="vazio">{busca.trim() ? 'Ninguém com esse nome, CPF ou cidade nesta lista.' : 'Ninguém passou do prazo.'}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -136,7 +153,7 @@ export function WideCobrancas() {
             <table className="tabela">
               <thead><tr><th>Pessoa</th><th>Vencimento</th><th className="num">Valor</th><th>Enviado em</th><th>Situação</th></tr></thead>
               <tbody>
-                {(env.data ?? []).map((e) => (
+                {enviados.map((e) => (
                   <tr key={e.id}>
                     <td><Link to={`/cobranca/devedor/${e.pessoaId}`}>{e.nome}</Link></td>
                     <td>{data(e.vencimento)}</td>
