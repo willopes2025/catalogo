@@ -40,7 +40,7 @@ function ConfigPortal() {
 }
 
 /** Envia o arquivo direto (sem base64), mostrando o andamento: vídeo grande não trava. */
-function enviarArquivo(arquivo: File, progresso: (p: number) => void) {
+export function enviarArquivo(arquivo: File, progresso: (p: number) => void) {
   return new Promise<{ arquivo: string; mime: string; tamanho: number }>((ok, erro) => {
     const x = new XMLHttpRequest();
     x.open('POST', '/api/conteudos/arquivo');

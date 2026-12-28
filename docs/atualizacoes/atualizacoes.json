@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-23",
+  "atualizadoEm": "2026-12-28",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-28",
+      "itens": [
+        {
+          "area": "Gestão e equipe",
+          "texto": "Nova aba Treinamentos no menu (para toda a equipe): vídeos com capítulos clicáveis e o tutorial passo a passo de cada módulo, com as telas e o botão \"Ver no vídeo\" que abre o trecho certo. A gestão adiciona vídeos e PDFs ali mesmo."
+        }
+      ]
+    },
     {
       "data": "2026-12-23",
       "itens": [

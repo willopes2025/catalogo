@@ -9,11 +9,11 @@ import { Softphone } from './Softphone';
 import { AvisosDaMesa, usarAvisosDaMesa } from '../paginas/Mesa';
 
 /** Rotas já construídas nesta etapa; as demais abrem a página "em construção". */
-const ROTAS: Record<string, string> = { inicio: '/', assistente: '/assistente', rede: '/rede', cadastros: '/cadastros', produtos: '/produtos', estoque: '/estoque', catalogo: '/catalogo-gestao', 'loja-online': '/loja-online', maletas: '/maletas', vendas: '/vendas', lojas: '/lojas', financeiro: '/financeiro', cobranca: '/cobranca', fiscal: '/fiscal', relatorios: '/relatorios', configuracoes: '/configuracoes', suporte: '/suporte', garantia: '/garantia', comissoes: '/comissoes', crm: '/crm', pontos: '/pontos', formularios: '/formularios', marketing: '/marketing', rh: '/rh', scorecard: '/scorecard' };
+const ROTAS: Record<string, string> = { inicio: '/', assistente: '/assistente', rede: '/rede', cadastros: '/cadastros', produtos: '/produtos', estoque: '/estoque', catalogo: '/catalogo-gestao', 'loja-online': '/loja-online', maletas: '/maletas', vendas: '/vendas', lojas: '/lojas', financeiro: '/financeiro', cobranca: '/cobranca', fiscal: '/fiscal', relatorios: '/relatorios', configuracoes: '/configuracoes', suporte: '/suporte', treinamentos: '/treinamentos', garantia: '/garantia', comissoes: '/comissoes', crm: '/crm', pontos: '/pontos', formularios: '/formularios', marketing: '/marketing', rh: '/rh', scorecard: '/scorecard' };
 
 /** Menu separado por assunto. Módulo novo que não estiver aqui aparece em "Outros". */
 const GRUPOS: { titulo: string; chaves: string[] }[] = [
-  { titulo: '', chaves: ['inicio', 'mesa', 'assistente'] },
+  { titulo: '', chaves: ['inicio', 'mesa', 'assistente', 'treinamentos'] },
   { titulo: 'Atendimento', chaves: ['crm', 'agenda', 'marketing', 'formularios'] },
   { titulo: 'Revendedoras', chaves: ['rede', 'indicacoes', 'maletas', 'pontos', 'comissoes', 'consultas-cpf'] },
   { titulo: 'Vendas', chaves: ['vendas', 'loja-online', 'lojas', 'garantia'] },
@@ -83,6 +83,8 @@ export function Layout() {
   if (pode('produtos', 'ver')) visiveis.push({ chave: 'catalogo', nome: 'Catálogo', versao: 1 });
   if (pode('vendas', 'ver')) visiveis.push({ chave: 'loja-online', nome: 'Loja online (site)', versao: 1 });
   if (ponto.data?.eFuncionario) visiveis.push({ chave: 'meu-ponto', nome: 'Meu ponto', versao: 1 });
+  // Treinamentos (vídeos e tutorial) são de todo mundo que usa o painel.
+  visiveis.push({ chave: 'treinamentos', nome: 'Treinamentos', versao: 1 });
   const agrupadas = new Set(GRUPOS.flatMap((g) => g.chaves));
   const termo = semAcento(busca.trim());
   const grupos = [...GRUPOS, { titulo: 'Outros', chaves: visiveis.filter((m) => !agrupadas.has(m.chave)).map((m) => m.chave) }]

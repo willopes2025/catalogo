@@ -50,6 +50,7 @@ import { Garantia } from './paginas/Garantia';
 import { Comissoes } from './paginas/Comissoes';
 import { Auditoria } from './paginas/Auditoria';
 import { Manual } from './paginas/Manual';
+import { Treinamentos } from './paginas/treinamentos/Treinamentos';
 import { ImprimirEtiquetas } from './paginas/ImprimirEtiquetas';
 import { Portal } from './portal/Portal';
 import { CrmPagina } from './paginas/crm/CrmPagina';
@@ -173,6 +174,7 @@ function Painel() {
             <Route path="comissoes" element={<Comissoes />} />
             <Route path="auditoria" element={<Auditoria />} />
             <Route path="manual" element={<Manual />} />
+            <Route path="treinamentos" element={<Treinamentos />} />
             <Route path="configuracoes" element={<Configuracoes />} />
             <Route path=":modulo" element={<EmConstrucao />} />
           </Route>

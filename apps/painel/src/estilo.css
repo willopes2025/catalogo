@@ -306,3 +306,9 @@ input.invalido { border-color: var(--erro); }
 /* Botão com cara de link (ex.: nome do cliente que abre o detalhe, "corrigir" num pagamento). */
 button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--marrom, #5c4a3d); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 button.link:hover { color: var(--dourado, #b0813f); }
+
+/* Treinamentos: no celular, índice, imagem e capítulos vão para baixo */
+@media (max-width: 900px) {
+  .tutorial, .tutorial-corpo, .video-grade { grid-template-columns: 1fr !important; }
+  .tutorial > nav { position: static !important; }
+}

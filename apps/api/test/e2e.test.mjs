@@ -6288,6 +6288,12 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   assert.equal(up.tamanho, 2048);
   const ct = await ok('POST', '/conteudos', { secao: 'treinamento', categoria: 'boas_vindas', titulo: 'Bem-vinda à Aritana', arquivo: up.arquivo, mime: up.mime, tamanho: up.tamanho });
   assert.equal((await fetch(API + `/publico/conteudos/${up.arquivo}`)).status, 200, 'vídeo abre no player sem login');
+  // Treinamento da equipe (aba Treinamentos do painel): qualquer pessoa logada vê.
+  const upE = await (await fetch(API + '/conteudos/arquivo', { method: 'POST', headers: { authorization: `Bearer ${gestor}`, 'content-type': 'video/mp4' }, body: Buffer.alloc(1024, 3) })).json();
+  const equipe = await ok('POST', '/conteudos', { secao: 'equipe', categoria: 'sistema', titulo: 'Guia completo da Plataforma Aritana', descricao: '0:00 Abertura\n0:15 Entrar', arquivo: upE.arquivo, mime: upE.mime, tamanho: upE.tamanho });
+  const lista = await ok('GET', '/treinamentos');
+  assert.ok(lista.some((c) => c.id === equipe.id && c.url.endsWith(upE.arquivo)));
+  assert.equal((await chamar('POST', '/conteudos', { secao: 'outra', categoria: 'x1', titulo: 'Inválido', arquivo: upE.arquivo, mime: 'video/mp4', tamanho: 1 })).status, 400);
   await ok('PUT', '/configuracoes/chave/portal_consultora', { whatsappMatriz: '27999990000', taxaCobrancaPb: 1000, termoCobranca: 'Termo de teste do serviço de cobrança da Aritana.' });
 
   // Consultora nova (os dados de teste foram apagados antes) e uma peça no depósito para vender pelo catálogo.
@@ -6302,6 +6308,7 @@ test('app da consultora: clientes, venda (maleta e catálogo), promissória, cob
   token = (await ok('POST', `/portal/link/${link.token}`)).token;
   const treinos = await ok('GET', '/portal/conteudos?secao=treinamento');
   assert.ok(treinos.some((c) => c.id === ct.id && !c.visto));
+  assert.ok(!treinos.some((c) => c.id === equipe.id), 'treinamento da equipe não aparece no app da consultora');
   await ok('POST', `/portal/conteudos/${ct.id}/visto`);
   assert.ok((await ok('GET', '/portal/conteudos?secao=treinamento')).find((c) => c.id === ct.id).visto);
   assert.equal((await chamar('PATCH', '/portal/perfil', { asaasWalletId: 'errado' })).status, 400);

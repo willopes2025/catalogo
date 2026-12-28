@@ -210,6 +210,13 @@ export class ConsultoraAdminController {
     return l.map((c) => ({ ...c, url: `/api/publico/conteudos/${c.arquivo}`, vistos: vistos.find((v) => v.id === c.id)?.n ?? 0 }));
   }
 
+  /** Treinamentos da equipe (aba Treinamentos do painel): qualquer pessoa logada vê; não aparecem no app da consultora. */
+  @Get('treinamentos')
+  async treinamentosEquipe() {
+    const l = await this.db.select().from(conteudos).where(and(eq(conteudos.secao, 'equipe'), eq(conteudos.ativo, true))).orderBy(asc(conteudos.ordem), desc(conteudos.criadoEm));
+    return l.map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao, categoria: c.categoria, mime: c.mime, tamanho: c.tamanho, criadoEm: c.criadoEm, url: `/api/publico/conteudos/${c.arquivo}` }));
+  }
+
   /** Envio do arquivo (vídeo grande vai direto para o disco, sem passar pela memória). Corpo cru; tipo no cabeçalho. */
   @Post('conteudos/arquivo')
   @Permissao('configuracoes', 'editar')
@@ -250,7 +257,7 @@ export class ConsultoraAdminController {
   @Post('conteudos')
   @Permissao('configuracoes', 'editar')
   async criar(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
-    const d = validar(z.object({ secao: z.enum(['treinamento', 'divulgacao']), categoria: z.string().trim().min(2).max(40), titulo: z.string().trim().min(2, 'Dê um título').max(120), descricao: z.string().max(1000).nullable().optional(), legenda: z.string().max(2200).nullable().optional(), arquivo: z.string().regex(NOME_CONTEUDO, 'Envie o arquivo antes'), mime: z.string().max(60), tamanho: z.number().int().min(0), ordem: z.number().int().default(0) }), body);
+    const d = validar(z.object({ secao: z.enum(['treinamento', 'divulgacao', 'equipe']), categoria: z.string().trim().min(2).max(40), titulo: z.string().trim().min(2, 'Dê um título').max(120), descricao: z.string().max(1000).nullable().optional(), legenda: z.string().max(2200).nullable().optional(), arquivo: z.string().regex(NOME_CONTEUDO, 'Envie o arquivo antes'), mime: z.string().max(60), tamanho: z.number().int().min(0), ordem: z.number().int().default(0) }), body);
     const [c] = await this.db.insert(conteudos).values({ ...d, usuarioId: u.id }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'criar', entidade: 'conteudo', entidadeId: c.id, dados: { secao: d.secao, titulo: d.titulo } });
     return c;
