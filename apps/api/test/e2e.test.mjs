@@ -7234,6 +7234,28 @@ test('catálogo das revendedoras: regras de montagem, peça pedida fica separada
   const tits = await ok('GET', `/financeiro/titulos?busca=${encodeURIComponent(`Venda nº ${v.numero}`)}`);
   const lista = Array.isArray(tits) ? tits : tits.itens;
   assert.ok(lista.some((x) => /PagBank · Visa/.test(x.descricao)), 'a parcela no financeiro leva a correção');
+  // Maquininha que não está no cadastro não entra; com nome em outra caixa, fica o nome do cadastro.
+  const inexistente = await chamar('PATCH', `/vendas/${v.id}/pagamentos/${det.pagamentos[0].id}`, { maquininha: 'Maquininha Fantasma' });
+  assert.equal(inexistente.status, 400);
+  assert.match(JSON.stringify(inexistente.dados), /não está cadastrada/);
+  if (!(await ok('GET', '/configuracoes/maquininhas')).some((m) => m.nome === 'Facility Pay')) await ok('POST', '/configuracoes/maquininhas', { nome: 'Facility Pay', taxaDebitoPb: 150, taxasCreditoPb: [300] });
+  const r = await ok('PATCH', `/vendas/${v.id}/pagamentos/${det.pagamentos[0].id}`, { maquininha: 'facility pay' });
+  assert.equal(r.maquininha, 'Facility Pay');
+  assert.ok(Array.isArray(r.avisos));
+  await ok('PATCH', `/vendas/${v.id}/pagamentos/${det.pagamentos[0].id}`, { maquininha: 'PagBank' });
+
+  // Pela Ária: lista os pagamentos, mostra a prévia e só troca depois da confirmação.
+  const ses = await ok('POST', '/assistente/sessoes');
+  await ok('POST', `/assistente/sessoes/${ses.id}/mensagens`, { texto: `troca a maquininha da venda ${v.numero} para Facility Pay` });
+  let st;
+  for (let i = 0; i < 80; i++) { st = await ok('GET', `/assistente/sessoes/${ses.id}`); if (!st.ocupada) break; await new Promise((x) => setTimeout(x, 250)); }
+  const acao = st.acoes.find((a) => a.ferramenta === 'corrigir_maquininha_vendas');
+  assert.equal(acao?.status, 'aguardando', 'não troca sem confirmação');
+  assert.match(JSON.stringify(acao.previa), /PagBank → Facility Pay/);
+  assert.equal((await ok('GET', `/vendas/${v.id}`)).pagamentos[0].maquininha, 'PagBank');
+  await ok('POST', `/assistente/acoes/${acao.id}/confirmar`);
+  for (let i = 0; i < 80; i++) { if ((await ok('GET', `/vendas/${v.id}`)).pagamentos[0].maquininha === 'Facility Pay') break; await new Promise((x) => setTimeout(x, 250)); }
+  assert.equal((await ok('GET', `/vendas/${v.id}`)).pagamentos[0].maquininha, 'Facility Pay');
 });
 
 test('venda já lançada: editar e incluir peças (estoque e financeiro acompanham)', async () => {

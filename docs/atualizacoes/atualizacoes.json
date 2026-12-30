@@ -1,7 +1,16 @@
 {
-  "atualizadoEm": "2026-12-28",
+  "atualizadoEm": "2026-12-30",
   "sistema": "aritana.wideic.com",
   "entregas": [
+    {
+      "data": "2026-12-30",
+      "itens": [
+        {
+          "area": "Vendas e loja",
+          "texto": "Ária troca a maquininha de vendas já lançadas por pedido em linguagem natural (ex.: \"troca para Facility Pay as vendas 714 e 782\"): lista as vendas, mostra a prévia (venda, forma, valor, maquininha atual e nova) e só altera depois da confirmação. A maquininha nova precisa estar cadastrada, fica registrado quem alterou e quando, e o sistema avisa quando o caixa já foi fechado ou o recebível já foi conciliado (também na correção pela tela da venda)."
+        }
+      ]
+    },
     {
       "data": "2026-12-28",
       "itens": [

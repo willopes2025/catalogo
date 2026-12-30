@@ -461,6 +461,11 @@ http
             const d = JSON.parse(c);
             return resp([{ type: 'text', text: `Achei ${d.quantidadeTotal} pessoa(s).` }, { type: 'tool_use', id: `tu_${++wa.n}`, name: 'enviar_whatsapp_em_lote', input: { pessoaIds: d.pessoas.map((x) => x.pessoaId), texto: 'Oi, {primeiro_nome}! Sua parcela de {valor_atualizado} está {maior_atraso} dias em atraso.' } }], 'tool_use');
           }
+          if (uso?.name === 'pagamentos_vendas') {
+            const d = JSON.parse(c);
+            const maq = /maquininha da venda \d+ para (.+)$/i.exec(primeira)?.[1]?.trim() ?? 'Facility Pay';
+            return resp([{ type: 'tool_use', id: `tu_${++wa.n}`, name: 'corrigir_maquininha_vendas', input: { pagamentoIds: d.pagamentos.map((x) => x.pagamentoId), maquininha: maq } }], 'tool_use');
+          }
           if (uso?.name === 'consultar_financeiro') {
             const d = JSON.parse(String(resultado.content));
             return resp([{ type: 'text', text: `Vence hoje: ${d.total} em ${d.quantidade} parcela(s).` }]);
@@ -506,6 +511,8 @@ http
           const h = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
           return resp([{ type: 'tool_use', id: `tu_${++wa.n}`, name: 'resumo_negocio', input: { de: `${h.slice(0, 8)}01`, ate: h } }], 'tool_use');
         }
+        const trocaMaq = /troca a maquininha da venda (\d+) para/i.exec(fala);
+        if (trocaMaq) return resp([{ type: 'tool_use', id: `tu_${++wa.n}`, name: 'pagamentos_vendas', input: { numeros: [Number(trocaMaq[1])] } }], 'tool_use');
         const multa = /multa da cobran[cç]a para (\d+)/i.exec(fala)?.[1];
         if (multa) return resp([{ type: 'tool_use', id: `tu_${++wa.n}`, name: 'alterar_regras', input: { area: 'cobranca', mudancas: { multa: Number(multa) } } }], 'tool_use');
         if (/ferramenta inexistente/i.test(fala)) return resp([{ type: 'tool_use', id: `tu_${++wa.n}`, name: 'apagar_tudo', input: {} }], 'tool_use');

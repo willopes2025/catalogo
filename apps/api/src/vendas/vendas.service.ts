@@ -312,7 +312,17 @@ export class VendasService {
       const cartao = p.forma === 'debito' || p.forma === 'credito';
       if (!cartao && p.forma !== 'pix') throw new BadRequestException('Só pagamentos em cartão ou Pix têm maquininha, bandeira ou conta para corrigir.');
       const [local] = await tx.select({ empresaId: locaisEstoque.empresaId }).from(locaisEstoque).where(eq(locaisEstoque.id, v.localId));
-      const maquininha = d.maquininha !== undefined ? d.maquininha?.trim() || null : p.maquininha;
+      let maquininha = d.maquininha !== undefined ? d.maquininha?.trim() || null : p.maquininha;
+      // Trocar para outra maquininha: tem que estar no cadastro (Configurações › Maquininhas); fica com o nome de lá.
+      if (maquininha && maquininha.toLowerCase() !== (p.maquininha ?? '').toLowerCase()) {
+        const m = await acharMaquininha(tx, maquininha);
+        if (!m) {
+          const ativas = await tx.select({ nome: maquininhas.nome }).from(maquininhas).where(eq(maquininhas.ativo, true)).orderBy(asc(maquininhas.nome));
+          throw new BadRequestException(`A maquininha "${maquininha}" não está cadastrada. Cadastre em Configurações › Regras do consignado › Maquininhas. Cadastradas: ${ativas.map((x) => x.nome).join(', ') || 'nenhuma'}.`);
+        }
+        maquininha = m.nome;
+      }
+      const avisos = await this.avisosPagamento(tx, v.caixaId, vendaId, p.forma, pags.filter((x) => x.forma === p.forma).length);
       const bandeira = cartao ? (d.bandeira !== undefined ? d.bandeira?.trim() || null : p.bandeira) : null;
       let contaId = p.contaId;
       if (p.forma === 'pix' && (d.contaId !== undefined || d.maquininha !== undefined)) {
@@ -338,9 +348,23 @@ export class VendasService {
           }
         }
       }
-      await this.auditoria.registrar({ usuarioId, acao: 'corrigir_pagamento_venda', entidade: 'venda', entidadeId: vendaId, dados: { forma: p.forma, antes: { maquininha: p.maquininha, bandeira: p.bandeira, contaId: p.contaId }, depois: { maquininha, bandeira, contaId } } }, tx);
-      return { ok: true };
+      await this.auditoria.registrar({ usuarioId, acao: 'corrigir_pagamento_venda', entidade: 'venda', entidadeId: vendaId, dados: { forma: p.forma, antes: { maquininha: p.maquininha, bandeira: p.bandeira, contaId: p.contaId }, depois: { maquininha, bandeira, contaId }, avisos } }, tx);
+      return { ok: true, maquininha, avisos };
     });
+  }
+
+  /** Avisos antes/depois de corrigir um pagamento: caixa já fechado e recebível de cartão já conciliado (pago). */
+  async avisosPagamento(db: Db | Tx, caixaId: string | null, vendaId: string, forma: string, mesmaForma: number) {
+    const avisos: string[] = [];
+    if (caixaId) {
+      const [c] = await db.select({ status: caixas.status, fechadoEm: caixas.fechadoEm }).from(caixas).where(eq(caixas.id, caixaId));
+      if (c?.status === 'fechado') avisos.push(`O caixa desta venda já foi fechado${c.fechadoEm ? ` em ${new Date(c.fechadoEm.getTime() - 3 * 3600_000).toISOString().slice(0, 10).split('-').reverse().join('/')}` : ''}: a conferência dele continua com a maquininha antiga.`);
+    }
+    if ((forma === 'debito' || forma === 'credito') && mesmaForma === 1) {
+      const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, vendaId), eq(titulos.formaPagamento, forma), eq(titulos.status, 'pago')));
+      if (t.n > 0) avisos.push(`${t.n === 1 ? 'O recebível já foi conciliado' : `${t.n} parcelas já foram conciliadas`} (marcado como recebido): prazo e taxa já lançados não mudam.`);
+    }
+    return avisos;
   }
 
   async obter(id: string) {

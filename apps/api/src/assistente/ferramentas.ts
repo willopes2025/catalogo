@@ -28,6 +28,8 @@ import { CrmService } from '../crm/crm.service';
 import { FilaEnvioService, previsaoTermino } from '../crm/fila-envio.service';
 import { LancamentosService } from '../financeiro/lancamentos.service';
 import { buscaNome, ordemBuscaNome } from '../comum/busca-nome';
+import { VendasService } from '../vendas/vendas.service';
+import { caixas, locaisEstoque, maquininhas, vendaPagamentos } from '../db/schema';
 
 /**
  * leitura: consulta, executa na hora.
@@ -115,6 +117,7 @@ export class FerramentasAssistente {
     private readonly crm: CrmService,
     private readonly fila: FilaEnvioService,
     private readonly lancamentos: LancamentosService,
+    private readonly vendasSvc: VendasService,
   ) {
     this.lista = [
       this.consultarInadimplentes(),
@@ -126,6 +129,8 @@ export class FerramentasAssistente {
       this.consultarDados(),
       this.resumoNegocio(),
       this.resumoVendas(),
+      this.pagamentosVendas(),
+      this.corrigirMaquininha(),
       this.numerosWhatsapp(),
       this.buscarConversas(),
       this.lerConversa(),
@@ -572,6 +577,106 @@ export class FerramentasAssistente {
         const total = r.reduce((s, x) => s + Number(x.liquido), 0);
         const qtd = r.reduce((s, x) => s + x.quantidade, 0);
         return { periodo: `${dataBR(e.de)} a ${dataBR(e.ate)}`, vendas: qtd, totalLiquido: formatarReais(total), ticketMedio: qtd ? formatarReais(Math.round(total / qtd)) : null, porTipo: r.map((x) => ({ tipo: x.tipo, vendas: x.quantidade, total: formatarReais(Number(x.liquido)) })) };
+      },
+    };
+  }
+
+  private async listarPagamentos(f: { de?: string; ate?: string; numeros?: number[]; maquininha?: string; forma?: string; local?: string; pagamentoIds?: string[] }) {
+    const dia = sql<string>`to_char((${vendas.criadoEm} at time zone 'America/Sao_Paulo')::date, 'YYYY-MM-DD')`;
+    const cond = [eq(vendas.status, 'concluida')];
+    if (f.pagamentoIds?.length) cond.push(inArray(vendaPagamentos.id, f.pagamentoIds));
+    if (f.numeros?.length) cond.push(inArray(vendas.numero, f.numeros));
+    if (f.de) cond.push(gte(sql`(${vendas.criadoEm} at time zone 'America/Sao_Paulo')::date`, f.de));
+    if (f.ate) cond.push(lte(sql`(${vendas.criadoEm} at time zone 'America/Sao_Paulo')::date`, f.ate));
+    if (f.forma) cond.push(eq(vendaPagamentos.forma, f.forma));
+    if (f.maquininha) cond.push(f.maquininha === 'sem' ? sql`coalesce(${vendaPagamentos.maquininha}, '') = ''` : sql`lower(coalesce(${vendaPagamentos.maquininha}, '')) = ${f.maquininha.trim().toLowerCase()}`);
+    if (f.local) cond.push(sql`${locaisEstoque.nome} ilike ${'%' + f.local.trim() + '%'}`);
+    return this.db
+      .select({ vendaId: vendas.id, numero: vendas.numero, data: dia, local: locaisEstoque.nome, pagamentoId: vendaPagamentos.id, forma: vendaPagamentos.forma, parcelas: vendaPagamentos.parcelas, valor: vendaPagamentos.valor, maquininha: vendaPagamentos.maquininha, caixa: caixas.status, caixaId: vendas.caixaId,
+        mesmaForma: sql<number>`(select count(*)::int from venda_pagamentos x where x.venda_id = ${vendas.id} and x.forma = ${vendaPagamentos.forma})` })
+      .from(vendaPagamentos)
+      .innerJoin(vendas, eq(vendas.id, vendaPagamentos.vendaId))
+      .innerJoin(locaisEstoque, eq(locaisEstoque.id, vendas.localId))
+      .leftJoin(caixas, eq(caixas.id, vendas.caixaId))
+      .where(and(...cond))
+      .orderBy(asc(vendas.criadoEm))
+      .limit(200);
+  }
+
+  private pagamentosVendas(): Ferramenta {
+    const schema = z.object({
+      de: dataIso.optional(), ate: dataIso.optional(),
+      numeros: z.array(z.number().int().positive()).max(100).optional().describe('Números das vendas'),
+      maquininha: z.string().max(60).optional().describe('Nome da maquininha, ou "sem" para pagamentos sem maquininha'),
+      forma: z.enum(['dinheiro', 'pix', 'debito', 'credito', 'credito_loja', 'boleto']).optional(),
+      local: z.string().max(80).optional().describe('Parte do nome da loja ou evento'),
+    });
+    return {
+      nome: 'pagamentos_vendas',
+      descricao: 'Lista os pagamentos das vendas (forma, parcelas, valor e maquininha) por período, número da venda, maquininha, forma ou loja/evento, com o id de cada pagamento, e as maquininhas cadastradas. Use antes de corrigir_maquininha_vendas e para conferir vendas por maquininha.',
+      schema,
+      risco: 'leitura',
+      permitido: algum(pode('vendas', 'ver'), pode('financeiro', 'ver')),
+      executar: async (e: z.infer<typeof schema>) => {
+        if (!e.numeros?.length && !e.de) throw new BadRequestException('Informe o período (de/ate) ou os números das vendas.');
+        const l = await this.listarPagamentos(e);
+        const cad = await this.db.select({ nome: maquininhas.nome }).from(maquininhas).where(eq(maquininhas.ativo, true)).orderBy(asc(maquininhas.nome));
+        return {
+          pagamentos: l.map((p) => ({ venda: p.numero, vendaId: p.vendaId, pagamentoId: p.pagamentoId, data: dataBR(p.data), local: p.local, forma: p.forma, parcelas: p.parcelas, valor: formatarReais(p.valor), maquininha: p.maquininha ?? 'sem maquininha', caixa: p.caixa ?? 'fora de caixa' })),
+          maquininhasCadastradas: cad.map((m) => m.nome),
+          ...(l.length === 200 ? { aviso: 'Mostrando só os 200 primeiros; filtre mais.' } : {}),
+        };
+      },
+    };
+  }
+
+  private corrigirMaquininha(): Ferramenta {
+    const schema = z.object({
+      pagamentoIds: z.array(uuid).min(1).max(50).describe('Ids dos pagamentos (pagamentos_vendas)'),
+      maquininha: z.string().min(2).max(60).describe('Nome da nova maquininha, como no cadastro'),
+    });
+    const montar = async (e: z.infer<typeof schema>) => {
+      const [m] = await this.db.select().from(maquininhas).where(sql`lower(${maquininhas.nome}) = ${e.maquininha.trim().toLowerCase()}`).limit(1);
+      const cad = await this.db.select({ nome: maquininhas.nome }).from(maquininhas).where(eq(maquininhas.ativo, true)).orderBy(asc(maquininhas.nome));
+      if (!m) return { impedimento: `A maquininha "${e.maquininha}" não está cadastrada. Cadastradas: ${cad.map((x) => x.nome).join(', ') || 'nenhuma'}. Peça para cadastrar em Configurações › Regras do consignado › Maquininhas (ou confirme o nome) antes de corrigir.` } as const;
+      if (!m.ativo) return { impedimento: `A maquininha "${m.nome}" está desativada no cadastro.` } as const;
+      const l = await this.listarPagamentos({ pagamentoIds: e.pagamentoIds });
+      if (l.length !== e.pagamentoIds.length) return { impedimento: 'Algum pagamento não foi encontrado (ou a venda foi cancelada). Liste de novo com pagamentos_vendas.' } as const;
+      const semMaq = l.filter((p) => !['debito', 'credito', 'pix'].includes(p.forma));
+      if (semMaq.length) return { impedimento: `Só cartão ou Pix tem maquininha. Não dá para corrigir: ${semMaq.map((p) => `venda ${p.numero} (${p.forma})`).join(', ')}.` } as const;
+      const linhas = [];
+      for (const p of l) {
+        const avisos = await this.vendasSvc.avisosPagamento(this.db, p.caixaId, p.vendaId, p.forma, p.mesmaForma);
+        linhas.push({ p, avisos });
+      }
+      return { m, linhas } as const;
+    };
+    return {
+      nome: 'corrigir_maquininha_vendas',
+      descricao: 'Troca a maquininha de um ou mais pagamentos de vendas já lançadas (ex.: lançadas como InfinitePay e que foram em outra). Antes, liste com pagamentos_vendas. A maquininha nova tem que estar cadastrada. Mostra a prévia e só altera depois da confirmação; fica registrado quem alterou e quando. Prazo e taxa prevista do recebível passam a ser os da maquininha nova.',
+      schema,
+      risco: 'confirmar',
+      permitido: pode('vendas', 'editar'),
+      preparar: async (e: z.infer<typeof schema>) => {
+        const r = await montar(e);
+        if ('impedimento' in r) return { resumo: '', impedimento: r.impedimento };
+        const iguais = r.linhas.filter((x) => (x.p.maquininha ?? '').toLowerCase() === r.m.nome.toLowerCase());
+        if (iguais.length === r.linhas.length) return { resumo: '', impedimento: `Todos já estão na maquininha ${r.m.nome}.` };
+        return {
+          resumo: `Trocar para "${r.m.nome}" a maquininha de ${r.linhas.length} pagamento(s): ${r.linhas.map((x) => `venda ${x.p.numero}`).join(', ')}.`,
+          previa: r.linhas.map((x) => ({ nome: `Venda ${x.p.numero} · ${dataBR(x.p.data)} · ${x.p.local}`, texto: `${x.p.forma === 'credito' ? `Crédito ${x.p.parcelas}x` : x.p.forma === 'debito' ? 'Débito' : 'Pix'} · ${formatarReais(x.p.valor)} · ${x.p.maquininha ?? 'sem maquininha'} → ${r.m.nome}${x.avisos.length ? `\n⚠️ ${x.avisos.join(' ')}` : ''}` })),
+        };
+      },
+      executar: async (e: z.infer<typeof schema>, ctx) => {
+        const r = await montar(e);
+        if ('impedimento' in r) throw new BadRequestException(r.impedimento);
+        const feitos = [];
+        for (const x of r.linhas) {
+          if ((x.p.maquininha ?? '').toLowerCase() === r.m.nome.toLowerCase()) continue;
+          const res = await this.vendasSvc.corrigirPagamento(x.p.vendaId, x.p.pagamentoId, { maquininha: r.m.nome }, ctx.usuario.id);
+          feitos.push({ venda: x.p.numero, de: x.p.maquininha ?? 'sem maquininha', para: res.maquininha, avisos: res.avisos });
+        }
+        return { alterados: feitos.length, feitos };
       },
     };
   }

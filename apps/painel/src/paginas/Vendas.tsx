@@ -624,9 +624,10 @@ function PagamentoDaVenda({ p, venda }: { p: any; venda: any }) {
   const [maq, setMaq] = useState<string>(p.maquininha ?? '');
   const [band, setBand] = useState<string>(p.bandeira ?? '');
   const [conta, setConta] = useState<string>(p.contaId ?? '');
+  const [avisos, setAvisos] = useState<string[]>([]);
   const salvar = useMutation({
-    mutationFn: () => api(`/vendas/${venda.id}/pagamentos/${p.id}`, { metodo: 'PATCH', corpo: { maquininha: maq || null, ...(cartao ? { bandeira: band || null } : {}), ...(p.forma === 'pix' ? { contaId: conta || null } : {}) } }),
-    onSuccess: () => { setEditando(false); qc.invalidateQueries({ queryKey: ['venda', venda.id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
+    mutationFn: () => api<{ avisos?: string[] }>(`/vendas/${venda.id}/pagamentos/${p.id}`, { metodo: 'PATCH', corpo: { maquininha: maq || null, ...(cartao ? { bandeira: band || null } : {}), ...(p.forma === 'pix' ? { contaId: conta || null } : {}) } }),
+    onSuccess: (r) => { setAvisos(r?.avisos ?? []); setEditando(false); qc.invalidateQueries({ queryKey: ['venda', venda.id] }); qc.invalidateQueries({ queryKey: ['vendas'] }); },
   });
   const maquininhas = [...new Set([...(regras.data?.maquininhas ?? []), ...(p.maquininha ? [p.maquininha] : [])])];
   return (
@@ -635,6 +636,7 @@ function PagamentoDaVenda({ p, venda }: { p: any; venda: any }) {
         <span className="muted">{nomeForma(p.forma)}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}{p.maquininha ? ` · ${p.maquininha}` : ''}{p.bandeira ? ` · ${p.bandeira}` : ''}{corrigivel && !editando && <> · <button className="link" style={{ fontSize: 12 }} onClick={() => setEditando(true)}>corrigir</button></>}</span>
         <span>{reais(p.valor)}</span>
       </div>
+      {avisos.length > 0 && <div className="aviso alerta" style={{ fontSize: 13 }}>{avisos.join(' ')}</div>}
       {editando && (
         <div className="coluna" style={{ gap: 6, padding: 8, border: '1px solid var(--linha)', borderRadius: 8 }}>
           <select value={maq} onChange={(e) => setMaq(e.target.value)}><option value="">{p.forma === 'pix' ? 'Pix direto na conta' : 'Maquininha'}</option>{maquininhas.map((m) => <option key={m} value={m}>{p.forma === 'pix' ? `QR Code ${m}` : m}</option>)}</select>
