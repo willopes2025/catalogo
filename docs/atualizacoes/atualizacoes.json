@@ -8,6 +8,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Ária troca a maquininha de vendas já lançadas por pedido em linguagem natural (ex.: \"troca para Facility Pay as vendas 714 e 782\"): lista as vendas, mostra a prévia (venda, forma, valor, maquininha atual e nova) e só altera depois da confirmação. A maquininha nova precisa estar cadastrada, fica registrado quem alterou e quando, e o sistema avisa quando o caixa já foi fechado ou o recebível já foi conciliado (também na correção pela tela da venda)."
+        },
+        {
+          "area": "Produtos e estoque",
+          "texto": "Nova tela Produtos › Mercado Livre: monte a seleção de peças (\"Sugerir peças\" traz as mais vendidas com estoque e foto, ou bipe os códigos; em Produtos também há \"Mandar para o Mercado Livre\"), veja o que falta em cada uma (fotos, título, descrição, peso, embalagem, preço) e use \"Completar com IA\": fotos até 3 a partir da foto real, título de até 60 letras e descrição só com os dados da peça, peso pela mediana de peças parecidas e preço com acréscimo. Tudo fica como sugestão até alguém revisar e aprovar; peso e embalagem estimados ficam marcados."
         }
       ]
     },

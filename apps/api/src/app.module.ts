@@ -32,6 +32,8 @@ import { WideCobrancasService } from './cobranca/wide-cobrancas.service';
 import { EmpresasController } from './empresas/empresas.controller';
 import { VendasController } from './vendas/vendas.controller';
 import { VendasService } from './vendas/vendas.service';
+import { MarketplaceService } from './marketplace/marketplace.service';
+import { MarketplaceController } from './marketplace/marketplace.controller';
 import { AsaasService } from './integracoes/asaas.service';
 import { LancamentosService } from './financeiro/lancamentos.service';
 import { BoasVindasAppService } from './documentos/boas-vindas-app.service';
@@ -133,6 +135,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
 @Module({
   imports: [DbModule, JwtModule.register({ secret: segredo, signOptions: { expiresIn: '12h' } })],
   controllers: [
+    MarketplaceController,
     SaudeController,
     JueriController,
     AtendimentoController,
@@ -233,6 +236,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     EmailService,
     DocumentosService,
     VendasService,
+    MarketplaceService,
     AsaasService,
     LancamentosService,
     BoasVindasAppService,

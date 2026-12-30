@@ -522,6 +522,9 @@ http
       if (texto.includes('O contato parou de responder. Escreva UMA mensagem de retomada')) {
         const temMaterial = /Materiais que você pode mandar junto/.test(texto);
         saida = JSON.stringify({ texto: `Oi! Ficou alguma dúvida sobre a maleta? Posso te mostrar como funciona 😊 (tentativa ${/tentativa nº (\d+)/.exec(texto)?.[1] ?? '?'})`, material: temMaterial ? 1 : null });
+      } else if (sistemaTxt.includes('anúncios do Mercado Livre')) {
+        const d = JSON.parse(texto);
+        saida = JSON.stringify({ titulo: `${d.peca} Banhado a Ouro 18k Aritana Semijoias Linda Peça Para Presente`, descricao: `${d.peca}.\nEvite contato com água e perfume.` });
       } else if (sistemaTxt.includes('ficha de memória de um cliente')) {
         saida = JSON.stringify({ memoria: `${/FICHA ATUAL:\n\(vazia\)/.test(texto) ? '' : 'Já tinha ficha. '}Perguntou sobre prazo de troca. Prefere falar com atendente.` });
       } else if (sistemaTxt.includes('revisa o atendimento de uma IA')) {

@@ -16,7 +16,7 @@ const foto64 = z.string().min(40, 'Foto vazia').max(9_000_000, 'Foto grande dema
 const mimeFoto = z.enum(['image/jpeg', 'image/png', 'image/webp'], { message: 'Use uma foto JPG, PNG ou WebP.' });
 const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-const ESTILOS: Record<string, { nome: string; prompt: string }> = {
+export const ESTILOS: Record<string, { nome: string; prompt: string }> = {
   fundo_branco: {
     nome: 'Fundo branco (catálogo)',
     prompt: 'Foto de catálogo de joalheria: esta mesma peça, sozinha, sobre fundo branco puro e liso, luz de estúdio suave e uniforme, sombra de contato discreta, peça centralizada e em foco nítido.',
@@ -30,7 +30,7 @@ const ESTILOS: Record<string, { nome: string; prompt: string }> = {
     prompt: 'Foto de produto de joalheria para rede social: esta mesma peça sobre uma superfície elegante de mármore claro ou tecido de linho, com luz natural lateral suave, composição limpa e sofisticada, fundo desfocado.',
   },
 };
-const REGRA_FIEL = 'MUITO IMPORTANTE: a peça tem de ser exatamente a da foto enviada: mesmo formato, mesmas pedras, mesma cor do banho, mesmas proporções e detalhes. Não invente detalhes, não troque a peça por outra parecida, não acrescente outras joias, texto, logotipo ou marca d\'água.';
+export const REGRA_FIEL = 'MUITO IMPORTANTE: a peça tem de ser exatamente a da foto enviada: mesmo formato, mesmas pedras, mesma cor do banho, mesmas proporções e detalhes. Não invente detalhes, não troque a peça por outra parecida, não acrescente outras joias, texto, logotipo ou marca d\'água.';
 
 /** Usos da IA fora do chat: reconhecer peça pela foto, sugerir a maleta e gerar a foto de catálogo. */
 @Controller('ia')

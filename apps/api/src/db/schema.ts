@@ -232,6 +232,18 @@ export const lotesBanho = pgTable('lotes_banho', {
   criadoEm: criadoEm(),
 });
 
+export interface SugestaoMarketplace {
+  fotos: { url: string; estilo: string }[];
+  titulo?: string;
+  descricao?: string;
+  peso?: number;
+  pacote?: { altura: number; largura: number; comprimento: number };
+  preco?: number;
+  estimados: string[];
+  geradoEm: string;
+  avisos: string[];
+}
+
 export const produtos = pgTable(
   'produtos',
   {
@@ -277,6 +289,14 @@ export const produtos = pgTable(
     medidas: jsonb('medidas').$type<Record<string, number>>().notNull().default({}),
     /** Marketplaces em que o produto é anunciado. */
     marketplaces: jsonb('marketplaces').$type<string[]>().notNull().default([]),
+    /** Título do anúncio no marketplace (Mercado Livre: até 60 letras). */
+    tituloMarketplace: text('titulo_marketplace'),
+    /** Preço no marketplace (centavos), para cobrir tarifa e frete. */
+    precoMarketplace: integer('preco_marketplace'),
+    /** Sugestão da IA esperando revisão (fotos, título, descrição, peso, embalagem, preço). */
+    sugestaoMarketplace: jsonb('sugestao_marketplace').$type<SugestaoMarketplace | null>(),
+    /** Campos preenchidos por estimativa (peças parecidas), para conferir: peso, embalagem… */
+    dadosEstimados: jsonb('dados_estimados').$type<string[]>().notNull().default([]),
     camposExtras: jsonb('campos_extras').$type<Record<string, string>>().notNull().default({}),
     idJueri: text('id_jueri'),
     criadoEm: criadoEm(),

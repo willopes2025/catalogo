@@ -2837,6 +2837,41 @@ test('IA fora do chat: reconhecer peça pela foto, sugerir maleta e gerar foto d
   assert.equal((await chamar('POST', '/ia/foto-produto', { produtoId: ids[2], estilo: 'ambiente', fotoAtual: '/api/fotos/de-outro-produto.png' })).status, 400);
   assert.deepEqual((await ok('POST', '/ia/foto-produto/tirar', { produtoId: ids[2], url: gerada.url })).fotos, []);
 
+  // Mercado Livre: seleção, o que falta, completar com IA (vira sugestão) e aprovar.
+  await banco.query(`update produtos set medidas = '{"peso": 6}'::jsonb where id = $1`, [ids[0]]);
+  const semFoto = (await ok('POST', '/produtos', { descricao: 'Zircônia avulsa sem foto ML', referencia: 'ML-SF', preco: 4990, custo: 1500 })).id;
+  const comFoto = ids[2];
+  await ok('POST', '/ia/foto-produto/usar', { produtoId: comFoto, url: outra.url, principal: true });
+  await ok('POST', '/marketplace/ml/selecionar', { ids: [semFoto, comFoto], incluir: true });
+  let ml = await ok('GET', '/marketplace/ml');
+  const itemC = ml.itens.find((i) => i.id === comFoto);
+  assert.ok(['fotos', 'titulo', 'descricao', 'embalagem', 'preco'].every((p) => itemC.pendencias.includes(p)), JSON.stringify(itemC.pendencias));
+  assert.ok(ml.itens.find((i) => i.id === semFoto).pendencias.includes('sem_foto'));
+  await ok('POST', '/marketplace/ml/completar', { ids: [semFoto, comFoto], acrescimoPct: 10 });
+  assert.equal((await chamar('POST', '/marketplace/ml/completar', { ids: [comFoto] })).status, 400, 'um preenchimento por vez');
+  for (let i = 0; i < 80 && (await ok('GET', '/marketplace/ml/execucao')).rodando; i++) await new Promise((r) => setTimeout(r, 250));
+  ml = await ok('GET', '/marketplace/ml');
+  const sC = ml.itens.find((i) => i.id === comFoto).sugestao;
+  assert.equal(sC.fotos.length, 2, 'completa até 3 fotos a partir da foto real');
+  assert.ok(sC.titulo.length <= 60 && sC.titulo.startsWith('Colar ponto de luz'), sC.titulo);
+  assert.ok(sC.estimados.includes('embalagem') && sC.preco % 100 === 90);
+  const sS = ml.itens.find((i) => i.id === semFoto).sugestao;
+  assert.equal(sS.fotos.length, 0);
+  assert.match(sS.avisos.join(' '), /Sem foto real/);
+  assert.deepEqual((await banco.query('select fotos, titulo_marketplace from produtos where id = $1', [comFoto])).rows[0], { fotos: [outra.url], titulo_marketplace: null }, 'nada entra antes de aprovar');
+  assert.equal((await chamar('POST', `/marketplace/ml/${comFoto}/aprovar`, { fotos: [], titulo: 'x'.repeat(61) })).status, 400);
+  await ok('POST', `/marketplace/ml/${comFoto}/aprovar`, { fotos: [sC.fotos[0].url], titulo: sC.titulo, descricao: sC.descricao + ' Peça linda para o dia a dia, combina com tudo e vem pronta para presente.', peso: 5, pacote: sC.pacote, preco: sC.preco });
+  const depois = (await ok('GET', '/marketplace/ml')).itens.find((i) => i.id === comFoto);
+  assert.ok(depois.fotos.includes(sC.fotos[0].url), 'a foto aprovada entra na peça');
+  assert.equal(depois.sugestao, null);
+  assert.ok(depois.dadosEstimados.includes('embalagem') && !depois.dadosEstimados.includes('peso'), 'peso digitado deixa de ser estimado');
+  assert.deepEqual(depois.pendencias, ['fotos'], JSON.stringify(depois.pendencias));
+  await ok('PATCH', `/marketplace/ml/${comFoto}`, { pacote: sC.pacote });
+  assert.ok(!(await ok('GET', '/marketplace/ml')).itens.find((i) => i.id === comFoto).dadosEstimados.includes('embalagem'));
+  await ok('POST', '/marketplace/ml/selecionar', { ids: [semFoto], incluir: false });
+  assert.ok(!(await ok('GET', '/marketplace/ml')).itens.some((i) => i.id === semFoto));
+  await ok('PATCH', `/produtos/${semFoto}`, { ativo: false });
+
   // O consumo do mês aparece por recurso.
   const uso = await ok('GET', '/ia/uso');
   for (const r of ['agente', 'sugestao', 'reconhecer_peca', 'maleta', 'foto', 'teste']) assert.ok(uso.find((x) => x.recurso === r)?.chamadas >= 1, r);

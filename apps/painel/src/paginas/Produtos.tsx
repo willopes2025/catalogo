@@ -56,6 +56,7 @@ export function Produtos() {
   const editar = pode('produtos', 'editar');
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   useEffect(() => setMarcadas(new Set()), [params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const paraMl = useMutation({ mutationFn: (ids: string[]) => api<{ alterados: number }>('/marketplace/ml/selecionar', { corpo: { ids, incluir: true } }) });
   const lote = useMutation({
     mutationFn: (d: { ids: string[]; catalogo?: boolean; ativo?: boolean }) => api<{ alteradas: number }>('/produtos/lote', { corpo: d }),
     onSuccess: () => { setMarcadas(new Set()); qc.invalidateQueries({ queryKey: ['produtos'] }); qc.invalidateQueries({ queryKey: ['catalogo-gestao'] }); },
@@ -91,7 +92,7 @@ export function Produtos() {
   );
   return (
     <>
-      <Topo eb="Produtos" titulo="Produtos" sub={q.data ? `${q.data.total} produto(s) ${params.get('situacao') === 'inativos' ? 'inativos' : params.get('situacao') === 'todos' ? 'ativos e inativos' : 'ativos'}` : undefined} acoes={<><Link className="botao claro" to="/catalogo-gestao">Catálogo</Link><Link className="botao claro" to="/produtos/precificacao">Precificação</Link>{pode('produtos', 'criar') && <Link className="botao" to="/produtos/novo">Novo produto</Link>}</>} />
+      <Topo eb="Produtos" titulo="Produtos" sub={q.data ? `${q.data.total} produto(s) ${params.get('situacao') === 'inativos' ? 'inativos' : params.get('situacao') === 'todos' ? 'ativos e inativos' : 'ativos'}` : undefined} acoes={<><Link className="botao claro" to="/catalogo-gestao">Catálogo</Link><Link className="botao claro" to="/produtos/precificacao">Precificação</Link><Link className="botao claro" to="/produtos/mercado-livre">Mercado Livre</Link>{pode('produtos', 'criar') && <Link className="botao" to="/produtos/novo">Novo produto</Link>}</>} />
       <form className="busca" onSubmit={(e) => { e.preventDefault(); const p = new URLSearchParams(params); p.delete('pagina'); busca ? p.set('busca', busca) : p.delete('busca'); precoMin.trim() ? p.set('precoMin', precoMin.trim()) : p.delete('precoMin'); precoMax.trim() ? p.set('precoMax', precoMax.trim()) : p.delete('precoMax'); setParams(p); }}>
         <input placeholder="Descrição, referência ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus />
         <select value={params.get('categoriaId') ?? ''} onChange={(e) => { const p = new URLSearchParams(params); p.delete('pagina'); e.target.value ? p.set('categoriaId', e.target.value) : p.delete('categoriaId'); setParams(p); }}>
@@ -125,11 +126,14 @@ export function Produtos() {
           <span className="muted">{marcadas.size ? `${marcadas.size} marcada(s):` : 'Marque as peças ou use o filtro todo:'}</span>
           {gestao && <button className="botao claro pequeno" disabled={!marcadas.size || lote.isPending} onClick={() => lote.mutate({ ids: [...marcadas], catalogo: false })}>Tirar do catálogo</button>}
           {gestao && <button className="botao claro pequeno" disabled={!marcadas.size || lote.isPending} onClick={() => lote.mutate({ ids: [...marcadas], catalogo: true })}>Colocar no catálogo</button>}
+          {editar && <button className="botao claro pequeno" disabled={!marcadas.size || paraMl.isPending} onClick={() => paraMl.mutate([...marcadas])}>Mandar para o Mercado Livre</button>}
           {editar && <button className="botao claro pequeno" disabled={!marcadas.size || lote.isPending} onClick={() => lote.mutate({ ids: [...marcadas], ativo: params.get('situacao') === 'inativos' })}>{params.get('situacao') === 'inativos' ? 'Reativar' : 'Desativar'}</button>}
           <span className="muted">· todas do filtro ({q.data.total}):</span>
           {gestao && <button className="botao claro pequeno" disabled={lote.isPending} onClick={() => loteFiltro({ catalogo: false }, 'Tirar do catálogo')}>Tirar todas do catálogo</button>}
           {editar && params.get('situacao') !== 'inativos' && <button className="botao claro pequeno" disabled={lote.isPending} onClick={() => loteFiltro({ ativo: false }, 'Desativar')}>Desativar todas</button>}
           {lote.data && <span className="aviso ok" style={{ padding: '4px 10px' }}>{lote.data.alteradas} peça(s) alterada(s).</span>}
+          {paraMl.data && <span className="aviso ok" style={{ padding: '4px 10px' }}>{paraMl.data.alterados} peça(s) na seleção do <Link to="/produtos/mercado-livre">Mercado Livre</Link>.</span>}
+          {paraMl.error && <Erro erro={paraMl.error} />}
           {lote.error && <Erro erro={lote.error} />}
         </div>
       )}

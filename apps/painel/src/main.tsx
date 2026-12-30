@@ -51,6 +51,7 @@ import { Comissoes } from './paginas/Comissoes';
 import { Auditoria } from './paginas/Auditoria';
 import { Manual } from './paginas/Manual';
 import { Treinamentos } from './paginas/treinamentos/Treinamentos';
+import { MercadoLivre } from './paginas/MercadoLivre';
 import { ImprimirEtiquetas } from './paginas/ImprimirEtiquetas';
 import { Portal } from './portal/Portal';
 import { CrmPagina } from './paginas/crm/CrmPagina';
@@ -143,6 +144,7 @@ function Painel() {
             <Route path="indicacoes" element={<Indicacoes />} />
             <Route path="produtos" element={<Produtos />} />
             <Route path="produtos/precificacao" element={<Precificacao />} />
+            <Route path="produtos/mercado-livre" element={<MercadoLivre />} />
             <Route path="produtos/novo" element={<FichaProduto />} />
             <Route path="produtos/:id" element={<FichaProduto />} />
             <Route path="estoque" element={<Estoque />} />
