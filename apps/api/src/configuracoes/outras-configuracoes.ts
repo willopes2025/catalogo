@@ -231,6 +231,17 @@ export const CONFIGS = {
     padrao: { prazoDias: 90 },
     schema: z.object({ prazoDias: z.number().int().min(0).max(3650) }),
   },
+  /** Mercado Livre: de onde sai o estoque e como os anúncios e pedidos entram. */
+  mercado_livre: {
+    padrao: { localId: null as string | null, tipoAnuncio: 'gold_special' as 'gold_special' | 'gold_pro', garantiaDias: 90, pesoEmbalagemG: 50, vendaAutomatica: true },
+    schema: z.object({
+      localId: z.string().uuid().nullable(),
+      tipoAnuncio: z.enum(['gold_special', 'gold_pro']),
+      garantiaDias: z.number().int().min(0).max(3650),
+      pesoEmbalagemG: z.number().int().min(0).max(2000),
+      vendaAutomatica: z.boolean(),
+    }),
+  },
   /** Loja online da Aritana (site da empresa): contato, reserva das peças e textos. */
   loja: {
     padrao: {

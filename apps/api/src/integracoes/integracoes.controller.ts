@@ -18,6 +18,7 @@ import { EmailService } from './email.service';
 import { JueriService } from '../jueri/jueri.service';
 import { ErroIa, IaService } from '../ia/ia.service';
 import { GoogleService } from '../agenda/google.service';
+import { MlClienteService } from '../marketplace/ml-cliente.service';
 
 @Controller('integracoes')
 export class IntegracoesController {
@@ -33,6 +34,7 @@ export class IntegracoesController {
     private readonly ia: IaService,
     private readonly google: GoogleService,
     private readonly pagbank: PagBankService,
+    private readonly ml: MlClienteService,
   ) {}
 
   private ligada(chave: string) {
@@ -40,6 +42,7 @@ export class IntegracoesController {
     if (chave === 'ia') return this.ia.texto || this.ia.imagem;
     if (chave === 'cra') return ['CRA_URL', 'CRA_USUARIO', 'CRA_SENHA', 'CRA_CODIGO'].every(v);
     if (chave === 'google') return v('GOOGLE_CLIENT_ID') && v('GOOGLE_CLIENT_SECRET');
+    if (chave === 'mercado_livre') return this.ml.configurado;
     if (chave === 'push') return v('FIREBASE_CONTA_SERVICO') || (v('APNS_CHAVE_P8') && v('APNS_KEY_ID') && v('APNS_TEAM_ID'));
     if (chave === 'meta_ads') return !!(this.segredos.v('META_ADS_TOKEN') && this.segredos.v('META_ADS_CONTA'));
     if (chave === 'jueri') return this.jueri.configurado;
@@ -116,6 +119,7 @@ export class IntegracoesController {
     if (chave === 'assertiva') return this.assertiva.testar();
     if (chave === 'jueri') return this.jueri.testar();
     if (chave === 'google') return this.google.testar();
+    if (chave === 'mercado_livre') return this.ml.testar();
     if (chave === 'ia') {
       if (!this.ia.texto) return { ok: true, mensagem: 'Só a chave da OpenAI está preenchida: as fotos de catálogo ficam ligadas. Para testar o Claude, cole a chave dele.' };
       try {

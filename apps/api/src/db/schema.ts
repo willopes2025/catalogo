@@ -3134,3 +3134,66 @@ export const consultasCpf = pgTable(
   },
   (t) => ({ porCpf: index('consultas_cpf_cpf_idx').on(t.cpf) }),
 );
+
+// ───────────────────────── Mercado Livre ─────────────────────────
+
+export interface AtributoMl { id: string; value_id?: string; value_name?: string }
+export interface ItemPedidoMl { itemId: string; sku: string | null; titulo: string; quantidade: number; preco: number; produtoId: string | null }
+
+/** Anúncio de cada peça no Mercado Livre (um por peça). */
+export const mlAnuncios = pgTable(
+  'ml_anuncios',
+  {
+    id: id(),
+    produtoId: uuid('produto_id').notNull().references(() => produtos.id, { onDelete: 'cascade' }),
+    /** Código do anúncio (MLB…); vazio enquanto não foi publicado. */
+    itemId: text('item_id'),
+    /** rascunho | publicando | os do Mercado Livre: active | paused | closed | under_review | inactive */
+    status: text('status').notNull().default('rascunho'),
+    link: text('link'),
+    categoriaId: text('categoria_id'),
+    categoriaNome: text('categoria_nome'),
+    atributos: jsonb('atributos').$type<AtributoMl[]>().notNull().default([]),
+    /** Último estoque e preço mandados: só reenvia quando o nosso muda. */
+    quantidadeEnviada: integer('quantidade_enviada'),
+    precoEnviado: integer('preco_enviado'),
+    erro: text('erro'),
+    publicadoEm: timestamp('publicado_em', { withTimezone: true }),
+    sincronizadoEm: timestamp('sincronizado_em', { withTimezone: true }),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => ({ produto: uniqueIndex('ml_anuncios_produto_uq').on(t.produtoId), item: uniqueIndex('ml_anuncios_item_uq').on(t.itemId) }),
+);
+
+/** Compra no Mercado Livre (um carrinho = uma linha): vira uma venda e uma nota. */
+export const mlPedidos = pgTable(
+  'ml_pedidos',
+  {
+    id: id(),
+    /** Número do carrinho (pack) ou, sem carrinho, do pedido. */
+    chave: text('chave').notNull(),
+    pedidosMl: jsonb('pedidos_ml').$type<string[]>().notNull().default([]),
+    /** aguardando | pago | cancelado */
+    status: text('status').notNull(),
+    comprador: text('comprador'),
+    billingId: text('billing_id'),
+    itens: jsonb('itens').$type<ItemPedidoMl[]>().notNull(),
+    total: integer('total').notNull(),
+    tarifa: integer('tarifa').notNull().default(0),
+    envioId: text('envio_id'),
+    envioStatus: text('envio_status'),
+    envioSubstatus: text('envio_substatus'),
+    vendaId: uuid('venda_id').references(() => vendas.id, { onDelete: 'set null' }),
+    /** Trava: a venda está sendo lançada agora. */
+    lancando: boolean('lancando').notNull().default(false),
+    erro: text('erro'),
+    notaEnviadaEm: timestamp('nota_enviada_em', { withTimezone: true }),
+    notaErro: text('nota_erro'),
+    notaTentativas: integer('nota_tentativas').notNull().default(0),
+    compradoEm: timestamp('comprado_em', { withTimezone: true }).notNull(),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => ({ chave: uniqueIndex('ml_pedidos_chave_uq').on(t.chave), venda: index('ml_pedidos_venda_idx').on(t.vendaId) }),
+);

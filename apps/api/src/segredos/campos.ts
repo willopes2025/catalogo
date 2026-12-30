@@ -120,6 +120,16 @@ export const INTEGRACOES: Integracao[] = [
     ],
   },
   {
+    chave: 'mercado_livre',
+    nome: 'Mercado Livre',
+    descricao: 'Publica as peças, mantém estoque e preço iguais e traz os pedidos como venda. Depois de salvar, clique em "Conectar" na tela Produtos › Mercado Livre.',
+    ondeConseguir: 'Com a conta de vendedor da Aritana, em developers.mercadolivre.com.br › Minhas aplicações › Criar uma aplicação. Unidade de negócio: Mercado Livre. Permissões: leitura, escrita e acesso offline. Os endereços de Redirect URI e de notificações estão na tela Produtos › Mercado Livre; copie de lá.',
+    campos: [
+      { nome: 'ML_APP_ID', rotulo: 'App ID (Client ID)', ajuda: 'Só números' },
+      { nome: 'ML_SECRET', rotulo: 'Secret Key (Client Secret)', secreto: true },
+    ],
+  },
+  {
     chave: 'google',
     nome: 'Google Agenda e Meet',
     descricao: 'Compromissos online da Agenda vão para o Google da Aritana com link do Meet. Depois de salvar, clique em "Conectar conta Google" na tela Agenda.',

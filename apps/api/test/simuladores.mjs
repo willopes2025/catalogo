@@ -25,6 +25,8 @@ writeFileSync(join(tmpdir(), 'aritana-push-teste.json'), JSON.stringify({
   firebase: { type: 'service_account', project_id: 'aritana-teste', client_email: 'push@aritana-teste.iam.gserviceaccount.com', private_key: fcmChaves.privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: 'http://localhost:3199/fcm/token' },
   apns: apnsChaves.privateKey.export({ type: 'pkcs8', format: 'pem' }),
 }));
+// Mercado Livre: conta, anúncios, pedidos e envios simulados. Os tokens giram: o de renovação só vale uma vez.
+const ml = { seq: 0, acesso: null, renovacao: null, desafio: null, tags: ['user_product_seller'], itens: new Map(), pedidos: new Map(), packs: new Map(), envios: new Map(), billing: new Map(), notas: [], renovacoes: 0 };
 // Google: eventos criados na agenda simulada
 const googleEventos = new Map();
 let googleSeq = 0;
@@ -109,6 +111,7 @@ http
     let txt = '';
     for await (const c of req) txt += c;
     let corpo = null;
+    const mlForm = req.url === '/ml/oauth/token' ? Object.fromEntries(new URLSearchParams(txt)) : null;
     try {
       corpo = txt ? JSON.parse(txt) : null;
     } catch {
@@ -855,6 +858,79 @@ http
       if (req.method === 'PUT' && /^\/asaas\/customers\/[\w-]+$/.test(url.pathname)) return responder(res, 200, { id: url.pathname.split('/').pop(), ...corpo });
       if (req.method === 'GET' && pix) return responder(res, 200, { encodedImage: 'iVBOR', payload: `00020126580014br.gov.bcb.pix-${pix[1]}`, expirationDate: '2027-01-01 23:59:59' });
       return responder(res, 404, { errors: [{ description: `Simulador do Asaas: ${req.method} ${url.pathname} não existe` }] });
+    }
+
+    // Arquivos das notas (XML autorizado)
+    if (/^\/(focus\/)?arquivos\/.+\.xml$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end('<?xml version="1.0"?><nfeProc><NFe/></nfeProc>'); }
+
+    // ── Mercado Livre ──
+    if (url.pathname === '/__ml') {
+      for (const x of corpo?.pedidos ?? []) ml.pedidos.set(String(x.id), x);
+      for (const x of corpo?.packs ?? []) ml.packs.set(String(x.id), x);
+      for (const x of corpo?.envios ?? []) ml.envios.set(String(x.id), x);
+      for (const x of corpo?.billing ?? []) ml.billing.set(String(x.id), x.dados);
+      for (const x of corpo?.itens ?? []) ml.itens.set(x.id, x);
+      if (corpo?.desafio) ml.desafio = corpo.desafio;
+      if (corpo?.expirar) ml.acesso = 'expirado';
+      return responder(res, 200, { itens: [...ml.itens.values()], notas: ml.notas, renovacoes: ml.renovacoes });
+    }
+    if (url.pathname.startsWith('/ml/')) {
+      const r = url.pathname.replace('/ml', '');
+      const erro = (http, message, cause = []) => responder(res, http, { message, error: 'validation_error', status: http, cause });
+      if (r === '/oauth/token') {
+        const f = mlForm;
+        if (f.client_id !== '123456' || f.client_secret !== 'ml-segredo') return erro(400, 'invalid client_id or client_secret');
+        if (f.grant_type === 'authorization_code') {
+          if (f.code !== 'codigo-ml' || crypto.createHash('sha256').update(f.code_verifier ?? '').digest('base64url') !== ml.desafio) return responder(res, 400, { error: 'invalid_grant', message: 'code_verifier' });
+        } else { if (f.refresh_token !== ml.renovacao) return responder(res, 400, { error: 'invalid_grant', message: 'refresh token já usado' }); ml.renovacoes++; }
+        ml.acesso = `APP-${++ml.seq}`; ml.renovacao = `TG-${ml.seq}`;
+        return responder(res, 200, { access_token: ml.acesso, token_type: 'Bearer', expires_in: 21600, user_id: 777, refresh_token: ml.renovacao });
+      }
+      if (req.headers.authorization !== `Bearer ${ml.acesso}`) return erro(401, 'invalid access token');
+      if (r === '/users/me') return responder(res, 200, { id: 777, nickname: 'ARITANA.TESTE', site_id: 'MLB', tags: ml.tags });
+      if (r === '/sites/MLB/domain_discovery/search') return responder(res, 200, [{ domain_id: 'MLB-NECKLACES', domain_name: 'Colares', category_id: 'MLB1434', category_name: 'Colares e Correntes' }]);
+      if (r === '/categories/MLB1434') return responder(res, 200, { id: 'MLB1434', name: 'Colares e Correntes', path_from_root: [{ name: 'Joias e Bijuterias' }, { name: 'Colares e Correntes' }] });
+      if (r === '/categories/MLB1434/attributes') return responder(res, 200, [
+        { id: 'BRAND', name: 'Marca', tags: { required: true }, value_type: 'string' },
+        { id: 'MATERIAL', name: 'Material', tags: { required: true }, value_type: 'string', values: [{ id: '101', name: 'Latão' }, { id: '102', name: 'Prata' }] },
+        { id: 'GENDER', name: 'Gênero', tags: { required: true }, value_type: 'list', values: [{ id: '1', name: 'Mulher' }, { id: '2', name: 'Homem' }] },
+        { id: 'COLOR', name: 'Cor', tags: { allow_variations: true }, value_type: 'string', values: [{ id: '55', name: 'Dourado' }] },
+        { id: 'GTIN', name: 'Código universal de produto', tags: { conditional_required: true }, value_type: 'string' },
+        { id: 'EMPTY_GTIN_REASON', name: 'Motivo de GTIN vazio', tags: { hidden: true }, value_type: 'list', values: [{ id: '17055160', name: 'O produto não tem código cadastrado' }, { id: '17055161', name: 'Outro motivo' }] },
+      ]);
+      const conferir = (c) => {
+        const causas = [];
+        if (c.title) causas.push({ code: 'item.title.invalid', type: 'error', message: 'invalid_fields: title not allowed, family_name required' });
+        if (!c.family_name) causas.push({ code: 'item.family_name.required', type: 'error', message: 'family_name is required' });
+        if (!c.available_quantity) causas.push({ type: 'error', message: 'available_quantity' });
+        if (!c.pictures?.length) causas.push({ type: 'error', message: 'pictures' });
+        for (const a of ['BRAND', 'MODEL', 'MATERIAL', 'GENDER', 'SELLER_PACKAGE_WEIGHT']) if (!c.attributes?.some((x) => x.id === a && (x.value_id || x.value_name))) causas.push({ type: 'error', message: `Falta ${a}` });
+        if (!c.attributes?.some((x) => x.id === 'GTIN' || x.id === 'EMPTY_GTIN_REASON')) causas.push({ type: 'error', message: 'Falta GTIN ou o motivo' });
+        return causas;
+      };
+      if (req.method === 'POST' && r === '/items/validate') { const c = conferir(corpo); if (c.length) return erro(400, 'Validation error', c); res.writeHead(204); return res.end(); }
+      if (req.method === 'POST' && r === '/items') {
+        const c = conferir(corpo); if (c.length) return erro(400, 'Validation error', c);
+        const i = { ...corpo, id: `MLB90000${++ml.seq}`, seller_id: 777, status: 'active', variations: [], permalink: 'https://produto.mercadolivre.com.br/teste' };
+        ml.itens.set(i.id, i); return responder(res, 201, i);
+      }
+      const it = r.match(/^\/items\/(MLB\d+)(\/description)?$/);
+      if (it) {
+        const i = ml.itens.get(it[1]); if (!i) return erro(404, 'item não encontrado');
+        if (it[2]) { i.descricao = corpo.plain_text; return responder(res, 201, {}); }
+        if (req.method === 'PUT') Object.assign(i, corpo);
+        return responder(res, 200, i);
+      }
+      if (r === '/users/777/items/search') return responder(res, 200, { results: [...ml.itens.values()].filter((i) => i.attributes?.some((a) => a.id === 'SELLER_SKU' && a.value_name === url.searchParams.get('seller_sku'))).map((i) => i.id) });
+      if (r === '/orders/search') return responder(res, 200, { results: [...ml.pedidos.values()] });
+      const bi = r.match(/^\/orders\/billing-info\/MLB\/(\w+)$/); if (bi) return ml.billing.has(bi[1]) ? responder(res, 200, ml.billing.get(bi[1])) : erro(404, 'sem billing');
+      const od = r.match(/^\/orders\/(\d+)$/); if (od) return ml.pedidos.has(od[1]) ? responder(res, 200, ml.pedidos.get(od[1])) : erro(404, 'pedido não encontrado');
+      const pk = r.match(/^\/packs\/(\d+)$/); if (pk) return responder(res, 200, ml.packs.get(pk[1]) ?? {});
+      const nf = r.match(/^\/shipments\/(\d+)\/invoice_data\/$/);
+      if (nf && req.method === 'POST') { if (!/xml/.test(req.headers['content-type'] ?? '')) return erro(400, 'content-type'); ml.notas.push(nf[1]); Object.assign(ml.envios.get(nf[1]), { substatus: 'ready_to_print' }); return responder(res, 200, { id: 1 }); }
+      const en = r.match(/^\/shipments\/(\d+)$/); if (en) return ml.envios.has(en[1]) ? responder(res, 200, ml.envios.get(en[1])) : erro(404, 'envio');
+      if (r === '/shipment_labels') { res.writeHead(200, { 'content-type': 'application/pdf' }); return res.end('%PDF-1.4 etiqueta'); }
+      return erro(404, `Simulador do ML: ${req.method} ${r}`);
     }
 
     // ── Focus NFe ──

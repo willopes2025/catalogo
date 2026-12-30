@@ -107,3 +107,17 @@ export async function taxasPrevistas(db: Db | Tx, recebiveis: string[]): Promise
   const r = await db.select({ origemId: titulos.origemId, valor: titulos.valor }).from(titulos).where(and(eq(titulos.origemTipo, ORIGEM_TAXA), inArray(titulos.origemId, recebiveis), eq(titulos.status, 'aberto')));
   return new Map(r.map((x) => [x.origemId!, x.valor]));
 }
+
+/** Tarifa já conhecida em reais (marketplace): fica prevista junto do recebível da venda, como a taxa da maquininha. */
+export async function lancarTarifaDaVenda(tx: Db | Tx, vendaId: string, nome: string, valor: number) {
+  if (valor <= 0) return null;
+  const [r] = await tx.select().from(titulos).where(and(eq(titulos.origemTipo, 'venda'), eq(titulos.origemId, vendaId), eq(titulos.tipo, 'receber'), ne(titulos.status, 'cancelado'))).limit(1);
+  if (!r) return null;
+  const [ja] = await tx.select({ id: titulos.id }).from(titulos).where(and(eq(titulos.origemTipo, ORIGEM_TAXA), eq(titulos.origemId, r.id), ne(titulos.status, 'cancelado'))).limit(1);
+  if (ja) return ja;
+  const [t] = await tx
+    .insert(titulos)
+    .values({ empresaId: r.empresaId, tipo: 'pagar', descricao: `Tarifa ${nome} · ${r.descricao}`.slice(0, 250), categoria: 'Taxas de cartão', planoContaId: await planoTaxas(tx as Tx), centroCustoId: r.centroCustoId, valor, vencimento: r.vencimento, formaPagamento: 'debito_em_conta', status: 'aberto', origemTipo: ORIGEM_TAXA, origemId: r.id })
+    .returning({ id: titulos.id });
+  return t;
+}

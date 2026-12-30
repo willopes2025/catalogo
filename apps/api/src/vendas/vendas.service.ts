@@ -38,7 +38,8 @@ export interface DadosVenda {
   freelancerId?: string | null;
   /** Vendedor(a) da equipe (padrão: quem lança). */
   vendedorId?: string | null;
-  itens: { codigoBarras: string; quantidade: number; desconto?: number }[];
+  /** `preco`: preço unitário vendido fora daqui (marketplace), no lugar do preço de etiqueta. */
+  itens: { codigoBarras: string; quantidade: number; desconto?: number; preco?: number }[];
   descontoTotal?: number;
   /** Frete cobrado da cliente (pedido enviado); quem retira na loja fica sem frete. */
   frete?: number;
@@ -195,9 +196,10 @@ export class VendasService {
         const a = agrupado.get(i.codigoBarras) ?? { quantidade: 0, desconto: 0 };
         agrupado.set(i.codigoBarras, { quantidade: a.quantidade + i.quantidade, desconto: a.desconto + (i.desconto ?? 0) });
       }
+      const precoFora = new Map(d.itens.filter((i) => i.preco !== undefined).map((i) => [i.codigoBarras, i.preco!]));
       const linhas = [...agrupado].map(([codigo, x]) => {
         const p = mapa.get(codigo)!;
-        const preco = d.tipo === 'revenda' ? p.precoAtacado ?? p.preco : p.preco;
+        const preco = precoFora.get(codigo) ?? (d.tipo === 'revenda' ? p.precoAtacado ?? p.preco : p.preco);
         const bruto = preco * x.quantidade;
         if (x.desconto > bruto) throw new BadRequestException(`Desconto maior que o valor de ${p.descricao}.`);
         return { produto: p, quantidade: x.quantidade, preco, desconto: x.desconto, total: bruto - x.desconto };

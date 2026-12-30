@@ -624,6 +624,13 @@
       "when": 1797380000000,
       "tag": "0088_marketplace_preparo",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797381000000,
+      "tag": "0089_mercado_livre",
+      "breakpoints": true
     }
   ]
 }

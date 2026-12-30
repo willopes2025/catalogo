@@ -7,7 +7,7 @@ import { AuditoriaService } from '../comum/auditoria.service';
 import { ArquivosService } from '../arquivos/arquivos.service';
 import { IaService } from '../ia/ia.service';
 import { ESTILOS, REGRA_FIEL } from '../ia/ia.controller';
-import { categorias, locaisEstoque, produtos, saldos, vendaItens, vendas, type SugestaoMarketplace } from '../db/schema';
+import { categorias, locaisEstoque, mlAnuncios, produtos, saldos, vendaItens, vendas, type SugestaoMarketplace } from '../db/schema';
 
 export const CANAL_ML = 'Mercado Livre';
 export const FOTOS_MINIMAS = 3;
@@ -51,9 +51,10 @@ export class MarketplaceService {
 
   async listar() {
     const l = await this.db
-      .select({ id: produtos.id, referencia: produtos.referencia, codigoBarras: produtos.codigoBarras, descricao: produtos.descricao, categoria: categorias.nome, preco: produtos.preco, precoMarketplace: produtos.precoMarketplace, fotos: produtos.fotos, tituloMarketplace: produtos.tituloMarketplace, descricaoCompleta: produtos.descricaoCompleta, medidas: produtos.medidas, dadosEstimados: produtos.dadosEstimados, sugestao: produtos.sugestaoMarketplace, estoque: this.estoqueSql() })
+      .select({ id: produtos.id, referencia: produtos.referencia, codigoBarras: produtos.codigoBarras, descricao: produtos.descricao, categoria: categorias.nome, preco: produtos.preco, precoMarketplace: produtos.precoMarketplace, fotos: produtos.fotos, tituloMarketplace: produtos.tituloMarketplace, descricaoCompleta: produtos.descricaoCompleta, medidas: produtos.medidas, dadosEstimados: produtos.dadosEstimados, sugestao: produtos.sugestaoMarketplace, estoque: this.estoqueSql(), anuncio: mlAnuncios })
       .from(produtos)
       .leftJoin(categorias, eq(categorias.id, produtos.categoriaId))
+      .leftJoin(mlAnuncios, eq(mlAnuncios.produtoId, produtos.id))
       .where(and(eq(produtos.ativo, true), sql`${produtos.marketplaces} ? ${CANAL_ML}`))
       .orderBy(produtos.descricao);
     const itens = l.map((p) => ({ ...p, pendencias: pendencias({ ...p, fotos: p.fotos ?? [], medidas: p.medidas ?? {} }) }));
@@ -75,6 +76,10 @@ export class MarketplaceService {
 
   async selecionar(ids: string[], incluir: boolean, usuarioId: string) {
     if (!ids.length) return { alterados: 0 };
+    if (!incluir) {
+      const pub = await this.db.select({ d: produtos.descricao }).from(mlAnuncios).innerJoin(produtos, eq(produtos.id, mlAnuncios.produtoId)).where(and(inArray(mlAnuncios.produtoId, ids), sql`${mlAnuncios.itemId} is not null and ${mlAnuncios.status} in ('active', 'publicando')`)).limit(3);
+      if (pub.length) throw new BadRequestException(`Está no ar no Mercado Livre: ${pub.map((x) => x.d).join(', ')}. Pause o anúncio antes de tirar da seleção.`);
+    }
     const r = incluir
       ? await this.db.update(produtos).set({ marketplaces: sql`(select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from jsonb_array_elements_text(${produtos.marketplaces} || ${JSON.stringify([CANAL_ML])}::jsonb) x)` }).where(inArray(produtos.id, ids)).returning({ id: produtos.id })
       : await this.db.update(produtos).set({ marketplaces: sql`${produtos.marketplaces} - ${CANAL_ML}` }).where(inArray(produtos.id, ids)).returning({ id: produtos.id });

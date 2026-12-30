@@ -12,6 +12,10 @@
         {
           "area": "Produtos e estoque",
           "texto": "Nova tela Produtos › Mercado Livre: monte a seleção de peças (\"Sugerir peças\" traz as mais vendidas com estoque e foto, ou bipe os códigos; em Produtos também há \"Mandar para o Mercado Livre\"), veja o que falta em cada uma (fotos, título, descrição, peso, embalagem, preço) e use \"Completar com IA\": fotos até 3 a partir da foto real, título de até 60 letras e descrição só com os dados da peça, peso pela mediana de peças parecidas e preço com acréscimo. Tudo fica como sugestão até alguém revisar e aprovar; peso e embalagem estimados ficam marcados."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "Integração direta com o Mercado Livre em Produtos › Mercado Livre: conecte a conta da Aritana, escolha a categoria, preencha a ficha, confira com o Mercado Livre e publique. O estoque do anúncio segue o local \"Mercado Livre\" e o preço segue o preço ML da peça. Anúncios feitos à mão podem ser ligados à peça. Na aba Pedidos, a compra paga vira venda sozinha (baixa o estoque e lança o valor e a tarifa no Financeiro); dali saem a NF-e, enviada ao Mercado Livre, e a etiqueta. Pedido com problema fica em \"Precisam de atenção\". Começa a valer depois de conectar a conta."
         }
       ]
     },
@@ -1451,8 +1455,20 @@
     },
     {
       "titulo": "Canais que ainda dependem do Jueri",
-      "texto": "Tray, Mercado Livre e TikTok Shop ainda recebem o estoque do Jueri. Definir qual canal ligar primeiro, para não vender peça sem estoque depois da virada.",
+      "texto": "Tray, Mercado Livre e TikTok Shop ainda recebem o estoque do Jueri. O Mercado Livre será o primeiro: desligue-o no Jueri antes de ligar os anúncios daqui, para os dois não mandarem estoque diferente.",
       "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Criar a aplicação no Mercado Livre",
+      "texto": "Com a conta de vendedor da Aritana, criar a aplicação em developers.mercadolivre.com.br e colar o App ID e a Secret Key em Configurações › Integrações. Os endereços pedidos estão em Produtos › Mercado Livre › Configurar. Depois, clicar em \"Conectar\" e publicar 2 ou 3 peças de teste.",
+      "quem": "Aritana",
+      "situacao": "aguardando"
+    },
+    {
+      "titulo": "Conferir a nota das vendas do Mercado Livre",
+      "texto": "A NF-e sai como venda pela internet, com o Mercado Livre como intermediador e pagamento por carteira digital. Confirmar com a contabilidade o CFOP para fora do estado e conferir a primeira nota.",
+      "quem": "Contabilidade",
       "situacao": "aguardando"
     },
     {

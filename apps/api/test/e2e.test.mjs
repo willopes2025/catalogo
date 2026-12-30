@@ -7542,3 +7542,150 @@ test('maquininhas: cadastro com taxas e prazos; a venda lança a taxa prevista e
     await banco.end();
   }
 });
+
+test('Mercado Livre: conectar, publicar, estoque e preço iguais, pedido vira venda com tarifa, nota e etiqueta', async () => {
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL }); await banco.connect();
+  const mlSim = async (d = {}) => (await fetch(`${SIM}/__ml`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d) })).json();
+  const esperar = async (fn, oque) => { for (let i = 0; i < 60; i++) { const r = await fn(); if (r) return r; await new Promise((x) => setTimeout(x, 100)); } assert.fail(`não aconteceu: ${oque}`); };
+  const aviso = (resource, extra = {}) => fetch(`${API}/integracoes/mercadolivre/notificacoes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ topic: 'orders_v2', resource, user_id: 777, application_id: 123456, ...extra }) });
+  try {
+    // Conexão: credenciais na tela, autorização com state e PKCE.
+    assert.equal((await chamar('GET', '/marketplace/ml/conectar')).status, 400, 'sem credencial não conecta');
+    await ok('PUT', '/integracoes/mercado_livre', { valores: { ML_APP_ID: '123456', ML_SECRET: 'ml-segredo' } });
+    const conta0 = await ok('GET', '/marketplace/ml/conta');
+    assert.ok(conta0.retorno.endsWith('/api/integracoes/mercadolivre/retorno'));
+    assert.ok(conta0.configurado && !conta0.conectado);
+    const u = new URL((await ok('GET', '/marketplace/ml/conectar')).url);
+    await mlSim({ desafio: u.searchParams.get('code_challenge') });
+    const voltar = (state) => fetch(`${API}/integracoes/mercadolivre/retorno?code=codigo-ml&state=${state}`, { redirect: 'manual' });
+    assert.match((await voltar('inventado')).headers.get('location'), /ml=erro/);
+    assert.match((await voltar(u.searchParams.get('state'))).headers.get('location'), /ml=ok/);
+    assert.match((await voltar(u.searchParams.get('state'))).headers.get('location'), /ml=erro/, 'o state só vale uma vez');
+    const conta = await ok('GET', '/marketplace/ml/conta');
+    assert.ok(conta.conectado && conta.conta === 'ARITANA.TESTE');
+    assert.ok(!JSON.stringify(await ok('GET', '/integracoes')).includes('ml-segredo'));
+
+    // Peça pronta, com estoque no local do Mercado Livre.
+    const foto = '/api/arquivos/fotos/ml-teste.jpg';
+    const p = await ok('POST', '/produtos', { descricao: 'Zz Colar do Mercado Livre', referencia: 'ZZML-1', preco: 10000, custo: 3000, ncm: '71171900', cor: 'Dourado' });
+    const id = p.id;
+    const cod = p.codigoBarras;
+    await banco.query(`update produtos set fotos = $2::jsonb, titulo_marketplace = 'Colar Ponto De Luz Dourado', preco_marketplace = 11990, descricao_completa = $3, medidas = '{"peso":5,"pacoteAltura":4,"pacoteLargura":10,"pacoteComprimento":12}'::jsonb, ncm = '71171900' where id = $1`, [id, JSON.stringify([foto, foto + '?2', foto + '?3']), 'Colar delicado com ponto de luz, banho dourado, vem pronto para presente e combina com tudo no dia a dia.']);
+    await ok('POST', '/marketplace/ml/selecionar', { ids: [id], incluir: true });
+    const local = await ok('POST', '/marketplace/ml/criar-local');
+    assert.equal((await ok('POST', '/marketplace/ml/criar-local')).id, local.id, 'não cria dois');
+    assert.match((await chamar('POST', `/marketplace/ml/${id}/publicar`)).dados.mensagem, /Sem peça no local/);
+    await ok('POST', '/estoque/entradas', { destinoId: local.id, itens: [{ codigoBarras: cod, quantidade: 3 }] });
+    assert.match((await chamar('POST', `/marketplace/ml/${id}/publicar`)).dados.mensagem, /categoria/);
+
+    // Ficha: categoria sugerida, cor e motivo do GTIN já preenchidos; o resto é a pessoa quem diz.
+    const ficha = await ok('GET', `/marketplace/ml/${id}/ficha`);
+    assert.equal(ficha.categoria.id, 'MLB1434');
+    assert.deepEqual(ficha.campos.map((c) => c.id).sort(), ['COLOR', 'EMPTY_GTIN_REASON', 'GENDER', 'MATERIAL']);
+    assert.ok(ficha.valores.some((v) => v.id === 'EMPTY_GTIN_REASON' && v.value_id === '17055160'));
+    assert.ok(!ficha.valores.some((v) => v.id === 'MATERIAL'), 'material nunca é inventado');
+    await ok('PUT', `/marketplace/ml/${id}/ficha`, { categoriaId: 'MLB1434', atributos: ficha.valores });
+    assert.match((await chamar('POST', `/marketplace/ml/${id}/conferir`)).dados.mensagem, /Material/);
+    await ok('PUT', `/marketplace/ml/${id}/ficha`, { categoriaId: 'MLB1434', atributos: [...ficha.valores, { id: 'MATERIAL', value_name: 'Latão' }, { id: 'GENDER', value_id: '1', value_name: 'Mulher' }, { id: 'BRAND', value_name: 'Outra' }] });
+    await ok('POST', `/marketplace/ml/${id}/conferir`);
+    assert.equal((await mlSim()).itens.length, 0, 'conferir não publica');
+    // Dois cliques ao mesmo tempo: um anúncio só.
+    const dois = await Promise.all([chamar('POST', `/marketplace/ml/${id}/publicar`), chamar('POST', `/marketplace/ml/${id}/publicar`)]);
+    assert.equal(dois.filter((r) => r.status < 300).length, 1, JSON.stringify(dois.map((d) => d.dados)));
+    let item = (await mlSim()).itens[0];
+    assert.equal((await mlSim()).itens.length, 1);
+    assert.equal(item.price, 119.9); assert.equal(item.available_quantity, 3);
+    assert.ok(item.family_name && !item.title && item.descricao);
+    assert.equal(item.attributes.find((a) => a.id === 'BRAND').value_name, 'Aritana');
+    assert.equal(item.attributes.find((a) => a.id === 'SELLER_PACKAGE_WEIGHT').value_name, '55 g');
+    assert.ok(item.pictures.every((f) => /^https?:/.test(f.source)));
+    assert.equal((await chamar('POST', '/marketplace/ml/selecionar', { ids: [id], incluir: false })).status, 400, 'publicada não sai da seleção');
+
+    // Estoque e preço: só vai o que mudou; token vencido renova uma vez só.
+    assert.equal((await ok('POST', '/marketplace/ml/sincronizar')).atualizados, 0);
+    await ok('PATCH', `/marketplace/ml/${id}`, { preco: 12990 });
+    await mlSim({ expirar: true });
+    assert.equal((await ok('POST', '/marketplace/ml/sincronizar')).atualizados, 1);
+    item = (await mlSim()).itens[0];
+    assert.equal(item.price, 129.9);
+    assert.equal((await mlSim()).renovacoes, 1);
+    await ok('POST', `/marketplace/ml/${id}/status`, { status: 'paused' });
+    await ok('POST', `/marketplace/ml/${id}/status`, { status: 'active' });
+
+    // Pedido pago: vira venda pelo preço de lá, com a tarifa prevista e o estoque baixado.
+    const agora = new Date(Date.now() + 1000).toISOString();
+    const pedido = (pid, x = {}) => ({ id: pid, status: 'paid', date_created: agora, pack_id: null, order_items: [{ item: { id: item.id, title: 'Colar', seller_sku: cod }, quantity: 1, unit_price: 129.9, sale_fee: 18.19 }], buyer: { id: 5, nickname: 'COMPRADORA', billing_info: { id: 'b1' } }, seller: { id: 777 }, shipping: { id: pid + 1 }, ...x });
+    const endereco = { street_name: 'Rua das Flores', street_number: '10', city_name: 'São Paulo', neighborhood: 'Centro', state: { name: 'São Paulo' }, zip_code: '01001000' };
+    await mlSim({ pedidos: [pedido(2000001000)], envios: [{ id: 2000001001, status: 'ready_to_ship', substatus: 'invoice_pending' }], billing: [{ id: 'b1', dados: { buyer: { billing_info: { name: 'Compradora', last_name: 'De Teste', identification: { type: 'CPF', number: '52998224725' }, address: endereco } } } }] });
+    await aviso('/orders/2000001000', { user_id: 999 });
+    await aviso('/orders/2000001000/../../users/me');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await ok('GET', '/marketplace/ml/pedidos')).itens.length, 0, 'aviso de outra conta ou endereço estranho é ignorado');
+    await Promise.all([aviso('/orders/2000001000'), aviso('/orders/2000001000')]);
+    const ped = await esperar(async () => (await ok('GET', '/marketplace/ml/pedidos')).itens.find((x) => x.vendaId), 'pedido virar venda');
+    await aviso('/orders/2000001000'); await ok('POST', '/marketplace/ml/pedidos/buscar');
+    const vs = (await banco.query(`select * from vendas where observacao like 'Mercado Livre nº 2000001000%'`)).rows;
+    assert.equal(vs.length, 1, 'uma venda só');
+    assert.equal(vs[0].total, 12990); assert.equal(vs[0].vendedor_id, null);
+    const rec = (await banco.query(`select * from titulos where origem_tipo = 'venda' and origem_id = $1`, [vs[0].id])).rows;
+    assert.deepEqual(rec.map((r) => [r.valor, r.status]), [[12990, 'aberto']]);
+    const tarifa = await esperar(async () => (await banco.query(`select valor, status from titulos where origem_tipo = 'taxa_maquininha' and origem_id = $1`, [rec[0].id])).rows[0], 'tarifa');
+    assert.deepEqual(tarifa, { valor: 1819, status: 'aberto' });
+    await esperar(async () => (await mlSim()).itens[0].available_quantity === 2, 'estoque de lá cair para 2');
+
+    // Nota: destinatário vem do Mercado Livre, com o intermediador; o XML vai para lá e a etiqueta sai.
+    await banco.query(`update empresas set cnpj = coalesce(cnpj, '11222333000181'), uf = coalesce(uf, 'ES') where id = $1`, [vs[0].empresa_id]);
+    await ok('POST', `/marketplace/ml/pedidos/${ped.id}/nota`);
+    const nfe = (await recebidos()).filter((r) => r.metodo === 'POST' && r.caminho.startsWith('/focus/v2/nfe?')).pop().corpo;
+    assert.equal(nfe.uf_destinatario, 'SP'); assert.equal(nfe.cpf_destinatario, '52998224725');
+    assert.deepEqual([nfe.presenca_comprador, nfe.indicador_intermediario, nfe.cnpj_intermediario, nfe.id_intermediario], [2, 1, '03007331000141', 'ARITANA.TESTE']);
+    assert.equal(nfe.items[0].valor_bruto, '129.90', 'o valor da nota é o do pedido');
+    await ok('POST', `/marketplace/ml/pedidos/${ped.id}/enviar-nota`);
+    assert.deepEqual((await mlSim()).notas, ['2000001001']);
+    const comNota = (await ok('GET', '/marketplace/ml/pedidos')).itens[0];
+    assert.ok(comNota.notaEnviadaEm && comNota.envioSubstatus === 'ready_to_print');
+    const et = await fetch(`${API}/marketplace/ml/pedidos/${ped.id}/etiqueta`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(et.headers.get('content-type'), 'application/pdf');
+
+    // Carrinho com dois pedidos e preços diferentes: uma venda com o total certo.
+    await mlSim({ pedidos: [pedido(2000002000, { pack_id: 3000000001, shipping: { id: null } }), pedido(2000002010, { pack_id: 3000000001, shipping: { id: null }, order_items: [{ item: { id: item.id, title: 'Colar', seller_sku: cod }, quantity: 1, unit_price: 100.01, sale_fee: 10 }] })], packs: [{ id: 3000000001, orders: [{ id: 2000002000 }, { id: 2000002010 }] }] });
+    await ok('POST', '/marketplace/ml/pedidos/buscar');
+    const vp = (await banco.query(`select total from vendas where observacao like 'Mercado Livre nº 3000000001%'`)).rows;
+    assert.deepEqual(vp, [{ total: 22991 }]);
+
+    // Sem estoque: não vira venda, fica com o motivo, e a tentativa de novo funciona depois da entrada.
+    await mlSim({ pedidos: [pedido(2000004000, { shipping: { id: null } })] });
+    await ok('POST', '/marketplace/ml/pedidos/buscar');
+    const semEst = (await ok('GET', '/marketplace/ml/pedidos?situacao=atencao')).itens.find((x) => x.chave === '2000004000');
+    assert.match(semEst.erro, /Não virou venda/);
+    await ok('POST', '/estoque/entradas', { destinoId: local.id, itens: [{ codigoBarras: cod, quantidade: 1 }] });
+    await ok('POST', `/marketplace/ml/pedidos/${semEst.id}/venda`);
+    assert.equal((await chamar('POST', `/marketplace/ml/pedidos/${semEst.id}/venda`)).status, 400, 'não lança duas vezes');
+
+    // Cancelado depois: só avisa, não mexe na venda.
+    await mlSim({ pedidos: [pedido(2000004000, { status: 'cancelled', shipping: { id: null } })] });
+    await ok('POST', '/marketplace/ml/pedidos/buscar');
+    const canc = (await ok('GET', '/marketplace/ml/pedidos?situacao=atencao')).itens.find((x) => x.chave === '2000004000');
+    assert.match(canc.erro, /cancele a venda/);
+    assert.equal(canc.vendaStatus, 'concluida');
+    await ok('POST', `/vendas/${canc.vendaId}/cancelar`, { motivo: 'cancelada no ML' });
+    assert.ok(!(await ok('GET', '/marketplace/ml/pedidos?situacao=atencao')).itens.some((x) => x.chave === '2000004000'));
+
+    // Assumir um anúncio feito à mão; de outra conta, não.
+    const p2 = await ok('POST', '/produtos', { descricao: 'Zz Brinco anunciado à mão', referencia: 'ZZML-2', preco: 5000, custo: 1000 });
+    await ok('POST', '/estoque/entradas', { destinoId: local.id, itens: [{ codigoBarras: p2.codigoBarras, quantidade: 4 }] });
+    await mlSim({ itens: [{ id: 'MLB70000001', seller_id: 777, status: 'active', price: 79.9, available_quantity: 9, variations: [], category_id: 'MLB1434' }, { id: 'MLB70000002', seller_id: 1, status: 'active', price: 1 }] });
+    assert.match((await chamar('POST', `/marketplace/ml/${p2.id}/vincular`, { codigo: 'MLB70000002' })).dados.mensagem, /não é da conta/);
+    await ok('POST', `/marketplace/ml/${p2.id}/vincular`, { codigo: 'https://produto.mercadolivre.com.br/MLB-70000001-brinco' });
+    await ok('POST', '/marketplace/ml/sincronizar');
+    const lig = (await mlSim()).itens.find((i) => i.id === 'MLB70000001');
+    assert.deepEqual([lig.price, lig.available_quantity], [79.9, 4], 'mantém o preço de lá e acerta o estoque');
+
+    await ok('POST', '/marketplace/ml/desconectar');
+    assert.equal((await ok('GET', '/marketplace/ml/conta')).conectado, false);
+    for (const x of [id, p2.id]) await ok('PATCH', `/produtos/${x}`, { ativo: false });
+  } finally {
+    await banco.end();
+  }
+});

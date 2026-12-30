@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, pode } from '../api';
 import { centavosParaTexto, paraCentavos, reais } from '../formato';
 import { Campo, Carregando, Erro, Indicador, Topo } from '../componentes/ui';
 import { FotoPeca } from '../componentes/Peca';
+import { ContaMercadoLivre, usarContaMl } from './MercadoLivreConta';
+import { AnuncioPeca, STATUS_ML, type AnuncioMl } from './MercadoLivreAnuncio';
+import { PedidosMercadoLivre } from './MercadoLivrePedidos';
 
 interface Pacote { altura: number; largura: number; comprimento: number }
 interface Sugestao { fotos: { url: string; estilo: string }[]; titulo?: string; descricao?: string; peso?: number; pacote?: Pacote; preco?: number; estimados: string[]; avisos: string[]; geradoEm: string }
 interface Item {
   id: string; referencia: string | null; codigoBarras: string; descricao: string; categoria: string | null; preco: number; precoMarketplace: number | null;
   fotos: string[]; tituloMarketplace: string | null; descricaoCompleta: string | null; medidas: Record<string, number>; dadosEstimados: string[];
-  sugestao: Sugestao | null; estoque: number; pendencias: string[];
+  sugestao: Sugestao | null; estoque: number; pendencias: string[]; anuncio: AnuncioMl | null;
 }
 interface Execucao { rodando: boolean; total: number; feitos: number; atual: string | null; falhas: { peca: string; erro: string }[]; fim: string | null }
 
@@ -19,18 +22,38 @@ const NOME_PEND: Record<string, string> = { sem_foto: 'sem foto real', fotos: 'm
 const NOME_ESTILO: Record<string, string> = { fundo_branco: 'Fundo branco', modelo: 'Na modelo', ambiente: 'Ambiente' };
 const TITULO_MAX = 60;
 
-/** Preparo das peças para o Mercado Livre: seleção, o que falta e preenchimento com IA (com revisão). */
+/** Mercado Livre: conta, peças (preparo e anúncio) e pedidos. */
 export function MercadoLivre() {
+  const [params, setParams] = useSearchParams();
+  const verPedidos = pode('vendas', 'ver');
+  const aba = params.get('aba') === 'pedidos' && verPedidos ? 'pedidos' : 'pecas';
+  const conta = usarContaMl();
+  return (
+    <div className="coluna">
+      <Topo eb="Produtos" titulo="Mercado Livre" sub="Prepare as peças, publique e acompanhe os pedidos. Estoque e preço seguem o sistema." acoes={<Link className="botao claro" to="/produtos">Voltar a Produtos</Link>} />
+      <ContaMercadoLivre />
+      {verPedidos && <div className="flex" style={{ gap: 8 }}>
+        <button className={`botao pequeno ${aba === 'pecas' ? '' : 'claro'}`} onClick={() => setParams({})}>Peças e anúncios</button>
+        <button className={`botao pequeno ${aba === 'pedidos' ? '' : 'claro'}`} onClick={() => setParams({ aba: 'pedidos' })}>Pedidos</button>
+      </div>}
+      {aba === 'pedidos' ? <PedidosMercadoLivre conectado={!!conta.data?.conectado} /> : <Pecas conectado={!!conta.data?.conectado} disponivel={conta.data?.disponivel ?? {}} />}
+    </div>
+  );
+}
+
+/** Preparo das peças: seleção, o que falta e preenchimento com IA (com revisão). */
+function Pecas({ conectado, disponivel }: { conectado: boolean; disponivel: Record<string, number> }) {
   const qc = useQueryClient();
   const editar = pode('produtos', 'editar');
   const [rodando, setRodando] = useState(false);
   const q = useQuery({ queryKey: ['ml-preparo'], queryFn: () => api<{ itens: Item[]; execucao: Execucao; prontas: number }>('/marketplace/ml'), refetchInterval: rodando ? 4000 : false });
   useEffect(() => { setRodando(!!q.data?.execucao.rodando); }, [q.data?.execucao.rodando]);
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
-  const [filtro, setFiltro] = useState<'todas' | 'pendentes' | 'revisar' | 'prontas'>('todas');
+  const [filtro, setFiltro] = useState<'todas' | 'pendentes' | 'revisar' | 'prontas' | 'publicadas'>('todas');
   const [aberta, setAberta] = useState<string | null>(null);
   const itens = q.data?.itens ?? [];
-  const lista = itens.filter((i) => filtro === 'todas' || (filtro === 'pendentes' ? i.pendencias.length > 0 : filtro === 'revisar' ? !!i.sugestao : i.pendencias.length === 0));
+  const noAr = (i: Item) => !!i.anuncio?.itemId && i.anuncio.status !== 'closed';
+  const lista = itens.filter((i) => filtro === 'todas' || (filtro === 'publicadas' && noAr(i)) || (filtro === 'pendentes' ? i.pendencias.length > 0 : filtro === 'revisar' ? !!i.sugestao : filtro === 'prontas' && i.pendencias.length === 0));
   const tirar = useMutation({ mutationFn: (ids: string[]) => api('/marketplace/ml/selecionar', { corpo: { ids, incluir: false } }), onSuccess: () => { setMarcadas(new Set()); qc.invalidateQueries({ queryKey: ['ml-preparo'] }); } });
   if (q.isLoading) return <Carregando />;
   if (q.error) return <Erro erro={q.error} />;
@@ -38,7 +61,6 @@ export function MercadoLivre() {
   const revisar = itens.filter((i) => i.sugestao).length;
   return (
     <div className="coluna">
-      <Topo eb="Produtos" titulo="Mercado Livre" sub="Prepare as peças para anunciar: fotos, título, descrição, peso, embalagem e preço. A IA ajuda a completar, e nada entra na peça sem alguém revisar." acoes={<Link className="botao claro" to="/produtos">Voltar a Produtos</Link>} />
       <div className="grade g4">
         <Indicador rotulo="Na seleção" valor={String(itens.length)} />
         <Indicador rotulo="Prontas para anunciar" valor={String(q.data!.prontas)} tipo="destaque" />
@@ -58,7 +80,9 @@ export function MercadoLivre() {
           <option value="pendentes">Com pendência ({itens.filter((i) => i.pendencias.length).length})</option>
           <option value="revisar">Para revisar ({revisar})</option>
           <option value="prontas">Prontas ({q.data!.prontas})</option>
+          <option value="publicadas">Publicadas ({itens.filter(noAr).length})</option>
         </select>
+        {editar && conectado && <Sincronizar />}
         {editar && <>
           <span className="muted">{marcadas.size ? `${marcadas.size} marcada(s):` : 'Marque as peças:'}</span>
           <Completar ids={[...marcadas]} iniciou={() => { setRodando(true); setMarcadas(new Set()); qc.invalidateQueries({ queryKey: ['ml-preparo'] }); }} ocupado={ex.rodando} />
@@ -67,21 +91,21 @@ export function MercadoLivre() {
       </div>
       <div style={{ overflowX: "auto" }}>
         <table className="tabela">
-          <thead><tr>{editar && <th style={{ width: 30 }}><input type="checkbox" aria-label="Marcar todas" checked={lista.length > 0 && lista.every((i) => marcadas.has(i.id))} onChange={(e) => setMarcadas(e.target.checked ? new Set(lista.map((i) => i.id)) : new Set())} /></th>}<th></th><th>Peça</th><th className="num">Estoque</th><th className="num">Preço</th><th className="num">Preço ML</th><th>Falta</th><th></th></tr></thead>
+          <thead><tr>{editar && <th style={{ width: 30 }}><input type="checkbox" aria-label="Marcar todas" checked={lista.length > 0 && lista.every((i) => marcadas.has(i.id))} onChange={(e) => setMarcadas(e.target.checked ? new Set(lista.map((i) => i.id)) : new Set())} /></th>}<th></th><th>Peça</th><th className="num">Matriz</th><th className="num">Local ML</th><th className="num">Preço</th><th className="num">Preço ML</th><th>Situação</th><th></th></tr></thead>
           <tbody>
             {lista.map((i) => (
-              <FragmentoLinha key={i.id} i={i} editar={editar} marcada={marcadas.has(i.id)} marcar={(v) => { const n = new Set(marcadas); v ? n.add(i.id) : n.delete(i.id); setMarcadas(n); }} aberta={aberta === i.id} abrir={() => setAberta(aberta === i.id ? null : i.id)} />
+              <FragmentoLinha key={i.id} i={i} conectado={conectado} disponivel={disponivel[i.id] ?? 0} editar={editar} marcada={marcadas.has(i.id)} marcar={(v) => { const n = new Set(marcadas); v ? n.add(i.id) : n.delete(i.id); setMarcadas(n); }} aberta={aberta === i.id} abrir={() => setAberta(aberta === i.id ? null : i.id)} />
             ))}
-            {!lista.length && <tr><td colSpan={8} className="vazio">{itens.length ? 'Nenhuma peça neste filtro.' : 'Nenhuma peça na seleção ainda. Use "Sugerir peças" ou adicione pelo código.'}</td></tr>}
+            {!lista.length && <tr><td colSpan={9} className="vazio">{itens.length ? 'Nenhuma peça neste filtro.' : 'Nenhuma peça na seleção ainda. Use "Sugerir peças" ou adicione pelo código.'}</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>Peças em maleta não contam: o estoque daqui é só o da matriz (depósito e lojas). Fotos geradas pela IA partem da foto real da peça e não podem mudar a peça; confira cada uma antes de aprovar. Peso e embalagem estimados ficam marcados até alguém conferir.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Peças em maleta não contam: "Matriz" soma depósitos e lojas, e "Local ML" é o que o Mercado Livre pode vender. Fotos geradas pela IA partem da foto real da peça e não podem mudar a peça; confira cada uma antes de aprovar. Peso e embalagem estimados ficam marcados até alguém conferir.</p>
     </div>
   );
 }
 
-function FragmentoLinha({ i, editar, marcada, marcar, aberta, abrir }: { i: Item; editar: boolean; marcada: boolean; marcar: (v: boolean) => void; aberta: boolean; abrir: () => void }) {
+function FragmentoLinha({ i, conectado, disponivel, editar, marcada, marcar, aberta, abrir }: { i: Item; conectado: boolean; disponivel: number; editar: boolean; marcada: boolean; marcar: (v: boolean) => void; aberta: boolean; abrir: () => void }) {
   return (
     <>
       <tr>
@@ -89,15 +113,18 @@ function FragmentoLinha({ i, editar, marcada, marcar, aberta, abrir }: { i: Item
         <td><FotoPeca src={i.fotos[0]} alt={i.descricao} /></td>
         <td><Link to={`/produtos/${i.id}`}>{i.descricao}</Link><div className="muted" style={{ fontSize: 12 }}>{i.referencia ?? i.codigoBarras}{i.categoria ? ` · ${i.categoria}` : ''} · {i.fotos.length} foto(s){i.tituloMarketplace ? ` · "${i.tituloMarketplace}"` : ''}</div></td>
         <td className="num">{i.estoque}</td>
+        <td className="num">{disponivel}</td>
         <td className="num">{reais(i.preco)}</td>
         <td className="num">{i.precoMarketplace ? reais(i.precoMarketplace) : '—'}</td>
         <td>
+          {i.anuncio?.itemId && <span className={`etiqueta ${STATUS_ML[i.anuncio.status]?.classe ?? ''}`} style={{ marginRight: 4 }}>{STATUS_ML[i.anuncio.status]?.nome ?? i.anuncio.status}</span>}
+          {i.anuncio?.erro && <span className="etiqueta erro" title={i.anuncio.erro} style={{ marginRight: 4 }}>ver aviso</span>}
           {i.pendencias.length ? i.pendencias.map((p) => <span key={p} className={`etiqueta ${p === 'sem_foto' || p === 'estoque' ? 'erro' : 'alerta'}`} style={{ marginRight: 4 }}>{NOME_PEND[p] ?? p}</span>) : <span className="etiqueta ok">pronta</span>}
           {i.dadosEstimados.length > 0 && <span className="etiqueta" title="Preenchido por estimativa: confira">estimado: {i.dadosEstimados.join(', ')}</span>}
         </td>
-        <td>{editar && <button className={`botao pequeno ${i.sugestao ? '' : 'claro'}`} onClick={abrir}>{aberta ? 'Fechar' : i.sugestao ? 'Revisar IA' : 'Editar'}</button>}</td>
+        <td>{editar && <button className={`botao pequeno ${i.sugestao ? '' : 'claro'}`} onClick={abrir}>{aberta ? 'Fechar' : i.sugestao ? 'Revisar IA' : 'Abrir'}</button>}</td>
       </tr>
-      {aberta && <tr><td colSpan={8} style={{ background: 'var(--creme-2)' }}><Painel i={i} fechar={abrir} /></td></tr>}
+      {aberta && <tr><td colSpan={9} style={{ background: 'var(--creme-2)' }}><Painel i={i} fechar={abrir} />{conectado && !i.sugestao && <div style={{ padding: 8, borderTop: '1px solid var(--linha)' }}><AnuncioPeca id={i.id} anuncio={i.anuncio} pendencias={i.pendencias.filter((p) => p !== 'estoque')} disponivel={disponivel} /></div>}</td></tr>}
     </>
   );
 }
@@ -195,6 +222,12 @@ function Completar({ ids, iniciou, ocupado }: { ids: string[]; iniciou: () => vo
       )}
     </>
   );
+}
+
+function Sincronizar() {
+  const qc = useQueryClient();
+  const m = useMutation({ mutationFn: () => api<{ atualizados: number; erros: number }>('/marketplace/ml/sincronizar', { corpo: {} }), onSuccess: () => qc.invalidateQueries({ queryKey: ['ml-preparo'] }) });
+  return <><button className="botao claro pequeno" disabled={m.isPending} onClick={() => m.mutate()} title="Acontece sozinho a cada 5 minutos">{m.isPending ? 'Atualizando…' : 'Atualizar estoque e preço'}</button>{m.data && <span className="muted">{m.data.atualizados} atualizado(s){m.data.erros ? `, ${m.data.erros} com erro` : ''}</span>}{m.error && <Erro erro={m.error} />}</>;
 }
 
 function Adicionar() {

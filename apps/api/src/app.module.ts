@@ -34,6 +34,10 @@ import { VendasController } from './vendas/vendas.controller';
 import { VendasService } from './vendas/vendas.service';
 import { MarketplaceService } from './marketplace/marketplace.service';
 import { MarketplaceController } from './marketplace/marketplace.controller';
+import { MlController } from './marketplace/ml.controller';
+import { MlClienteService } from './marketplace/ml-cliente.service';
+import { MlAnunciosService } from './marketplace/ml-anuncios.service';
+import { MlPedidosService } from './marketplace/ml-pedidos.service';
 import { AsaasService } from './integracoes/asaas.service';
 import { LancamentosService } from './financeiro/lancamentos.service';
 import { BoasVindasAppService } from './documentos/boas-vindas-app.service';
@@ -135,6 +139,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
 @Module({
   imports: [DbModule, JwtModule.register({ secret: segredo, signOptions: { expiresIn: '12h' } })],
   controllers: [
+    MlController,
     MarketplaceController,
     SaudeController,
     JueriController,
@@ -237,6 +242,9 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     DocumentosService,
     VendasService,
     MarketplaceService,
+    MlClienteService,
+    MlAnunciosService,
+    MlPedidosService,
     AsaasService,
     LancamentosService,
     BoasVindasAppService,

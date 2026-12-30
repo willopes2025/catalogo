@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DB, type Db } from '../comum/db.module';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { SegredosService } from '../segredos/segredos.service';
-import { empresas, maletaItens, maletas, notasFiscais, pessoas, produtos, regrasFiscais, vendaItens, vendaPagamentos, vendas, acertos } from '../db/schema';
+import { empresas, maletaItens, maletas, notasFiscais, pessoas, produtos, regrasFiscais, vendaItens, vendaPagamentos, vendas, acertos, mlPedidos } from '../db/schema';
 
 /**
  * Emissão de NF-e e NFC-e pela Focus NFe.
@@ -22,6 +22,9 @@ export const REGRAS_FISCAIS_PADRAO = [
   { operacao: 'retorno_simbolico', natureza: 'Retorno simbólico de mercadoria remetida em consignação', cfopDentro: '1919', cfopFora: '2919', csosn: '400', base: 'venda', observacao: 'Acompanha a nota de venda em consignação, se o contador exigir.' },
   { operacao: 'venda_revenda', natureza: 'Venda de mercadoria', cfopDentro: '5102', cfopFora: '6102', csosn: '102', base: 'venda', observacao: 'Venda para representante no modelo revenda.' },
 ];
+
+/** Ebazar.com.br Ltda (Mercado Livre): intermediador nas notas das vendas de lá. */
+const CNPJ_MERCADO_LIVRE = '03007331000141';
 
 /** Códigos de forma de pagamento da NF-e. */
 const FORMA_SEFAZ: Record<string, string> = { dinheiro: '01', credito: '03', debito: '04', credito_loja: '05', boleto: '15', pix: '17' };
@@ -283,7 +286,15 @@ export class FiscalService {
     const revenda = v.tipo === 'revenda' || p?.tipo === 'representante';
     const { itens, formas } = await this.itensDaVenda(v);
     const consumidorFinal = revenda || (p?.tipoDocumento === 'cnpj' && p.inscricaoEstadual) ? 0 : 1;
-    return this.emitirNfe(v.empresaId, v.clienteId, revenda ? 'venda_revenda' : 'venda_consumidor', 'venda', v.id, itens, usuarioId, `Venda nº ${v.numero}`, { consumidorFinal, formas });
+    // Venda pelo Mercado Livre: não é presencial e a nota leva quem intermediou (senão a Sefaz e o Mercado Livre recusam).
+    const [ml] = await this.db.select({ chave: mlPedidos.chave }).from(mlPedidos).where(eq(mlPedidos.vendaId, v.id)).limit(1);
+    const intermediador = ml ? { cnpj: CNPJ_MERCADO_LIVRE, conta: this.segredos.v('ML_CONTA') ?? 'aritana' } : undefined;
+    return this.emitirNfe(v.empresaId, v.clienteId, revenda && !ml ? 'venda_revenda' : 'venda_consumidor', 'venda', v.id, itens, usuarioId, `Venda nº ${v.numero}${ml ? ` · Mercado Livre nº ${ml.chave}` : ''}`, {
+      consumidorFinal: ml ? (p?.tipoDocumento === 'cnpj' && p.inscricaoEstadual ? 0 : 1) : consumidorFinal,
+      // 18 = carteira digital (o Mercado Pago recebe da cliente e repassa).
+      formas: ml ? formas.map((f) => ({ ...f, forma_pagamento: '18' })) : formas,
+      intermediador,
+    });
   }
 
   /** NF-e de remessa da maleta para a representante. */
@@ -319,7 +330,7 @@ export class FiscalService {
     return this.emitirNfe(m.empresaId, m.representanteId, operacao, 'acerto', a.id, itens, usuarioId, `Acerto da maleta nº ${m.numero}`);
   }
 
-  private async emitirNfe(empresaId: string, pessoaId: string, operacao: string, origemTipo: string, origemId: string, itens: ItemNota[], usuarioId: string | null, info: string, extra: { consumidorFinal?: 0 | 1; formas?: { forma_pagamento: string; valor_pagamento: string }[] } = {}) {
+  private async emitirNfe(empresaId: string, pessoaId: string, operacao: string, origemTipo: string, origemId: string, itens: ItemNota[], usuarioId: string | null, info: string, extra: { consumidorFinal?: 0 | 1; formas?: { forma_pagamento: string; valor_pagamento: string }[]; intermediador?: { cnpj: string; conta: string } } = {}) {
     const emp = await this.empresa(empresaId);
     const regra = await this.regra(operacao);
     const [p] = await this.db.select().from(pessoas).where(eq(pessoas.id, pessoaId));
@@ -335,8 +346,9 @@ export class FiscalService {
       finalidade_emissao: 1,
       local_destino: cfop.startsWith('6') || cfop.startsWith('2') ? 2 : 1,
       consumidor_final: extra.consumidorFinal ?? 1,
-      presenca_comprador: 1,
+      presenca_comprador: extra.intermediador ? 2 : 1,
       modalidade_frete: 9,
+      ...(extra.intermediador ? { indicador_intermediario: 1, cnpj_intermediario: extra.intermediador.cnpj, id_intermediario: extra.intermediador.conta.slice(0, 60) } : {}),
       ...this.destinatario(p),
       ...(extra.formas?.length ? { formas_pagamento: extra.formas } : {}),
       informacoes_adicionais_contribuinte: `${info}. ${regra.observacao ?? ''}`.trim(),
@@ -353,6 +365,16 @@ export class FiscalService {
     if (!n) throw new NotFoundException('Nota não encontrada.');
     const { status, j } = await this.focus('GET', `/v2/${n.modelo}/${n.ref}`);
     return this.aplicarResposta(n.id, status, j);
+  }
+
+  /** Arquivo XML autorizado (para mandar ao marketplace). */
+  async baixarXml(notaId: string) {
+    const [n] = await this.db.select().from(notasFiscais).where(eq(notasFiscais.id, notaId));
+    if (!n || n.status !== 'autorizada' || !n.urlXml) throw new BadRequestException('A nota ainda não foi autorizada.');
+    const r = await fetch(n.urlXml, { signal: AbortSignal.timeout(30_000) });
+    const xml = await r.text();
+    if (!r.ok || !xml.trimStart().startsWith('<')) throw new BadRequestException(`Não consegui baixar o XML da nota (${r.status}).`);
+    return xml;
   }
 
   async cancelar(notaId: string, justificativa: string, usuarioId: string) {
