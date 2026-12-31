@@ -8,6 +8,10 @@
         {
           "area": "Vendas e loja",
           "texto": "Caixa de feira que passa da meia-noite: em Lojas e eventos, o caixa que ficou aberto mostra o dia dele (\"Aberto em 30/12\") em vez de \"Hoje\", e de madrugada a venda já vem com a data desse dia. O sistema não deixa mais abrir um segundo caixa do mesmo dia e, onde isso já aconteceu, aparece o botão \"Juntar os dois caixas\", que reúne tudo em uma conferência só, sem mudar venda, estoque nem financeiro."
+        },
+        {
+          "area": "Vendas e loja",
+          "texto": "No painel da aba Vendas, o quadro \"Peças vendidas\" mostrava 0; agora conta as peças do período filtrado."
         }
       ]
     },

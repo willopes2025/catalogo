@@ -207,7 +207,7 @@ export class VendasController {
     const w = and(...f);
     const resumo = async (cond: SQL | undefined) => {
       const [r] = await this.db
-        .select({ quantidade: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${vendas.total}),0)::bigint`, desconto: sql<number>`coalesce(sum(${vendas.desconto}),0)::bigint`, pecas: sql<number>`coalesce(sum((select sum(vi.quantidade) from venda_itens vi where vi.venda_id = ${vendas.id})),0)::bigint` })
+        .select({ quantidade: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${vendas.total}),0)::bigint`, desconto: sql<number>`coalesce(sum(${vendas.desconto}),0)::bigint`, pecas: sql<number>`coalesce(sum((select sum(vi.quantidade) from venda_itens vi where vi.venda_id = "vendas"."id")),0)::bigint` })
         .from(vendas)
         .where(cond);
       const t = Number(r.total);

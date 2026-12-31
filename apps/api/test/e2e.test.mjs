@@ -7719,6 +7719,8 @@ test('caixa que passou da meia-noite: não abre outro do mesmo dia; dois abertos
     assert.equal(n.status, 400); assert.match(n.dados.mensagem, /ainda está aberto/);
     await venda({ dataVenda: ontem }, 'pix');
     assert.equal((await ok('GET', `/caixas/atual?localId=${ev.id}`)).porForma.pix, 10000);
+    const pn = await ok('GET', `/vendas/painel?aba=concluidas&localId=${ev.id}`);
+    assert.equal((pn.atual ?? pn.resumo ?? pn).pecas, 3, 'o painel conta as peças');
     await ok('POST', `/caixas/${normal.id}/fechar`, { contado: { dinheiro: 7000, pix: 10000 } });
     await ok('PATCH', `/produtos/${p.id}`, { ativo: false });
   } finally { await banco.end(); }
