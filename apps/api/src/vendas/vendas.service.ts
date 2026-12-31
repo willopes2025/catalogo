@@ -50,6 +50,9 @@ export interface DadosVenda {
   semEstoque?: boolean;
 }
 
+/** Dia (AAAA-MM-DD) no horário de Brasília. */
+const diaBrasilia = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+
 @Injectable()
 export class VendasService {
   constructor(@Inject(DB) private readonly db: Db, private readonly estoque: EstoqueService, private readonly auditoria: AuditoriaService, private readonly plano: PlanoContasService) {}
@@ -84,11 +87,33 @@ export class VendasService {
       if (retro) {
         const [ja] = await tx.select({ id: caixas.id }).from(caixas).where(and(eq(caixas.localId, localId), eq(caixas.status, 'aberto'), eq(caixas.dataRetroativa, retro)));
         if (ja) throw new BadRequestException(`Já existe um caixa de ${retro.split('-').reverse().join('/')} aberto neste ponto de venda.`);
+        // O caixa normal daquele dia ainda está aberto (feira que passou da meia-noite): um segundo dividiria a conferência.
+        const normal = await this.caixaAberto(localId, tx);
+        if (normal && diaBrasilia(normal.abertoEm) === retro) throw new BadRequestException(`O caixa de ${retro.split('-').reverse().join('/')} ainda está aberto. Lance as vendas nele, com a data da venda desse dia, e feche no final.`);
       } else if (await this.caixaAberto(localId, tx)) throw new BadRequestException('Já existe um caixa aberto neste ponto de venda.');
       const [c] = await tx.insert(caixas).values({ empresaId: local.empresaId, localId, valorAbertura, abertoPor: usuarioId, ...(retro ? { dataRetroativa: retro, abertoEm: new Date(`${retro}T08:00:00-03:00`) } : {}) }).returning();
       if (valorAbertura > 0) await tx.insert(caixaMovimentos).values({ caixaId: c.id, tipo: 'abertura', forma: 'dinheiro', valor: valorAbertura, descricao: 'Troco inicial', usuarioId });
       await this.auditoria.registrar({ usuarioId, acao: 'abrir_caixa', entidade: 'caixa', entidadeId: c.id, dados: { valorAbertura, dataRetroativa: retro } }, tx);
       return c;
+    });
+  }
+
+  /**
+   * Dois caixas abertos do mesmo dia (o normal, que ficou aberto, e um retroativo): passa tudo do retroativo para o normal.
+   * As vendas, o estoque e o financeiro não mudam; só o caixa em que são conferidas.
+   */
+  async juntarCaixas(retroId: string, usuarioId: string) {
+    return this.db.transaction(async (tx) => {
+      const [r] = await tx.select().from(caixas).where(eq(caixas.id, retroId)).for('update');
+      if (!r || r.status !== 'aberto' || !r.dataRetroativa) throw new BadRequestException('Escolha um caixa de outro dia que esteja aberto.');
+      const n = await this.caixaAberto(r.localId, tx);
+      if (!n || diaBrasilia(n.abertoEm) !== r.dataRetroativa) throw new BadRequestException('Não há outro caixa aberto desse mesmo dia para juntar.');
+      await tx.select({ id: caixas.id }).from(caixas).where(eq(caixas.id, n.id)).for('update');
+      const movs = await tx.update(caixaMovimentos).set({ caixaId: n.id }).where(eq(caixaMovimentos.caixaId, r.id)).returning({ id: caixaMovimentos.id });
+      const vs = await tx.update(vendas).set({ caixaId: n.id }).where(eq(vendas.caixaId, r.id)).returning({ id: vendas.id });
+      await tx.update(caixas).set({ status: 'fechado', fechadoEm: new Date(), fechadoPor: usuarioId, contado: {}, esperado: {}, diferenca: 0, observacao: 'Juntado ao caixa do mesmo dia que ainda estava aberto.' }).where(eq(caixas.id, r.id));
+      await this.auditoria.registrar({ usuarioId, acao: 'juntar_caixas', entidade: 'caixa', entidadeId: n.id, dados: { de: r.id, vendas: vs.length, movimentos: movs.length, trocoDoOutro: r.valorAbertura } }, tx);
+      return { caixaId: n.id, vendas: vs.length, trocoDobrado: r.valorAbertura > 0 && n.valorAbertura > 0 ? r.valorAbertura : 0 };
     });
   }
 

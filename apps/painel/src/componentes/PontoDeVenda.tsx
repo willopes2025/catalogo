@@ -16,7 +16,7 @@ interface Pag { forma: string; valor: string; parcelas: number; maquininha: stri
  * Tela de venda: leitor, cliente, desconto e pagamentos (podem ser várias formas).
  * Usada no caixa da loja e dos eventos (tipo balcão) e nas vendas avulsas e de revenda da matriz.
  */
-export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo }: { localId: string; tipo: 'balcao' | 'avulsa' | 'revenda'; aoConcluir: (venda: any) => void; /** Caixa de outro dia: a venda entra nele, com a data dele. */ caixaRetroativo?: { id: string; data: string } }) {
+export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo, diaDoCaixa }: { localId: string; tipo: 'balcao' | 'avulsa' | 'revenda'; aoConcluir: (venda: any) => void; /** Caixa de outro dia: a venda entra nele, com a data dele. */ caixaRetroativo?: { id: string; data: string }; /** Dia em que o caixa aberto começou, quando não é hoje (feira que passou da meia-noite). */ diaDoCaixa?: string }) {
   const qc = useQueryClient();
   // Venda em andamento fica guardada neste aparelho: saiu da tela, ao voltar os itens e a cliente estão lá.
   const [itens, setItens, rItens] = usarRascunho<ItemLido[]>(`venda.${tipo}.${localId}${caixaRetroativo ? `.${caixaRetroativo.id}` : ''}`, []);
@@ -26,7 +26,10 @@ export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo }: { l
   const [freteTexto, setFreteTexto] = useState('');
   const hojeBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const minData = new Date(Date.now() - (3 + 24 * 90) * 3600_000).toISOString().slice(0, 10);
-  const [dataVenda, setDataVenda] = useState(hojeBR);
+  // De madrugada, com o caixa de ontem ainda aberto, o que se lança é a venda de ontem.
+  const madrugada = Number(new Date(Date.now() - 3 * 3600_000).toISOString().slice(11, 13)) < 8;
+  const dataPadrao = diaDoCaixa && madrugada ? diaDoCaixa : hojeBR;
+  const [dataVenda, setDataVenda] = useState(dataPadrao);
   // Vendedor(a): da equipe (u:id) ou freelancer (f:id). Quem lança fica registrado à parte.
   const eu = lerSessao()?.usuario?.id ?? '';
   const [vendedor, setVendedor] = useState(eu ? `u:${eu}` : '');
@@ -122,7 +125,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo }: { l
       setDescTexto('');
       setFreteTexto('');
       setAcrescTexto('');
-      setDataVenda(hojeBR);
+      setDataVenda(dataPadrao);
       setPags([{ forma: 'pix', valor: '', parcelas: 1, maquininha: '' }]);
       qc.invalidateQueries({ queryKey: ['caixa-atual'] });
       qc.invalidateQueries({ queryKey: ['vendas'] });
@@ -197,7 +200,7 @@ export function PontoDeVenda({ localId, tipo, aoConcluir, caixaRetroativo }: { l
             <input type="date" style={{ maxWidth: 170 }} value={dataVenda} min={minData} max={hojeBR} onChange={(e) => setDataVenda(e.target.value || hojeBR)} />
           </div>
           )}
-          {retroativa && !caixaRetroativo && <span className="muted" style={{ color: 'var(--aviso, #8a5a00)' }}>Venda de {dataVenda.split('-').reverse().join('/')}: entra nos relatórios e no financeiro nesse dia e não mexe no caixa de hoje.</span>}
+          {retroativa && !caixaRetroativo && <span className="muted" style={{ color: 'var(--aviso, #8a5a00)' }}>Venda de {dataVenda.split('-').reverse().join('/')}: entra nos relatórios e no financeiro nesse dia{diaDoCaixa && dataVenda >= diaDoCaixa ? ' e neste caixa' : ' e não mexe no caixa de hoje'}.</span>}
           <div className="resumo-linha"><span>Subtotal</span><span>{reais(subtotal)}</span></div>
           <div className="flex entre">
             <span>Desconto (R$)</span>

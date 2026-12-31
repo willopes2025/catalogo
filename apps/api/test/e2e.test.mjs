@@ -7689,3 +7689,37 @@ test('Mercado Livre: conectar, publicar, estoque e preço iguais, pedido vira ve
     await banco.end();
   }
 });
+
+test('caixa que passou da meia-noite: não abre outro do mesmo dia; dois abertos se juntam sem mudar as vendas', async () => {
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL }); await banco.connect();
+  try {
+    const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+    const ev = await ok('POST', '/eventos', { nome: 'Feira da meia-noite' });
+    const p = await ok('POST', '/produtos', { descricao: 'Zz Peça da feira', referencia: 'ZZCX-1', preco: 5000, custo: 1000 });
+    await ok('POST', '/estoque/entradas', { destinoId: ev.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 5 }] });
+    const venda = (extra, forma) => ok('POST', '/vendas', { localId: ev.id, tipo: 'balcao', itens: [{ codigoBarras: p.codigoBarras, quantidade: 1 }], pagamentos: [{ forma, valor: 5000 }], ...extra });
+    // Já existia a divisão (retroativo aberto antes da trava): o normal foi aberto ontem e continua aberto.
+    const retro = await ok('POST', '/caixas/abrir', { localId: ev.id, data: ontem });
+    const normal = await ok('POST', '/caixas/abrir', { localId: ev.id, valorAbertura: 2000 });
+    assert.equal((await chamar('POST', `/caixas/${retro.id}/juntar`)).status, 400, 'dias diferentes não juntam');
+    await banco.query(`update caixas set aberto_em = $2 where id = $1`, [normal.id, `${ontem}T18:00:00-03:00`]);
+    await venda({ caixaId: retro.id }, 'pix');
+    await venda({ caixaId: retro.id }, 'dinheiro');
+    const antes = (await banco.query(`select id, total, criado_em from vendas where local_id = $1 order by id`, [ev.id])).rows;
+    const r = await ok('POST', `/caixas/${retro.id}/juntar`);
+    assert.equal(r.vendas, 2);
+    const cx = await ok('GET', `/caixas/atual?localId=${ev.id}`);
+    assert.equal(cx.id, normal.id);
+    assert.deepEqual([cx.vendas, cx.porForma.dinheiro, cx.porForma.pix], [2, 7000, 5000]);
+    assert.deepEqual((await banco.query(`select id, total, criado_em from vendas where local_id = $1 order by id`, [ev.id])).rows, antes, 'as vendas não mudam');
+    assert.equal((await chamar('POST', `/caixas/${retro.id}/juntar`)).status, 400, 'só uma vez');
+    // Com o de ontem aberto, não abre outro de ontem; a venda com data de ontem entra nele.
+    const n = await chamar('POST', '/caixas/abrir', { localId: ev.id, data: ontem });
+    assert.equal(n.status, 400); assert.match(n.dados.mensagem, /ainda está aberto/);
+    await venda({ dataVenda: ontem }, 'pix');
+    assert.equal((await ok('GET', `/caixas/atual?localId=${ev.id}`)).porForma.pix, 10000);
+    await ok('POST', `/caixas/${normal.id}/fechar`, { contado: { dinheiro: 7000, pix: 10000 } });
+    await ok('PATCH', `/produtos/${p.id}`, { ativo: false });
+  } finally { await banco.end(); }
+});

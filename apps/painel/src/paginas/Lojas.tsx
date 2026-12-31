@@ -27,6 +27,12 @@ export function Lojas() {
   const retroSel = retros.data?.find((c) => c.id === retroId) ?? null;
   useEffect(() => { if (retroId && retros.data && !retroSel) setRetroId(''); }, [retros.data, retroId, retroSel]);
   const caixa = useQuery({ queryKey: ['caixa-atual', localId, retroSel?.id ?? ''], queryFn: () => api<any>(`/caixas/atual?localId=${localId}${retroSel ? `&caixaId=${retroSel.id}` : ''}`), enabled: !!localId });
+  // O caixa normal (sem ser retroativo) pode ter ficado aberto de um dia para o outro: mostra o dia dele, não "Hoje".
+  const normal = useQuery({ queryKey: ['caixa-atual', localId, ''], queryFn: () => api<any>(`/caixas/atual?localId=${localId}`), enabled: !!localId });
+  const diaNormal = normal.data?.aberto ? new Date(new Date(normal.data.abertoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10) : null;
+  const deOutroDia = !!diaNormal && diaNormal < new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const repetido = diaNormal ? retros.data?.find((c) => c.dataRetroativa === diaNormal) ?? null : null;
+  const juntar = useMutation({ mutationFn: (id: string) => api<{ vendas: number; trocoDobrado: number }>(`/caixas/${id}/juntar`, { corpo: {} }), onSuccess: () => { setRetroId(''); qc.invalidateQueries({ queryKey: ['caixas-retroativos'] }); qc.invalidateQueries({ queryKey: ['caixa-atual'] }); qc.invalidateQueries({ queryKey: ['caixas'] }); } });
   const [abrindoRetro, setAbrindoRetro] = useState(false);
   const diaBR = (d: string) => d.split('-').reverse().join('/');
   const local = pontos.find((p) => p.id === localId);
@@ -51,7 +57,7 @@ export function Lojas() {
           {!!retros.data?.length && (
             <>
               <span className="muted" style={{ fontSize: 13 }}>Caixa:</span>
-              <button className={`botao pequeno ${retroSel ? 'claro' : ''}`} onClick={() => setRetroId('')}>Hoje</button>
+              <button className={`botao pequeno ${retroSel ? 'claro' : ''}`} onClick={() => setRetroId('')}>{deOutroDia ? `Aberto em ${diaBR(diaNormal!)}` : 'Hoje'}</button>
               {retros.data.map((c) => <button key={c.id} className={`botao pequeno ${retroSel?.id === c.id ? '' : 'claro'}`} onClick={() => { setRetroId(c.id); setUltima(null); }}>Dia {diaBR(c.dataRetroativa)}</button>)}
             </>
           )}
@@ -59,6 +65,15 @@ export function Lojas() {
         </div>
       )}
       {abrindoRetro && <AbrirCaixaRetroativo localId={localId} nome={local?.nome ?? ''} fechar={() => setAbrindoRetro(false)} aoAbrir={(c) => { setAbrindoRetro(false); setRetroId(c.id); setUltima(null); }} />}
+      {repetido && (
+        <div className="aviso alerta" style={{ marginBottom: 12 }}>
+          Há <b>dois caixas abertos de {diaBR(repetido.dataRetroativa)}</b>, por isso a conferência fica dividida. Juntar passa todas as vendas para um só, sem mudar venda, estoque nem financeiro.
+          {pode('lojas', 'criar') && <div style={{ marginTop: 8 }}><button className="botao pequeno" disabled={juntar.isPending} onClick={() => window.confirm(`Juntar os dois caixas de ${diaBR(repetido.dataRetroativa)} em um só?`) && juntar.mutate(repetido.id)}>Juntar os dois caixas</button></div>}
+          {juntar.error && <Erro erro={juntar.error} />}
+        </div>
+      )}
+      {!repetido && deOutroDia && !retroSel && <div className="aviso alerta" style={{ marginBottom: 12 }}>Este é o <b>caixa de {diaBR(diaNormal!)}</b>, que ainda está aberto. Lance aqui as vendas que faltam desse dia (confira a data da venda) e feche antes de começar as de hoje.</div>}
+      {juntar.data && <div className="aviso ok" style={{ marginBottom: 12 }}>Caixas juntados: {juntar.data.vendas} venda(s) passaram para este caixa.{juntar.data.trocoDobrado ? ` Os dois tinham troco inicial: se era o mesmo dinheiro, registre uma sangria de ${reais(juntar.data.trocoDobrado)}.` : ''}</div>}
       {retroSel && <div className="aviso alerta" style={{ marginBottom: 12 }}>Você está no <b>caixa de {diaBR(retroSel.dataRetroativa)}</b>. As vendas lançadas aqui entram nesse dia nos relatórios e no financeiro. Depois de lançar tudo, feche este caixa na aba "Caixa do dia".</div>}
       {!localId || caixa.isLoading ? <Carregando /> : !caixa.data?.aberto ? (
         <AbrirCaixa localId={localId} nome={local?.nome ?? ''} />
@@ -78,7 +93,7 @@ export function Lojas() {
                   <div style={{ flexBasis: '100%', marginTop: 8 }}><NotaDaVenda vendaId={ultima.id} /></div>
                 </div>
               )}
-              {pode('lojas', 'criar') ? <PontoDeVenda key={retroSel?.id ?? 'hoje'} localId={localId} tipo="balcao" caixaRetroativo={retroSel ? { id: retroSel.id, data: retroSel.dataRetroativa } : undefined} aoConcluir={(v) => { setUltima(v); qc.invalidateQueries({ queryKey: ['caixa-atual', localId] }); }} /> : <div className="aviso alerta">Sem permissão para vender.</div>}
+              {pode('lojas', 'criar') ? <PontoDeVenda key={retroSel?.id ?? diaNormal ?? 'hoje'} localId={localId} tipo="balcao" diaDoCaixa={!retroSel && deOutroDia ? diaNormal! : undefined} caixaRetroativo={retroSel ? { id: retroSel.id, data: retroSel.dataRetroativa } : undefined} aoConcluir={(v) => { setUltima(v); qc.invalidateQueries({ queryKey: ['caixa-atual', localId] }); }} /> : <div className="aviso alerta">Sem permissão para vender.</div>}
             </>
           )}
           {aba === 'caixa' && <CaixaDoDia caixa={caixa.data} aoFechar={() => { qc.invalidateQueries({ queryKey: ['caixas-retroativos', localId] }); if (retroSel) setRetroId(''); }} />}
@@ -177,7 +192,7 @@ function CaixaDoDia({ caixa, aoFechar }: { caixa: any; aoFechar?: () => void }) 
         </div>
         <div className="cartao">
           <h3 style={{ marginBottom: 8 }}>Movimentos</h3>
-          {caixa.movimentos.slice().reverse().map((m: any) => <div key={m.id} className="resumo-linha"><span>{dataHora(m.criadoEm)} · {m.descricao ?? m.tipo} · {nomeForma(m.forma)}{m.vendaId && m.tipo === 'venda' && pode('vendas', 'editar') && <> · <TirarDoCaixa vendaId={m.vendaId} descricao={m.descricao ?? 'venda'} aoTirar={atualizar} /></>}</span><b style={{ color: m.valor < 0 ? 'var(--erro)' : undefined }}>{reais(m.valor)}</b></div>)}
+          {caixa.movimentos.slice().reverse().map((m: any) => <div key={m.id} className="resumo-linha"><span>{caixa.dataRetroativa ? 'lançado ' : ''}{dataHora(m.criadoEm)} · {m.descricao ?? m.tipo} · {nomeForma(m.forma)}{m.vendaId && m.tipo === 'venda' && pode('vendas', 'editar') && <> · <TirarDoCaixa vendaId={m.vendaId} descricao={m.descricao ?? 'venda'} aoTirar={atualizar} /></>}</span><b style={{ color: m.valor < 0 ? 'var(--erro)' : undefined }}>{reais(m.valor)}</b></div>)}
         </div>
       </div>
       <div className="cartao coluna">

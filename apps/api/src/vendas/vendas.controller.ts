@@ -113,6 +113,13 @@ export class VendasController {
     return this.svc.movimentarCaixa(id, d.tipo, d.valor, d.descricao, u.id);
   }
 
+  /** Passa as vendas do caixa retroativo para o caixa do mesmo dia que ainda está aberto. */
+  @Post('caixas/:id/juntar')
+  @Permissao('lojas', 'criar')
+  juntar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.juntarCaixas(id, u.id);
+  }
+
   @Post('caixas/:id/fechar')
   @Permissao('lojas', 'criar')
   fechar(@Usuario() u: UsuarioLogado, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
