@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const recebidos = [];
+/** Empresa sem CSC na Focus: toda NFC-e volta com erro. */
+let semCsc = false;
 const wa = { n: 0, zapiConectado: true, webhookZapi: null };
 /** Evolution API (servidor próprio de WhatsApp por QR code): instâncias por nome. */
 const evo = new Map();
@@ -222,6 +224,7 @@ http
     if (url.pathname === '/__cra') return responder(res, 200, cra);
     recebidos.push({ metodo: req.method, caminho: url.pathname + url.search, headers: req.headers, corpo });
 
+    if (url.pathname === '/__focus') { semCsc = !!corpo?.semCsc; return responder(res, 200, { ok: true }); }
     if (url.pathname === '/__recebidos') return responder(res, 200, recebidos);
     // Simula o Jueri sendo usado até a virada.
     if (url.pathname === '/__jueri/virada') {
@@ -945,6 +948,7 @@ http
         const faltando = ['cnpj_emitente', 'natureza_operacao', 'items'].filter((k) => !corpo?.[k]);
         if (faltando.length || corpo.items.some((i) => !i.codigo_ncm || !i.cfop)) return responder(res, 422, { status: 'erro_autorizacao', mensagem_sefaz: `Campos obrigatórios: ${faltando.join(', ') || 'items'}` });
         if (modelo === 'nfce') {
+          if (semCsc) { const n = { status: 'erro_autorizacao', mensagem: 'Erro de validação (Código CSC não configurado. Solicite ao suporte técnico.)' }; return responder(res, 422, n); }
           const nota = { status: 'autorizado', numero: String(++seq), serie: '1', chave_nfe: `3226110000000000000065001${String(seq).padStart(9, '0')}`, caminho_danfe: `/notas_fiscais_consumidor/${ref}.html`, caminho_xml_nota_fiscal: `/arquivos/${ref}.xml` };
           notas.set(ref, nota);
           return responder(res, 201, nota);

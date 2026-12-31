@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, pode } from '../api';
 import { dataHora, reais } from '../formato';
+import { EmitirEmLote } from './FiscalLote';
 import { Abas, Carregando, Erro, Topo } from '../componentes/ui';
 
 const OPERACAO: Record<string, string> = {
@@ -16,14 +17,14 @@ const OPERACAO: Record<string, string> = {
 const STATUS: Record<string, [string, string]> = { autorizada: ['ok', 'Autorizada'], processando: ['alerta', 'Processando'], pendente: ['alerta', 'Pendente'], erro: ['erro', 'Com erro'], cancelada: ['neutra', 'Cancelada'], denegada: ['erro', 'Denegada'] };
 
 export function Fiscal() {
-  const [aba, setAba] = useState<'notas' | 'regras'>('notas');
+  const [aba, setAba] = useState<'notas' | 'lote' | 'regras'>('notas');
   const sit = useQuery({ queryKey: ['fiscal-situacao'], queryFn: () => api<{ configurado: boolean; ambiente: string }>('/fiscal/situacao') });
   return (
     <>
       <Topo eb="Fiscal" titulo="Notas fiscais" sub={sit.data && (sit.data.configurado ? <>Emissor ligado · ambiente de <b>{sit.data.ambiente}</b></> : 'Emissor ainda não ligado: falta o token da Focus NFe e o certificado A1 da Aritana.')} />
       <Pendencias />
-      <Abas ativa={aba} mudar={setAba} abas={[['notas', 'Notas emitidas'], ['regras', 'Regras fiscais']]} />
-      {aba === 'notas' ? <Notas /> : <Regras />}
+      <Abas ativa={aba} mudar={setAba} abas={[['notas', 'Notas emitidas'], ['lote', 'Emitir em lote'], ['regras', 'Regras fiscais']]} />
+      {aba === 'notas' ? <Notas /> : aba === 'lote' ? <EmitirEmLote /> : <Regras />}
     </>
   );
 }

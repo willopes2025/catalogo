@@ -7725,3 +7725,51 @@ test('caixa que passou da meia-noite: não abre outro do mesmo dia; dois abertos
     await ok('PATCH', `/produtos/${p.id}`, { ativo: false });
   } finally { await banco.end(); }
 });
+
+test('NFC-e em lote: prévia, para na primeira recusada, emite como consumidor não identificado e não repete', async () => {
+  const pg = createRequire(import.meta.url)('pg');
+  const banco = new pg.Client({ connectionString: process.env.DATABASE_URL }); await banco.connect();
+  const focus = (semCsc) => fetch(`${SIM}/__focus`, { method: 'POST', body: JSON.stringify({ semCsc }) });
+  const fim = async () => { for (let i = 0; i < 100; i++) { const s = await ok('GET', '/fiscal/lote'); if (!s.rodando) return s; await new Promise((r) => setTimeout(r, 50)); } assert.fail('lote não terminou'); };
+  try {
+    const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const ontem = new Date(Date.now() - 27 * 3600_000).toISOString().slice(0, 10);
+    const ev = await ok('POST', '/eventos', { nome: 'Feira do lote' });
+    await banco.query(`update empresas set cnpj = coalesce(cnpj, '11222333000181'), uf = coalesce(uf, 'ES')`);
+    const p = await ok('POST', '/produtos', { descricao: 'Zz Peça do lote', referencia: 'ZZLT-1', preco: 5000, custo: 1000, ncm: '71171900' });
+    const s = await ok('POST', '/produtos', { descricao: 'Zz Peça sem NCM', referencia: 'ZZLT-2', preco: 3000, custo: 1000 });
+    await banco.query(`update produtos set ncm = case when id = $1 then '71171900' else null end where id in ($1, $2)`, [p.id, s.id]);
+    await ok('POST', '/estoque/entradas', { destinoId: ev.id, itens: [{ codigoBarras: p.codigoBarras, quantidade: 5 }, { codigoBarras: s.codigoBarras, quantidade: 1 }] });
+    const vender = (cb, valor) => ok('POST', '/vendas', { localId: ev.id, tipo: 'avulsa', dataVenda: ontem, itens: [{ codigoBarras: cb, quantidade: 1 }], pagamentos: [{ forma: 'pix', valor }] });
+    for (let i = 0; i < 3; i++) await vender(p.codigoBarras, 5000);
+    const vs = await vender(s.codigoBarras, 3000);
+    const q = `de=${ontem}&ate=${hoje}&localId=${ev.id}`;
+    const f = { de: ontem, ate: hoje, localId: ev.id, soTeste: false, orientacaoContador: true };
+    const pr = await ok('GET', `/fiscal/lote/previa?${q}`);
+    assert.deepEqual([pr.quantidade, pr.total, pr.semNcm.map((x) => x.numero)], [3, 15000, [vs.numero]]);
+    assert.equal((await chamar('POST', '/fiscal/lote', { ...f, quantidade: 3, orientacaoContador: false })).status, 400, 'pede a orientação da contabilidade');
+    assert.equal((await chamar('POST', '/fiscal/lote', { ...f, quantidade: 9 })).status, 400, 'só emite o que foi conferido');
+
+    // Sem CSC: a primeira é recusada e as outras nem são enviadas.
+    await focus(true);
+    await ok('POST', '/fiscal/lote', { ...f, quantidade: 3 });
+    let r = await fim();
+    assert.deepEqual([r.autorizadas, r.falhas.length], [0, 1]);
+    assert.match(r.motivoParada, /primeira nota/); assert.match(r.falhas[0].erro, /CSC/);
+
+    // Com CSC: teste com uma, depois o resto; sem CPF nem nome.
+    await focus(false);
+    await ok('POST', '/fiscal/lote', { ...f, quantidade: 3, soTeste: true });
+    assert.equal((await fim()).autorizadas, 1);
+    const corpo = (await recebidos()).filter((x) => x.metodo === 'POST' && x.caminho.startsWith('/focus/v2/nfce')).pop().corpo;
+    assert.ok(!('cpf_destinatario' in corpo) && !('nome_destinatario' in corpo), 'consumidor não identificado');
+    assert.match(corpo.informacoes_adicionais_contribuinte, new RegExp(ontem.split('-').reverse().join('/')));
+    await ok('POST', '/fiscal/lote', { ...f, quantidade: 2 });
+    r = await fim();
+    assert.deepEqual([r.autorizadas, r.falhas.length], [2, 0]);
+    const ns = (await banco.query(`select n.status, count(*)::int as n from notas_fiscais n join vendas v on v.id = n.origem_id where v.local_id = $1 group by 1 order by 1`, [ev.id])).rows;
+    assert.deepEqual(Object.fromEntries(ns.map((x) => [x.status, x.n])), { autorizada: 3, cancelada: 1 }, 'a recusada vira substituída');
+    assert.equal((await ok('GET', `/fiscal/lote/previa?${q}`)).quantidade, 0, 'não emite de novo');
+    for (const x of [p, s]) await ok('PATCH', `/produtos/${x.id}`, { ativo: false });
+  } finally { await focus(false); await banco.end(); }
+});

@@ -7,10 +7,14 @@ import { validar } from '../comum/validacao';
 import { AuditoriaService } from '../comum/auditoria.service';
 import { empresas, notasFiscais, pessoas, produtos, regrasFiscais } from '../db/schema';
 import { FiscalService } from './fiscal.service';
+import { FiscalLoteService } from './fiscal-lote.service';
+
+const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida');
+const filtroLote = z.object({ de: data, ate: data, localId: z.string().uuid().optional().or(z.literal('').transform(() => undefined)) });
 
 @Controller('fiscal')
 export class FiscalController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly svc: FiscalService, private readonly auditoria: AuditoriaService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly svc: FiscalService, private readonly lote: FiscalLoteService, private readonly auditoria: AuditoriaService) {}
 
   @Get('notas')
   @Permissao('fiscal', 'ver')
@@ -76,6 +80,32 @@ export class FiscalController {
     const [r] = await this.db.insert(regrasFiscais).values({ operacao, ...d }).onConflictDoUpdate({ target: regrasFiscais.operacao, set: { ...d, atualizadoEm: new Date() } }).returning();
     await this.auditoria.registrar({ usuarioId: u.id, acao: 'editar', entidade: 'regra_fiscal', entidadeId: operacao, dados: d });
     return r;
+  }
+
+  @Get('lote/previa')
+  @Permissao('fiscal', 'ver')
+  previaLote(@Query() q: Record<string, string>) {
+    return this.lote.previa(validar(filtroLote, q));
+  }
+
+  @Get('lote')
+  @Permissao('fiscal', 'ver')
+  situacaoLote() {
+    return this.lote.situacao();
+  }
+
+  /** NFC-e em lote (consumidor não identificado quando a venda não tem CPF). A primeira nota é o teste. */
+  @Post('lote')
+  @Permissao('fiscal', 'criar')
+  emitirLote(@Usuario() u: UsuarioLogado, @Body() body: unknown) {
+    const d = validar(filtroLote.extend({ quantidade: z.number().int().positive(), soTeste: z.boolean(), orientacaoContador: z.literal(true, 'Confirme a orientação da contabilidade') }), body);
+    return this.lote.iniciar({ de: d.de, ate: d.ate, localId: d.localId, quantidade: d.quantidade, soTeste: d.soTeste }, u.id);
+  }
+
+  @Post('lote/parar')
+  @Permissao('fiscal', 'criar')
+  pararLote() {
+    return this.lote.parar();
   }
 
   @Post('nfce/venda/:id')

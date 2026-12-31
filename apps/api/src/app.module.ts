@@ -53,6 +53,7 @@ import { BoletoPrebaixaService } from './maletas/boleto-prebaixa.service';
 import { WebhooksController } from './integracoes/webhooks.controller';
 import { FiscalController } from './fiscal/fiscal.controller';
 import { FiscalService } from './fiscal/fiscal.service';
+import { FiscalLoteService } from './fiscal/fiscal-lote.service';
 import { IndicadoresController } from './relatorios/indicadores.controller';
 import { MetasController } from './relatorios/metas.controller';
 import { RelatoriosController } from './relatorios/relatorios.controller';
@@ -256,6 +257,7 @@ if (!segredo || (process.env.NODE_ENV === 'production' && segredo.length < 32)) 
     ComprovanteService,
     BoletoPrebaixaService,
     FiscalService,
+    FiscalLoteService,
     ImportacaoService,
     GarantiaService,
     ComissoesService,

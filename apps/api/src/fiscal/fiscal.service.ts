@@ -41,6 +41,8 @@ export function explicarErro(m: string | null) {
   return m;
 }
 
+const dia = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+
 type ItemNota = { codigo: string; descricao: string; ncm: string | null; quantidade: number; valorUnitario: number; desconto?: number };
 
 export interface DestinatarioNota { nome: string; documento: string; inscricaoEstadual?: string | null; email?: string | null; cep: string; logradouro: string; numero?: string | null; complemento?: string | null; bairro: string; cidade: string; uf: string }
@@ -263,10 +265,22 @@ export class FiscalService {
       ...(cliente?.documento && cliente.tipoDocumento === 'cpf' ? { cpf_destinatario: cliente.documento, nome_destinatario: cliente.nome } : {}),
       items: this.itensFocus(itens, regra.cfopDentro, regra.csosn),
       formas_pagamento: formas,
+      // Nota de uma venda de outro dia: a emissão é de hoje, e a data da venda fica escrita na nota.
+      ...(dia(v.criadoEm) !== dia(new Date()) ? { informacoes_adicionais_contribuinte: `Venda nº ${v.numero}, realizada em ${dia(v.criadoEm).split('-').reverse().join('/')}.` } : {}),
     };
     const nota = await this.registrar({ empresaId: v.empresaId, modelo: 'nfce', operacao: regra.operacao, origemTipo: 'venda', origemId: v.id, destinatarioId: v.clienteId, valor: v.total, payload }, usuarioId);
     await this.auditoria.registrar({ usuarioId, acao: 'emitir_nota', entidade: 'nota', entidadeId: nota.id, dados: { modelo: 'nfce', venda: v.numero } });
     return this.enviar(nota.id);
+  }
+
+  /** NFC-e emitida pelo lote: as tentativas com erro da mesma venda ficam como substituídas, como no Reenviar. */
+  async emitirNfceDoLote(vendaId: string, usuarioId: string) {
+    const nota = await this.emitirNfce(vendaId, usuarioId);
+    await this.db
+      .update(notasFiscais)
+      .set({ status: 'cancelada', mensagem: sql`left('Substituída. ' || coalesce(${notasFiscais.mensagem}, ''), 1000)` })
+      .where(and(eq(notasFiscais.origemTipo, 'venda'), eq(notasFiscais.origemId, vendaId), eq(notasFiscais.modelo, 'nfce'), eq(notasFiscais.status, 'erro'), sql`${notasFiscais.id} <> ${nota.id}`));
+    return nota;
   }
 
   /**

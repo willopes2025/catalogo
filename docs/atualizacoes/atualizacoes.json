@@ -12,6 +12,10 @@
         {
           "area": "Vendas e loja",
           "texto": "No painel da aba Vendas, o quadro \"Peças vendidas\" mostrava 0; agora conta as peças do período filtrado."
+        },
+        {
+          "area": "Financeiro e fiscal",
+          "texto": "Nova aba Fiscal › Emitir em lote: escolha o período e a loja e o sistema emite a NFC-e das vendas ao consumidor que estão sem nota. Venda sem CPF sai como consumidor não identificado. Dá para emitir só uma de teste; se a primeira for recusada, as outras não são enviadas. Vendas com peça sem NCM ficam de fora e aparecem numa lista. Só funciona depois de cadastrar o CSC na Focus."
         }
       ]
     },
@@ -1382,6 +1386,12 @@
     }
   ],
   "pendencias": [
+    {
+      "titulo": "CSC da NFC-e e vendas sem nota",
+      "texto": "Obter com a contabilidade o CSC de produção (a Sefaz-ES manda para o e-mail do contador e para o DT-e), cadastrar na Focus e receber a orientação sobre as vendas de outubro a dezembro que ficaram sem nota.",
+      "quem": "Contabilidade",
+      "situacao": "aguardando"
+    },
     {
       "titulo": "Publicar no servidor as entregas de 05 e 06/12",
       "texto": "Atualizar o sistema (e o Hub da Wide, por causa do suporte) para entrarem no ar: venda pelo celular, Frente de caixa, nota fiscal da venda, estorno parcial do acerto, suporte ligado ao Hub e correção dos áudios da Ária. Depois, reiniciar o servidor num horário tranquilo.",
